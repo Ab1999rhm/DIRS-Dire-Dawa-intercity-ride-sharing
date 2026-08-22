@@ -42,9 +42,13 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // Skip external domains (Google Fonts, etc.)
+  // External API calls (e.g. backend on Render) — network-only, no caching
   if (!url.origin.includes(self.location.origin)) {
-    event.respondWith(fetch(request));
+    if (url.pathname.includes('/api/')) {
+      event.respondWith(networkOnly(request));
+    } else {
+      event.respondWith(fetch(request));
+    }
     return;
   }
 
@@ -98,6 +102,10 @@ async function networkFirst(request, cacheName) {
     if (cached) return cached;
     return new Response('', { status: 408 });
   }
+}
+
+async function networkOnly(request) {
+  return fetch(request);
 }
 
 async function networkFirstWithCache(request) {

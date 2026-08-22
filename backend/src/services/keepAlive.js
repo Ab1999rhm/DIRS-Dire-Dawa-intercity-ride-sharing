@@ -1,6 +1,6 @@
 const logger = require('../config/logger');
 
-const DEFAULT_INTERVAL_MINUTES = 10;
+const DEFAULT_INTERVAL_MINUTES = 5;
 
 const resolveTargets = () => {
   const fromEnv = (process.env.KEEP_ALIVE_URLS || '')
@@ -11,9 +11,8 @@ const resolveTargets = () => {
   if (fromEnv.length > 0) return fromEnv;
 
   const targets = [];
-  const backend = process.env.BACKEND_URL || 'http://localhost:5000';
+  const backend = process.env.RENDER_EXTERNAL_URL || process.env.BACKEND_URL || 'http://localhost:5000';
   targets.push(`${backend}/api/health`);
-  if (process.env.FRONTEND_URL) targets.push(process.env.FRONTEND_URL);
   return targets;
 };
 

@@ -48,7 +48,11 @@ api.interceptors.response.use(
     }
 
     if (!error.response && error.message === 'Network Error') {
-      console.log('Offline detected, request will be queued');
+      if (!navigator.onLine) {
+        console.log('Offline detected, request will be queued');
+      } else {
+        console.warn('Backend unreachable (server may be waking up), retrying may help');
+      }
     }
 
     return Promise.reject(error);
