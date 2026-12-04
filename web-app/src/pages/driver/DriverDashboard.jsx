@@ -114,6 +114,7 @@ const DriverDashboard = () => {
   const notifRef = useRef(null);
   const [watchId, setWatchId] = useState(null);
   const [mapCenter, setMapCenter] = useState([9.6009, 41.8508]);
+  const [currentLocation, setCurrentLocation] = useState(null);
   const [vehicleType, setVehicleType] = useState(null);
   const [vehicle, setVehicle] = useState(null);
   const [serviceType, setServiceType] = useState('intra_city');
@@ -174,7 +175,10 @@ const DriverDashboard = () => {
       setIsOnline(user.isOnline);
       if (user.isOnline && !watchId && navigator.geolocation) {
         const id = navigator.geolocation.watchPosition(
-          (pos) => emitLocationUpdate([pos.coords.longitude, pos.coords.latitude]),
+          (pos) => {
+            setCurrentLocation([pos.coords.latitude, pos.coords.longitude]);
+            emitLocationUpdate([pos.coords.longitude, pos.coords.latitude]);
+          },
           (err) => console.error('Geolocation error:', err),
           { enableHighAccuracy: true, maximumAge: 10000 }
         );
@@ -222,7 +226,11 @@ const DriverDashboard = () => {
     fetchData();
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
-        (pos) => setMapCenter([pos.coords.latitude, pos.coords.longitude]),
+        (pos) => {
+          const coords = [pos.coords.latitude, pos.coords.longitude];
+          setMapCenter(coords);
+          setCurrentLocation(coords);
+        },
         () => {},
         { enableHighAccuracy: true, timeout: 5000 }
       );
@@ -346,7 +354,10 @@ const DriverDashboard = () => {
       fetchData();
       if (navigator.geolocation) {
         const id = navigator.geolocation.watchPosition(
-          (pos) => emitLocationUpdate([pos.coords.longitude, pos.coords.latitude]),
+          (pos) => {
+            setCurrentLocation([pos.coords.latitude, pos.coords.longitude]);
+            emitLocationUpdate([pos.coords.longitude, pos.coords.latitude]);
+          },
           (err) => console.error('Geolocation error:', err),
           { enableHighAccuracy: true, maximumAge: 10000 }
         );
