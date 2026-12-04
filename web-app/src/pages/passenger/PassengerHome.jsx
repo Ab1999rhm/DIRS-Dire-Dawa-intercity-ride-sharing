@@ -445,7 +445,9 @@ const PassengerHome = () => {
 
   useEffect(() => {
     if (
-      driverLocation?.tripId === activeRide?._id &&
+      driverLocation &&
+      activeRide?._id &&
+      driverLocation.tripId === activeRide._id &&
       Array.isArray(driverLocation.coordinates) &&
       driverLocation.coordinates.length >= 2 &&
       ['driver_found', 'driver_arriving', 'driver_arrived', 'in_trip'].includes(rideState)
