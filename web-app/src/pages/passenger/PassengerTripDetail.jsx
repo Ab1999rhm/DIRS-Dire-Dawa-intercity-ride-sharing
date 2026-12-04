@@ -72,6 +72,7 @@ const PassengerTripDetail = () => {
 
   const [trip, setTrip] = useState(null);
   const [tripPayment, setTripPayment] = useState(null);
+  const [paymentQuote, setPaymentQuote] = useState(null);
   const [liveRoute, setLiveRoute] = useState(null);
   const [chapaPaymentStatus, setChapaPaymentStatus] = useState(null);
   const [paymentRetrying, setPaymentRetrying] = useState(false);
@@ -211,6 +212,7 @@ const PassengerTripDetail = () => {
   const refreshTripPaymentStatus = useCallback(async () => {
     const res = await paymentsAPI.tripStatus(tripId);
     setTripPayment(res.data?.payment || null);
+    setPaymentQuote(res.data?.quote || null);
     return res.data?.payment || null;
   }, [tripId]);
 
@@ -752,6 +754,25 @@ Rating: ${trip.rating?.rating || 'N/A'}/5
           color: paymentIsComplete ? '#15803d' : 'var(--text-secondary)'
         }}>
           <h3 className="passenger-subsection" style={{ marginTop: 0 }}>Trip payment</h3>
+          {selectedPaymentMethod === 'chapa' && paymentQuote && (
+            <div style={{
+              background: 'var(--bg-secondary, #f8fafc)', border: '1px solid var(--border-light, #e2e8f0)',
+              borderRadius: 8, padding: '10px 12px', marginBottom: 12, fontSize: 13
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 5 }}>
+                <span>Trip fare</span><span>ETB {Number(paymentQuote.fareAmount || 0).toFixed(2)}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 5 }}>
+                <span>Tax</span><span>ETB {Number(paymentQuote.taxAmount || 0).toFixed(2)}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 5 }}>
+                <span>Chapa processing fee</span><span>ETB {Number(paymentQuote.paymentProcessingFee || 0).toFixed(2)}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, borderTop: '1px solid var(--border-light, #cbd5e1)', paddingTop: 7 }}>
+                <span>Total to pay</span><span>ETB {Number(paymentQuote.totalAmount || 0).toFixed(2)}</span>
+              </div>
+            </div>
+          )}
           {paymentIsComplete ? (
             <strong>Payment confirmed. Thank you.</strong>
           ) : selectedPaymentMethod === 'cash' ? (
@@ -763,7 +784,9 @@ Rating: ${trip.rating?.rating || 'N/A'}/5
                   ? 'The last payment attempt failed. Your trip is complete and remains unpaid.'
                   : currentPaymentStatus === 'pending'
                     ? 'Your payment is still pending. Continue checkout or check its status.'
-                    : `Pay ETB ${fare.totalFare || fare.total || trip.estimatedFare || 0} using ${selectedPaymentMethod}.`}
+                    : `Pay ETB ${selectedPaymentMethod === 'chapa'
+                      ? Number(paymentQuote?.totalAmount ?? fare.totalFare ?? fare.total ?? trip.estimatedFare ?? 0).toFixed(2)
+                      : fare.totalFare || fare.total || trip.estimatedFare || 0} using ${selectedPaymentMethod}.`}
               </p>
               {selectedPaymentMethod === 'chapa' && currentPaymentStatus === 'pending' ? (
                 paymentCheckoutUrl && (

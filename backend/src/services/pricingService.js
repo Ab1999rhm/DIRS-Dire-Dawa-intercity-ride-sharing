@@ -26,6 +26,24 @@ const PricingConfig = {
   commission: parseFloat(process.env.PLATFORM_COMMISSION) || 15
 };
 
+const getNonNegativeEnvNumber = (key, fallback) => {
+  const rawValue = process.env[key];
+  if (rawValue === undefined || rawValue.trim() === '') return fallback;
+  const value = Number(rawValue);
+  if (!Number.isFinite(value) || value < 0) {
+    throw new Error(`${key} must be a non-negative number`);
+  }
+  return value;
+};
+
+const ChapaFeeConfig = {
+  taxRate: getNonNegativeEnvNumber('CHAPA_TAX_RATE', 10),
+  processingFeeRate: getNonNegativeEnvNumber('CHAPA_FEE_PERCENT', 2.5),
+  processingFeeFixed: getNonNegativeEnvNumber('CHAPA_FEE_FIXED_ETB', 2)
+};
+
+const roundMoney = (amount) => Math.round((amount + Number.EPSILON) * 100) / 100;
+
 const calculateFare = (rideType, distanceKm, durationMinutes, surgeMultiplier = 1) => {
   const config = PricingConfig[rideType];
 
@@ -52,9 +70,32 @@ const calculateCommission = (totalFare) => {
   const driverEarnings = totalFare - commission;
 
   return {
-    platformCommission: Math.round(commission * 100) / 100,
-    driverEarnings: Math.round(driverEarnings * 100) / 100,
+    platformCommission: roundMoney(commission),
+    driverEarnings: roundMoney(driverEarnings),
     commissionRate: PricingConfig.commission
+  };
+};
+
+const calculateTripPaymentBreakdown = (fareAmount, method) => {
+  const fare = Number(fareAmount);
+  if (!Number.isFinite(fare) || fare < 0) {
+    throw new Error('Trip fare must be a non-negative number');
+  }
+
+  const { platformCommission, driverEarnings } = calculateCommission(fare);
+  const isChapa = method === 'chapa';
+  const taxAmount = isChapa ? roundMoney(fare * ChapaFeeConfig.taxRate / 100) : 0;
+  const paymentProcessingFee = isChapa
+    ? roundMoney(fare * ChapaFeeConfig.processingFeeRate / 100 + ChapaFeeConfig.processingFeeFixed)
+    : 0;
+
+  return {
+    fareAmount: roundMoney(fare),
+    platformCommission,
+    taxAmount,
+    paymentProcessingFee,
+    totalAmount: roundMoney(fare + taxAmount + paymentProcessingFee),
+    driverEarnings
   };
 };
 
@@ -74,4 +115,12 @@ const calculateTotalFare = (distanceMeters, durationSeconds, rideType) => {
   return calculateFare(rideType, distanceKm, durationMinutes);
 };
 
-module.exports = { PricingConfig, calculateFare, calculateTotalFare, calculateCommission, getSurgeMultiplier };
+module.exports = {
+  PricingConfig,
+  ChapaFeeConfig,
+  calculateFare,
+  calculateTotalFare,
+  calculateCommission,
+  calculateTripPaymentBreakdown,
+  getSurgeMultiplier
+};

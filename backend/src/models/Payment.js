@@ -25,6 +25,18 @@ const paymentSchema = new mongoose.Schema({
     type: Number,
     required: true
   },
+  fareAmount: {
+    type: Number,
+    default: 0
+  },
+  taxAmount: {
+    type: Number,
+    default: 0
+  },
+  paymentProcessingFee: {
+    type: Number,
+    default: 0
+  },
   currency: {
     type: String,
     default: 'ETB'

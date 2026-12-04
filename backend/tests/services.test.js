@@ -1,4 +1,9 @@
-const { calculateFare, calculateCommission, getSurgeMultiplier } = require('../src/services/pricingService');
+const {
+  calculateFare,
+  calculateCommission,
+  calculateTripPaymentBreakdown,
+  getSurgeMultiplier
+} = require('../src/services/pricingService');
 const { calculateETA } = require('../src/services/rideMatchingService');
 const { generateOTP } = require('../src/services/smsService');
 
@@ -42,6 +47,28 @@ describe('Pricing Service', () => {
       const result = calculateCommission(0);
       expect(result.platformCommission).toEqual(0);
       expect(result.driverEarnings).toEqual(0);
+    });
+  });
+
+  describe('calculateTripPaymentBreakdown', () => {
+    it('adds Chapa tax and processing fee to the passenger total without reducing driver earnings', () => {
+      const result = calculateTripPaymentBreakdown(1000, 'chapa');
+      expect(result).toEqual({
+        fareAmount: 1000,
+        platformCommission: 150,
+        taxAmount: 100,
+        paymentProcessingFee: 27,
+        totalAmount: 1127,
+        driverEarnings: 850
+      });
+    });
+
+    it('does not apply Chapa surcharges to other payment methods', () => {
+      const result = calculateTripPaymentBreakdown(1000, 'wallet');
+      expect(result.totalAmount).toEqual(1000);
+      expect(result.taxAmount).toEqual(0);
+      expect(result.paymentProcessingFee).toEqual(0);
+      expect(result.driverEarnings).toEqual(850);
     });
   });
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
@@ -12,7 +12,7 @@ import './Driver.css';
 
 const DriverEarnings = () => {
   const { t } = useLanguage();
-  const { user } = useAuth();
+  const { user, socket } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
 
@@ -24,15 +24,11 @@ const DriverEarnings = () => {
   const [withdrawAmount, setWithdrawAmount] = useState('');
   const [withdrawing, setWithdrawing] = useState(false);
 
-  useEffect(() => {
-    fetchEarnings();
-  }, []);
-
   const availableBalance = earnings.availableBalance || 0;
 
-  const fetchEarnings = async () => {
+  const fetchEarnings = useCallback(async (showLoading = true) => {
     try {
-      setLoading(true);
+      if (showLoading) setLoading(true);
       const [earningsRes, historyRes] = await Promise.all([
         paymentsAPI.earnings(),
         paymentsAPI.earningsHistory({ limit: 50 })
@@ -49,12 +45,24 @@ const DriverEarnings = () => {
       }
 
       setHistory(historyRes.data?.payments || historyRes.data || []);
+      setError(null);
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load earnings');
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchEarnings();
+  }, [fetchEarnings]);
+
+  useEffect(() => {
+    if (!socket) return undefined;
+    const refreshEarnings = () => fetchEarnings(false);
+    socket.on('driver_earnings_updated', refreshEarnings);
+    return () => socket.off('driver_earnings_updated', refreshEarnings);
+  }, [socket, fetchEarnings]);
 
   const handleWithdraw = async () => {
     const amount = parseFloat(withdrawAmount);
@@ -159,11 +167,13 @@ const DriverEarnings = () => {
           <span>Driver Net Payout Wallet</span>
         </div>
         <div className="balance-amount" style={{ fontSize: '26px', fontWeight: '800', margin: '8px 0' }}>
-          {availableBalance?.toFixed(0)} ETB
+          {availableBalance?.toFixed(2)} ETB
         </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', opacity: 0.9, marginTop: '8px', borderTop: '1px solid #334155', paddingTop: '8px' }}>
-          <span>Gross: {earnings.total?.toFixed(0)} ETB</span>
-          <span>Platform Fee (-15%): -{(earnings.total * 0.15)?.toFixed(0)} ETB</span>
+        <div style={{ fontSize: '12px', opacity: 0.9, marginTop: '8px', borderTop: '1px solid #334155', paddingTop: '8px' }}>
+          Lifetime net earnings: {earnings.total?.toFixed(2)} ETB
+        </div>
+        <div style={{ fontSize: '11px', opacity: 0.8, marginTop: 6 }}>
+          Tax and Chapa processing fees are added to the passenger total; platform commission is deducted from the trip fare.
         </div>
       </Card>
 
@@ -232,7 +242,7 @@ const DriverEarnings = () => {
           onClick={handleInstantCashout}
           style={{ width: '100%', padding: '12px', background: '#059669', color: 'white', border: 'none', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer' }}
         >
-          ⚡ {withdrawing ? 'Processing...' : `Cashout Full Balance (${availableBalance?.toFixed(0)} ETB)`}
+          ⚡ {withdrawing ? 'Processing...' : `Cashout Full Balance (${availableBalance?.toFixed(2)} ETB)`}
         </button>
       </Card>
 
@@ -241,15 +251,15 @@ const DriverEarnings = () => {
         <div className="earnings-cards">
           <Card className="earnings-card today" padding="md">
             <span className="earnings-period"><FaClock /> {t('driver.today')}</span>
-            <span className="earnings-value">{earnings.today?.toFixed(0)} ETB</span>
+            <span className="earnings-value">{earnings.today?.toFixed(2)} ETB</span>
           </Card>
           <Card className="earnings-card week" padding="md">
             <span className="earnings-period"><FaCalendar /> {t('driver.thisWeek')}</span>
-            <span className="earnings-value">{earnings.week?.toFixed(0)} ETB</span>
+            <span className="earnings-value">{earnings.week?.toFixed(2)} ETB</span>
           </Card>
           <Card className="earnings-card month" padding="md">
             <span className="earnings-period"><FaChartLine /> {t('driver.thisMonth')}</span>
-            <span className="earnings-value">{earnings.month?.toFixed(0)} ETB</span>
+            <span className="earnings-value">{earnings.month?.toFixed(2)} ETB</span>
           </Card>
         </div>
       </div>
@@ -287,8 +297,16 @@ const DriverEarnings = () => {
                 </div>
                 <div className="history-amount">
                   <span className="amount" style={{ color: payment.type === 'withdrawal' ? '#ef4444' : '#10b981' }}>
-                    {payment.type === 'withdrawal' ? '-' : '+'}{payment.amount?.toFixed(0) || payment.driverEarnings?.toFixed(0) || 0} ETB
+                    {payment.type === 'withdrawal'
+                      ? `-${Number(payment.amount || 0).toFixed(2)}`
+                      : `+${Number(payment.driverEarnings ?? payment.amount ?? 0).toFixed(2)}`} ETB
                   </span>
+                  {payment.type === 'trip_payment' && (
+                    <span style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)' }}>
+                      Fare ETB {Number(payment.fareAmount || payment.amount || 0).toFixed(2)}
+                      {' · '}Platform commission ETB {Number(payment.platformCommission || 0).toFixed(2)}
+                    </span>
+                  )}
                   <span className={`status-badge ${payment.status}`}>{payment.status}</span>
                 </div>
               </Card>

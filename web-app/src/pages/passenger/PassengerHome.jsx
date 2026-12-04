@@ -233,6 +233,9 @@ const PassengerHome = () => {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [paymentProcessing, setPaymentProcessing] = useState(false);
   const [paymentStatus, setPaymentStatus] = useState(null);
+  const [paymentQuote, setPaymentQuote] = useState(null);
+  const [paymentQuoteLoading, setPaymentQuoteLoading] = useState(false);
+  const [paymentQuoteError, setPaymentQuoteError] = useState('');
   const [sosModalOpen, setSosModalOpen] = useState(false);
   const [sosLocation, setSosLocation] = useState(null);
   const [sosSending, setSosSending] = useState(false);
@@ -500,6 +503,8 @@ const PassengerHome = () => {
         setPaymentMethod(method);
         setCompletedRide(completedTrip);
         setPaymentStatus(null);
+        setPaymentQuote(null);
+        setPaymentQuoteError('');
         setRideState('complete');
         clearInterval(timerIntervalRef.current);
       } else if (status === 'cancelled') {
@@ -508,6 +513,33 @@ const PassengerHome = () => {
       }
     }
   }, [tripStatusUpdate, activeRide?._id, activeRide?.paymentMethod, paymentMethod, toast]);
+
+  useEffect(() => {
+    const tripId = String(completedRide?._id || '');
+    if (rideState !== 'complete' || paymentMethod !== 'chapa' || !tripId || tripId.startsWith('demo')) {
+      return undefined;
+    }
+
+    let active = true;
+    setPaymentQuoteLoading(true);
+    setPaymentQuoteError('');
+    paymentsAPI.tripStatus(tripId)
+      .then(res => {
+        if (active) setPaymentQuote(res.data?.quote || null);
+      })
+      .catch(error => {
+        if (active) {
+          const message = error.response?.data?.error || 'Unable to load the Chapa charge breakdown.';
+          setPaymentQuoteError(message);
+          console.error('Unable to load Chapa payment quote:', error);
+        }
+      })
+      .finally(() => {
+        if (active) setPaymentQuoteLoading(false);
+      });
+
+    return () => { active = false; };
+  }, [completedRide?._id, paymentMethod, rideState]);
 
   useEffect(() => {
     if (rideState === 'in_trip') {
@@ -541,6 +573,8 @@ const PassengerHome = () => {
     setDropoffPlaceId(null);
     setPaymentMethod(user?.paymentMethod || 'cash');
     setPaymentStatus(null);
+    setPaymentQuote(null);
+    setPaymentQuoteError('');
     clearInterval(searchingIntervalRef.current);
     clearInterval(timerIntervalRef.current);
   };
@@ -1544,11 +1578,37 @@ const PassengerHome = () => {
           <h3>{t('passenger.rideComplete') || 'Trip Complete!'}</h3>
           <p className="fare-display">ETB {rideFare}</p>
 
+          {paymentMethod === 'chapa' && paymentQuote && (
+            <div style={{
+              background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10,
+              padding: '12px 16px', marginBottom: 12, fontSize: 13, textAlign: 'left'
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 5 }}>
+                <span>Trip fare</span><span>ETB {paymentQuote.fareAmount.toFixed(2)}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 5 }}>
+                <span>Tax</span><span>ETB {paymentQuote.taxAmount.toFixed(2)}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 5 }}>
+                <span>Chapa processing fee</span><span>ETB {paymentQuote.paymentProcessingFee.toFixed(2)}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, borderTop: '1px solid #cbd5e1', paddingTop: 7 }}>
+                <span>Total to pay</span><span>ETB {paymentQuote.totalAmount.toFixed(2)}</span>
+              </div>
+            </div>
+          )}
+          {paymentMethod === 'chapa' && paymentQuoteLoading && (
+            <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>Loading Chapa payment total...</p>
+          )}
+          {paymentMethod === 'chapa' && paymentQuoteError && (
+            <p role="alert" style={{ fontSize: 13, color: '#b91c1c' }}>{paymentQuoteError}</p>
+          )}
+
           {paymentMethod !== 'cash' && !paymentStatus && (
             <button
               className="passenger-primary-btn"
               onClick={handleProcessPayment}
-              disabled={paymentProcessing}
+              disabled={paymentProcessing || (paymentMethod === 'chapa' && !paymentQuote)}
               style={{
                 background: paymentMethod === 'telebirr' ? '#1a8917' : '#1a8917',
                 marginBottom: 12,
@@ -1562,7 +1622,7 @@ const PassengerHome = () => {
               ) : paymentMethod === 'wallet' ? (
                 <><FaWallet /> Pay {rideFare} ETB with Wallet</>
               ) : (
-                <><FaCreditCard /> Pay {rideFare} ETB with Chapa</>
+                <><FaCreditCard /> Pay {paymentQuote?.totalAmount?.toFixed(2) || rideFare} ETB with Chapa</>
               )}
             </button>
           )}

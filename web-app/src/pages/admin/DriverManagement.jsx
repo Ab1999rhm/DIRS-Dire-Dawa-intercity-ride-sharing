@@ -428,7 +428,7 @@ const DriverManagement = () => {
 
   if (loading) {
     return (
-      <div className="admin-page">
+      <div className="admin-page admin-management driver-management">
         <div className="admin-logo-bar" style={{ height: 48, borderRadius: 12, marginBottom: 16, background: 'linear-gradient(90deg, #f3f4f6 25%, #e5e7eb 50%, #f3f4f6 75%)', backgroundSize: '200% 100%', animation: 'shimmer 1.5s infinite' }} />
         <div className="admin-header" style={{ marginBottom: 16 }}>
           <div className="admin-header-left">
@@ -485,57 +485,34 @@ const DriverManagement = () => {
   ];
 
   return (
-    <div className="admin-page">
-      <div className="admin-logo-bar" style={{
-        display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px',
-        background: 'linear-gradient(135deg, #1e3a5f, #2563eb)',
-        borderRadius: 12, marginBottom: 16, color: 'white', flexWrap: 'wrap'
-      }}>
-        <FaShieldAlt style={{ fontSize: 20 }} />
-        <span style={{ fontWeight: 700, fontSize: 15 }}>Driver Management</span>
-        <span style={{ marginLeft: 'auto', fontSize: 12, opacity: 0.9, display: 'inline-flex', alignItems: 'center', gap: 4 }}><FaCar /> {drivers.length} {t('admin.totalDrivers') || 'Total Drivers'}</span>
-        <div className="admin-logo-actions">
-          <button 
-            className="admin-icon-btn admin-logo-action-btn" 
-            onClick={exportCSV} 
-            title="Export CSV" 
-          >
-            <FaFileExport /> <span>Export</span>
+    <div className="admin-page admin-management driver-management">
+      <header className="admin-management-hero driver-management-hero">
+        <div className="admin-management-hero-icon"><FaShieldAlt /></div>
+        <div className="admin-management-hero-copy">
+          <span className="admin-management-eyebrow">FLEET OPERATIONS</span>
+          <h1>{t('admin.driverManagement')}</h1>
+          <p>Oversee driver onboarding, service quality, compliance, and payouts.</p>
+        </div>
+        <div className="admin-management-hero-actions">
+          <span className="admin-management-total"><FaCar /> {drivers.length} {t('admin.totalDrivers') || 'Drivers'}</span>
+          <button className="admin-management-hero-button" onClick={fetchDrivers} title="Refresh driver data">
+            <FaSync /> <span>Refresh</span>
           </button>
-          <button 
-            className="admin-icon-btn admin-logo-action-btn" 
-            onClick={() => setShowAnnouncementModal(true)} 
-            title="Send Announcement" 
-          >
+          <button className="admin-management-hero-button admin-management-hero-button-light" onClick={exportCSV} title="Export driver data">
+            <FaFileExport /> <span>Export CSV</span>
+          </button>
+          <button className="admin-management-hero-button admin-management-hero-button-light" onClick={() => setShowAnnouncementModal(true)} title="Send driver announcement">
             <FaBullhorn /> <span>Announce</span>
           </button>
-          <button 
-            className="admin-icon-btn admin-logo-action-btn" 
-            onClick={fetchDrivers} 
-          >
-            <FaSync /> <span>Sync</span>
-          </button>
         </div>
-      </div>
+      </header>
 
-      <div className="admin-stats-grid" style={{ marginBottom: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
+      <div className="admin-stats-grid admin-management-kpis">
         {statCards.map((stat, idx) => (
           <div 
             key={stat.label} 
             className={`admin-stat-card admin-animate-in admin-animate-in-delay-${Math.min(idx + 1, 5)}`} 
-            style={{ 
-              borderLeft: `4px solid ${stat.color}`,
-              transition: 'all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)',
-              cursor: 'pointer'
-            }}
-            onMouseEnter={e => {
-              e.currentTarget.style.transform = 'translateY(-4px) scale(1.02)';
-              e.currentTarget.style.boxShadow = `0 8px 24px ${stat.color}30`;
-            }}
-            onMouseLeave={e => {
-              e.currentTarget.style.transform = 'translateY(0) scale(1)';
-              e.currentTarget.style.boxShadow = 'none';
-            }}
+            style={{ borderLeft: `4px solid ${stat.color}` }}
           >
             <div 
               className="admin-stat-icon" 
@@ -562,18 +539,9 @@ const DriverManagement = () => {
         ))}
       </div>
 
-      <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 8, marginBottom: 16, scrollbarWidth: 'none' }}>
+      <div className="admin-management-tabs">
         {tabs.map(tab => (
-          <button key={tab.id} onClick={() => setActiveTab(tab.id)} style={{
-            display: 'flex', alignItems: 'center', gap: 6, padding: '8px 16px',
-            borderRadius: 20, border: 'none', fontSize: 12, fontWeight: 600,
-            cursor: 'pointer', whiteSpace: 'nowrap',
-            background: activeTab === tab.id ? 'linear-gradient(135deg, #3b82f6, #7c3aed)' : '#f3f4f6',
-            color: activeTab === tab.id ? 'white' : '#6b7280',
-            transition: 'all 0.25s cubic-bezier(0.34,1.56,0.64,1)',
-            transform: activeTab === tab.id ? 'scale(1.05)' : 'scale(1)',
-            boxShadow: activeTab === tab.id ? '0 2px 8px rgba(59,130,246,0.3)' : 'none',
-          }}>
+          <button key={tab.id} className={`admin-management-tab ${activeTab === tab.id ? 'is-active' : ''}`} onClick={() => setActiveTab(tab.id)}>
             {tab.icon} {tab.label}
           </button>
         ))}
@@ -582,52 +550,33 @@ const DriverManagement = () => {
       {/* ===== DRIVERS TAB ===== */}
       {activeTab === 'drivers' && (
         <>
-          <div className="admin-search" style={{ borderRadius: 24, overflow: 'hidden', marginBottom: 12 }}>
+          <div className="admin-search admin-management-search">
             <FaSearch />
             <input type="text" placeholder="Search by name, phone, plate number..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} style={{ border: 'none', outline: 'none', background: 'transparent', width: '100%' }} />
           </div>
-          <div className="admin-filter-tabs" style={{ gap: 6, marginBottom: 16 }}>
+          <div className="admin-filter-tabs admin-management-status-tabs">
             {['all', 'active', 'pending', 'suspended', 'banned'].map(s => {
               const count = s === 'all' ? drivers.length : drivers.filter(d => d.status === s).length;
               return (
-                <button key={s} onClick={() => setFilterStatus(s)} style={{
-                  display: 'flex', alignItems: 'center', gap: 6, padding: '6px 14px',
-                  borderRadius: 16, border: filterStatus === s ? 'none' : '1px solid #e5e7eb',
-                  fontSize: 12, fontWeight: 600, cursor: 'pointer',
-                  background: filterStatus === s ? 'linear-gradient(135deg, #3b82f6, #7c3aed)' : 'white',
-                  color: filterStatus === s ? 'white' : '#6b7280', transition: 'all 0.2s ease',
-                }}>
+              <button key={s} className={`admin-management-tab ${filterStatus === s ? 'is-active' : ''}`} onClick={() => setFilterStatus(s)}>
                   {s.charAt(0).toUpperCase() + s.slice(1)}
-                  <span style={{
-                    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                    minWidth: 20, height: 20, borderRadius: 10, fontSize: 10, fontWeight: 700,
-                    background: filterStatus === s ? 'rgba(255,255,255,0.25)' : '#e5e7eb',
-                    color: filterStatus === s ? 'white' : '#6b7280',
-                  }}>{count}</span>
+                <span className="admin-management-tab-count">{count}</span>
                 </button>
               );
             })}
           </div>
           <div className="admin-section-title"><FaCar /> All Drivers ({filteredDrivers.length})</div>
-          <div style={{ background: 'var(--card)', borderRadius: 12, border: '1px solid var(--border-light)', overflow: 'hidden' }}>
+          <div className="admin-management-list">
             {filteredDrivers.length === 0 ? (
               <div style={{ padding: '40px 20px', textAlign: 'center' }}>
                 <FaCar style={{ fontSize: 48, color: 'var(--text-muted)', marginBottom: 16 }} />
                 <p style={{ color: 'var(--text-muted)' }}>No drivers found</p>
               </div>
-            ) : filteredDrivers.map((driver, idx) => (
+            ) : filteredDrivers.map((driver) => (
               <div
                 key={driver._id}
-                style={{
-                  padding: '14px 16px',
-                  borderBottom: idx < filteredDrivers.length - 1 ? '1px solid var(--border-light)' : 'none',
-                  background: idx % 2 === 0 ? 'transparent' : 'var(--bg-secondary, rgba(0,0,0,0.02))',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s ease',
-                }}
+                className="admin-management-record driver-management-record"
                 onClick={() => openDetail(driver)}
-                onMouseEnter={e => { e.currentTarget.style.background = 'rgba(59,130,246,0.03)'; }}
-                onMouseLeave={e => { e.currentTarget.style.background = idx % 2 === 0 ? 'transparent' : 'var(--bg-secondary, rgba(0,0,0,0.02))'; }}
               >
                 {/* Top row: Avatar, Name, Status, Rating */}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
@@ -657,14 +606,14 @@ const DriverManagement = () => {
                 </div>
 
                 {/* Bottom row: Action Buttons */}
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} onClick={e => e.stopPropagation()}>
-                  <button className="driver-action-btn driver-btn-view" onClick={() => openDetail(driver)} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#3b82f6', color: 'white', fontWeight: 600 }}><FaEye style={{ fontSize: 10 }} /> View</button>
-                  <button className="driver-action-btn driver-btn-message" onClick={() => { setSelectedDriver(driver); setShowMessageModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#0891b2', color: 'white', fontWeight: 600 }}><FaPaperPlane style={{ fontSize: 10 }} /> Message</button>
-                  <button className="driver-action-btn driver-btn-warn" onClick={() => { setSelectedDriver(driver); setShowWarnModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#f59e0b', color: 'white', fontWeight: 600 }}><FaExclamationTriangle style={{ fontSize: 10 }} /> Warn</button>
-                  {driver.status === 'active' && <button className="driver-action-btn driver-btn-suspend" onClick={() => { setSelectedDriver(driver); setShowSuspendModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#6b7280', color: 'white', fontWeight: 600 }}><FaBan style={{ fontSize: 10 }} /> Suspend</button>}
-                  {driver.status !== 'banned' && <button className="driver-action-btn driver-btn-ban" onClick={() => { setSelectedDriver(driver); setShowBanModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#ef4444', color: 'white', fontWeight: 600 }}><FaTrash style={{ fontSize: 10 }} /> Ban</button>}
-                  <button className="driver-action-btn" onClick={() => handleDeleteDriver(driver)} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#7f1d1d', color: 'white', fontWeight: 600 }}><FaTrash style={{ fontSize: 10 }} /> Delete</button>
-                  {(driver.status === 'suspended' || driver.status === 'banned') && <button className="driver-action-btn driver-btn-reactivate" onClick={() => handleReactivate(driver._id)} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#10b981', color: 'white', fontWeight: 600 }}><FaCheck style={{ fontSize: 10 }} /> Reactivate</button>}
+                <div onClick={e => e.stopPropagation()}>
+                  <button className="admin-management-action is-view" onClick={() => openDetail(driver)}><FaEye /> View</button>
+                  <button className="admin-management-action is-message" onClick={() => { setSelectedDriver(driver); setShowMessageModal(true); }}><FaPaperPlane /> Message</button>
+                  <button className="admin-management-action is-warning" onClick={() => { setSelectedDriver(driver); setShowWarnModal(true); }}><FaExclamationTriangle /> Warn</button>
+                  {driver.status === 'active' && <button className="admin-management-action is-neutral" onClick={() => { setSelectedDriver(driver); setShowSuspendModal(true); }}><FaBan /> Suspend</button>}
+                  {driver.status !== 'banned' && <button className="admin-management-action is-danger" onClick={() => { setSelectedDriver(driver); setShowBanModal(true); }}><FaTrash /> Ban</button>}
+                  <button className="admin-management-action is-danger-dark" onClick={() => handleDeleteDriver(driver)}><FaTrash /> Delete</button>
+                  {(driver.status === 'suspended' || driver.status === 'banned') && <button className="admin-management-action is-success" onClick={() => handleReactivate(driver._id)}><FaCheck /> Reactivate</button>}
                 </div>
               </div>
             ))}

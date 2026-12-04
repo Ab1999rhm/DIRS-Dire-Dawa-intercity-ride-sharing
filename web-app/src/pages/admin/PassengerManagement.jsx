@@ -282,7 +282,7 @@ const PassengerManagement = () => {
 
   if (loading) {
     return (
-      <div className="admin-page">
+      <div className="admin-page admin-management passenger-management">
         <div className="admin-skeleton" style={{ height: 100 }}></div>
         <div className="admin-skeleton" style={{ height: 200 }}></div>
         <div className="admin-skeleton" style={{ height: 300 }}></div>
@@ -291,20 +291,24 @@ const PassengerManagement = () => {
   }
 
   return (
-    <div className="admin-page">
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 16px', background: 'linear-gradient(135deg, #1e3a5f, #2563eb)', borderRadius: 12, marginBottom: 16, color: 'white' }}>
-        <FaUserShield style={{ fontSize: 20 }} />
-        <span style={{ fontWeight: 700, fontSize: 15 }}>Passenger Management</span>
-        <span style={{ marginLeft: 'auto', fontSize: 12, opacity: 0.9 }}><FaUsers /> {passengers.length} {t('admin.totalPassengers') || 'Total Passengers'}</span>
-        <div style={{ display: 'flex', gap: 6 }}>
-          <button className="admin-icon-btn" onClick={fetchPassengers} title="Refresh" style={{ background: 'rgba(255,255,255,0.2)', border: 'none', color: 'white', padding: '6px 10px', borderRadius: 6, cursor: 'pointer' }}>
-            <FaCheckCircle />
+    <div className="admin-page admin-management passenger-management">
+      <header className="admin-management-hero passenger-management-hero">
+        <div className="admin-management-hero-icon"><FaUserShield /></div>
+        <div className="admin-management-hero-copy">
+          <span className="admin-management-eyebrow">CUSTOMER OPERATIONS</span>
+          <h1>{t('admin.passengerManagement')}</h1>
+          <p>Review passenger accounts, monitor activity, and manage wallet requests.</p>
+        </div>
+        <div className="admin-management-hero-actions">
+          <span className="admin-management-total"><FaUsers /> {passengers.length} {t('admin.totalPassengers') || 'Passengers'}</span>
+          <button className="admin-management-hero-button" onClick={fetchPassengers} title="Refresh passenger data">
+            <FaSync /> <span>Refresh</span>
           </button>
-          <button className="admin-icon-btn" onClick={exportCSV} title="Export CSV" style={{ background: 'rgba(255,255,255,0.2)', border: 'none', color: 'white', padding: '6px 10px', borderRadius: 6, cursor: 'pointer' }}>
-            <FaDownload />
+          <button className="admin-management-hero-button admin-management-hero-button-light" onClick={exportCSV} title="Export passenger data">
+            <FaDownload /> <span>Export CSV</span>
           </button>
         </div>
-      </div>
+      </header>
 
       {/* Search */}
       <div className="admin-search admin-animate-in-delay-1">
@@ -327,29 +331,18 @@ const PassengerManagement = () => {
           { key: 'wallet', label: 'Wallet', icon: <FaWallet /> },
           { key: 'analytics', label: t('admin.analytics') || 'Analytics', icon: <FaChartBar /> },
         ].map(tab => (
-          <button key={tab.key} onClick={() => setActiveTab(tab.key)} style={{
-            display: 'flex', alignItems: 'center', gap: 6, padding: '6px 14px',
-            borderRadius: 16, border: activeTab === tab.key ? 'none' : '1px solid #e5e7eb',
-            fontSize: 12, fontWeight: 600, cursor: 'pointer',
-            background: activeTab === tab.key ? 'linear-gradient(135deg, #3b82f6, #7c3aed)' : 'white',
-            color: activeTab === tab.key ? 'white' : '#6b7280', transition: 'all 0.2s ease',
-          }}>
+          <button key={tab.key} className={`admin-management-tab ${activeTab === tab.key ? 'is-active' : ''}`} onClick={() => setActiveTab(tab.key)}>
             {tab.icon && tab.icon}
             {tab.label}
             {tab.count !== undefined && (
-              <span style={{
-                display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                minWidth: 20, height: 20, borderRadius: 10, fontSize: 10, fontWeight: 700,
-                background: activeTab === tab.key ? 'rgba(255,255,255,0.25)' : '#e5e7eb',
-                color: activeTab === tab.key ? 'white' : '#6b7280',
-              }}>{tab.count}</span>
+              <span className="admin-management-tab-count">{tab.count}</span>
             )}
           </button>
         ))}
       </div>
 
       {/* Stats */}
-      <div className="admin-stats-grid admin-animate-in-delay-1" style={{ marginBottom: 20 }}>
+      <div className="admin-stats-grid admin-management-kpis admin-animate-in-delay-1">
         {[
           { icon: <FaUserCheck />, val: passengers.filter(p => getStatus(p) === 'active').length, label: t('admin.active') || 'Active', color: '#10b981' },
           { icon: <FaBan />, val: passengers.filter(p => getStatus(p) === 'suspended' || getStatus(p) === 'banned' || getStatus(p) === 'inactive').length, label: t('admin.suspended') || 'Suspended', color: '#ef4444' },
@@ -365,25 +358,17 @@ const PassengerManagement = () => {
 
       {/* All Passengers Tab */}
       {activeTab === 'all' && (<>
-      <div style={{ background: 'var(--card)', borderRadius: 12, border: '1px solid var(--border-light)', overflow: 'hidden' }}>
+      <div className="admin-management-list">
         {filteredPassengers.length === 0 ? (
           <div style={{ padding: '40px 20px', textAlign: 'center' }}>
             <FaUsers style={{ fontSize: 48, color: 'var(--text-muted)', marginBottom: 16 }} />
             <p style={{ color: 'var(--text-muted)' }}>{t('admin.noPassengers') || 'No passengers found'}</p>
           </div>
-        ) : filteredPassengers.map((passenger, idx) => (
+        ) : filteredPassengers.map((passenger) => (
           <div
             key={passenger._id || passenger.id}
-            style={{
-              padding: '14px 16px',
-              borderBottom: idx < filteredPassengers.length - 1 ? '1px solid var(--border-light)' : 'none',
-              background: idx % 2 === 0 ? 'transparent' : 'var(--bg-secondary, rgba(0,0,0,0.02))',
-              cursor: 'pointer',
-              transition: 'all 0.2s ease',
-            }}
+            className="admin-management-record passenger-management-record"
             onClick={() => openDetail(passenger, 'overview')}
-            onMouseEnter={e => { e.currentTarget.style.background = 'rgba(59,130,246,0.03)'; }}
-            onMouseLeave={e => { e.currentTarget.style.background = idx % 2 === 0 ? 'transparent' : 'var(--bg-secondary, rgba(0,0,0,0.02))'; }}
           >
             {/* Top row: Name, Status, Rating */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
@@ -412,14 +397,14 @@ const PassengerManagement = () => {
             </div>
 
             {/* Bottom row: Action Buttons */}
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} onClick={e => e.stopPropagation()}>
-              <button className="driver-action-btn driver-btn-view" onClick={() => openDetail(passenger, 'overview')} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#3b82f6', color: 'white', fontWeight: 600 }}><FaEye style={{ fontSize: 10 }} /> View</button>
-              <button className="driver-action-btn driver-btn-message" onClick={() => { setSelectedPassenger(passenger); setShowMessageModal(true); setMessageMode('message'); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#0891b2', color: 'white', fontWeight: 600 }}><FaEnvelope style={{ fontSize: 10 }} /> Message</button>
-              <button className="driver-action-btn driver-btn-warn" onClick={() => { setSelectedPassenger(passenger); setShowMessageModal(true); setMessageMode('warning'); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#f59e0b', color: 'white', fontWeight: 600 }}><FaExclamationTriangle style={{ fontSize: 10 }} /> Warn</button>
-              {getStatus(passenger) === 'active' && <button className="driver-action-btn driver-btn-suspend" onClick={() => { setSelectedPassenger(passenger); setShowSuspendModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#6b7280', color: 'white', fontWeight: 600 }}><FaBan style={{ fontSize: 10 }} /> Suspend</button>}
-              {getStatus(passenger) !== 'banned' && <button className="driver-action-btn driver-btn-ban" onClick={() => { setSelectedPassenger(passenger); setShowBanModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#ef4444', color: 'white', fontWeight: 600 }}><FaTrash style={{ fontSize: 10 }} /> Ban</button>}
-              <button className="driver-action-btn" onClick={() => handleDeletePassenger(passenger)} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#7f1d1d', color: 'white', fontWeight: 600 }}><FaTrash style={{ fontSize: 10 }} /> Delete</button>
-              {(getStatus(passenger) === 'suspended' || getStatus(passenger) === 'banned' || getStatus(passenger) === 'inactive') && <button className="driver-action-btn driver-btn-reactivate" onClick={() => handleReactivatePassenger(passenger._id || passenger.id)} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#10b981', color: 'white', fontWeight: 600 }}><FaCheck style={{ fontSize: 10 }} /> Reactivate</button>}
+            <div onClick={e => e.stopPropagation()}>
+              <button className="admin-management-action is-view" onClick={() => openDetail(passenger, 'overview')}><FaEye /> View</button>
+              <button className="admin-management-action is-message" onClick={() => { setSelectedPassenger(passenger); setShowMessageModal(true); setMessageMode('message'); }}><FaEnvelope /> Message</button>
+              <button className="admin-management-action is-warning" onClick={() => { setSelectedPassenger(passenger); setShowMessageModal(true); setMessageMode('warning'); }}><FaExclamationTriangle /> Warn</button>
+              {getStatus(passenger) === 'active' && <button className="admin-management-action is-neutral" onClick={() => { setSelectedPassenger(passenger); setShowSuspendModal(true); }}><FaBan /> Suspend</button>}
+              {getStatus(passenger) !== 'banned' && <button className="admin-management-action is-danger" onClick={() => { setSelectedPassenger(passenger); setShowBanModal(true); }}><FaTrash /> Ban</button>}
+              <button className="admin-management-action is-danger-dark" onClick={() => handleDeletePassenger(passenger)}><FaTrash /> Delete</button>
+              {(getStatus(passenger) === 'suspended' || getStatus(passenger) === 'banned' || getStatus(passenger) === 'inactive') && <button className="admin-management-action is-success" onClick={() => handleReactivatePassenger(passenger._id || passenger.id)}><FaCheck /> Reactivate</button>}
             </div>
           </div>
         ))}

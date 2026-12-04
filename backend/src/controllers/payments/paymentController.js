@@ -3,12 +3,20 @@ const Trip = require('../../models/Trip');
 const Driver = require('../../models/Driver');
 const User = require('../../models/User');
 const FraudDetection = require('../../models/FraudDetection');
-const { calculateCommission } = require('../../services/pricingService');
+const {
+  calculateTripPaymentBreakdown,
+  calculateTotalFare
+} = require('../../services/pricingService');
 const { notifyRideUpdate } = require('../../services/notificationService');
-const { calculateTotalFare } = require('../../services/pricingService');
+const { getIO } = require('../../sockets/socketManager');
 const axios = require('axios');
 const crypto = require('crypto');
 const logger = require('../../config/logger');
+
+const emitDriverEarningsUpdated = (userId, data) => {
+  const io = getIO();
+  if (io) io.to(`user_${userId}`).emit('driver_earnings_updated', data);
+};
 const { asyncHandler } = require('../../middleware/errorHandler');
 const chapaService = require('../../services/chapaService');
 const { dispatchWebhooks } = require('../../services/webhookService');
@@ -172,7 +180,15 @@ exports.processPayment = asyncHandler(async (req, res) => {
     }
   }
 
-  const { platformCommission, driverEarnings } = calculateCommission(trip.fare.totalFare);
+  const paymentBreakdown = calculateTripPaymentBreakdown(trip.fare.totalFare, method);
+  const {
+    fareAmount,
+    platformCommission,
+    taxAmount,
+    paymentProcessingFee,
+    totalAmount,
+    driverEarnings
+  } = paymentBreakdown;
 
   let paymentStatus = 'pending';
   let transactionId = null;
@@ -182,10 +198,9 @@ exports.processPayment = asyncHandler(async (req, res) => {
     paymentStatus = 'completed';
     transactionId = `CASH-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
   } else if (method === 'wallet') {
-    const totalFare = trip.fare.totalFare;
     const updatedUser = await User.findOneAndUpdate(
-      { _id: req.user._id, walletBalance: { $gte: totalFare } },
-      { $inc: { walletBalance: -totalFare } },
+      { _id: req.user._id, walletBalance: { $gte: totalAmount } },
+      { $inc: { walletBalance: -totalAmount } },
       { new: true }
     );
     if (!updatedUser) {
@@ -196,13 +211,13 @@ exports.processPayment = asyncHandler(async (req, res) => {
     paymentStatus = 'completed';
     transactionId = `WALLET-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
   } else if (method === 'telebirr') {
-    const result = await processTelebirrPayment(trip.fare.totalFare, req.user.phoneNumber);
+    const result = await processTelebirrPayment(totalAmount, req.user.phoneNumber);
     paymentStatus = result.success ? 'completed' : 'failed';
     transactionId = result.transactionId;
     gatewayResponse = result;
   } else if (method === 'chapa') {
     const result = await processChapaPayment(
-      trip.fare.totalFare,
+      totalAmount,
       req.user.email,
       `${process.env.FRONTEND_URL}/passenger/trip/${tripId}?payment=chapa`
     );
@@ -231,7 +246,7 @@ exports.processPayment = asyncHandler(async (req, res) => {
           description: `${recentFailed} failed payment attempts in 24 hours`,
           evidence: { ipAddress: req.ip, userAgent: req.get('user-agent') },
           status: 'detected',
-          failedPayments: [{ attemptDate: new Date(), amount: trip.fare.totalFare, paymentMethod: method, failureReason: 'Gateway rejected' }]
+          failedPayments: [{ attemptDate: new Date(), amount: totalAmount, paymentMethod: method, failureReason: 'Gateway rejected' }]
         });
         logger.warn('Fraud detection: multiple failed payments', { userId: req.user._id, count: recentFailed });
       }
@@ -243,7 +258,10 @@ exports.processPayment = asyncHandler(async (req, res) => {
     trip: tripId,
     passenger: req.user._id,
     driver: trip.driver,
-    amount: trip.fare.totalFare,
+    amount: totalAmount,
+    fareAmount,
+    taxAmount,
+    paymentProcessingFee,
     method,
     status: paymentStatus,
     platformCommission,
@@ -257,29 +275,35 @@ exports.processPayment = asyncHandler(async (req, res) => {
     trip.payment = payment._id;
     await trip.save();
 
-    const driver = await Driver.findById(trip.driver);
+    const driver = await Driver.findById(trip.driver).select('user totalEarnings availableBalance');
     if (driver) {
       driver.totalEarnings += driverEarnings;
       driver.availableBalance += driverEarnings;
       await driver.save();
+
+      await notifyRideUpdate(driver.user, 'payment_received', {
+        tripId: trip._id,
+        amount: driverEarnings,
+        method
+      });
+
+      emitDriverEarningsUpdated(driver.user, {
+        tripId: trip._id,
+        amount: driverEarnings,
+        method
+      });
     }
 
     await notifyRideUpdate(req.user._id, 'payment_received', {
       tripId: trip._id,
-      amount: trip.fare.totalFare,
-      method
-    });
-
-    await notifyRideUpdate(trip.driver, 'payment_received', {
-      tripId: trip._id,
-      amount: driverEarnings,
+      amount: totalAmount,
       method
     });
 
     dispatchWebhooks('payment_processed', {
       paymentId: payment._id,
       transactionId,
-      amount: trip.fare.totalFare,
+      amount: totalAmount,
       currency: 'ETB',
       status: 'completed',
       type: 'trip',
@@ -297,7 +321,7 @@ exports.processPayment = asyncHandler(async (req, res) => {
     tripId,
     method,
     status: paymentStatus,
-    amount: trip.fare.totalFare
+    amount: totalAmount
   });
 
   res.json(result);
@@ -532,6 +556,7 @@ exports.getDriverEarnings = asyncHandler(async (req, res) => {
 
   const payments = await Payment.find({
     driver: driver._id,
+    type: 'trip_payment',
     status: 'completed'
   });
 
@@ -926,11 +951,23 @@ const settleChapaPayment = async (payment, verification) => {
       { new: true }
     );
     if (trip) {
-      const driver = await Driver.findById(payment.driver);
+      const driver = await Driver.findById(payment.driver).select('user totalEarnings availableBalance');
       if (driver) {
         driver.totalEarnings += payment.driverEarnings;
         driver.availableBalance += payment.driverEarnings;
         await driver.save();
+
+        await notifyRideUpdate(driver.user, 'payment_received', {
+          tripId: trip._id,
+          amount: payment.driverEarnings,
+          method: payment.method
+        });
+
+        emitDriverEarningsUpdated(driver.user, {
+          tripId: trip._id,
+          amount: payment.driverEarnings,
+          method: payment.method
+        });
       }
     }
   }
@@ -1006,7 +1043,7 @@ exports.verifyTripPayment = asyncHandler(async (req, res) => {
 
 exports.getTripPaymentStatus = asyncHandler(async (req, res) => {
   const { tripId } = req.params;
-  const trip = await Trip.findById(tripId).select('passenger payment');
+  const trip = await Trip.findById(tripId).select('passenger payment fare paymentMethod');
   if (!trip) return res.status(404).json({ error: 'Trip not found' });
   if (trip.passenger?.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
     return res.status(403).json({ error: 'Not authorized to view this payment' });
@@ -1016,15 +1053,39 @@ exports.getTripPaymentStatus = asyncHandler(async (req, res) => {
     ? await Payment.findById(trip.payment)
     : await Payment.findOne({ trip: tripId, type: 'trip_payment' }).sort({ createdAt: -1 });
 
-  if (!payment) return res.json({ payment: null });
+  const method = payment?.method || trip.paymentMethod || 'cash';
+  const calculatedQuote = calculateTripPaymentBreakdown(trip.fare?.totalFare || 0, method);
+  const hasStoredBreakdown = payment && Number(payment.fareAmount) > 0;
+  const quote = hasStoredBreakdown
+    ? {
+        fareAmount: payment.fareAmount,
+        taxAmount: payment.taxAmount,
+        paymentProcessingFee: payment.paymentProcessingFee,
+        totalAmount: payment.amount
+      }
+    : payment
+      ? {
+          fareAmount: payment.amount,
+          taxAmount: 0,
+          paymentProcessingFee: 0,
+          totalAmount: payment.amount
+        }
+      : calculatedQuote;
+
+  if (!payment) return res.json({ payment: null, quote });
   res.json({
     payment: {
       _id: payment._id,
       status: payment.status,
       method: payment.method,
       paidAt: payment.paidAt || null,
+      amount: payment.amount,
+      fareAmount: payment.fareAmount,
+      taxAmount: payment.taxAmount,
+      paymentProcessingFee: payment.paymentProcessingFee,
       checkoutUrl: payment.paymentGatewayResponse?.checkoutUrl || null
-    }
+    },
+    quote
   });
 });
 
