@@ -14,6 +14,7 @@ import 'leaflet/dist/leaflet.css';
 import FlexibleMap from '../../components/common/FlexibleMap';
 import INTERCITY_DESTINATIONS_RAW from '../../constants/intercityDestinations';
 import { isWithinDireDawa } from '../../utils/rideLocation';
+import { getRideCancellationRequest } from '../../utils/rideCancellation';
 import { placesAPI } from '../../services/api';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
@@ -919,10 +920,10 @@ const PassengerHome = () => {
   };
 
   const handleCancelRide = async () => {
-    if (activeRide?._id && activeRide._id !== 'demo') {
+    const cancellationRequest = getRideCancellationRequest(activeRide);
+    if (cancellationRequest && activeRide._id !== 'demo') {
       try {
-        // Use correct path: /rides/trip/:tripId/cancel
-        await api.post(`/rides/trip/${activeRide._id}/cancel`, { reason: 'Cancelled by passenger', cancelledBy: 'passenger' });
+        await api.post(cancellationRequest.url, cancellationRequest.data);
       } catch (err) {
         console.error('Cancel error:', err);
         toast.error('Failed to cancel ride');
@@ -1235,7 +1236,7 @@ const PassengerHome = () => {
             <span>{selectedVehicle?.label || 'Vehicle'}</span>
             <span>ETB {fare.total}</span>
           </div>
-          <button className="passenger-cancel-btn" onClick={() => { handleCancelRide(); resetBookingState(); }}>
+          <button className="passenger-cancel-btn" onClick={handleCancelRide}>
             {t('passenger.cancelRide') || 'Cancel'}
           </button>
         </div>
