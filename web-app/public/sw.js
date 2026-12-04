@@ -1,7 +1,7 @@
-const CACHE_NAME = 'dirs-v8';
-const STATIC_CACHE = 'dirs-static-v8';
-const API_CACHE = 'dirs-api-v8';
-const IMAGE_CACHE = 'dirs-images-v8';
+const CACHE_NAME = 'dirs-v9';
+const STATIC_CACHE = 'dirs-static-v9';
+const API_CACHE = 'dirs-api-v9';
+const IMAGE_CACHE = 'dirs-images-v9';
 
 const STATIC_ASSETS = [
   '/leaflet.css',
