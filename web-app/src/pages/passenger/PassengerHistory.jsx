@@ -62,30 +62,21 @@ const PassengerHistory = () => {
     try {
       const params = { limit, page };
       if (statusFilter !== 'all') params.status = statusFilter;
-      let backendTrips = [];
-      try {
-        const res = await ridesAPI.passengerTrips(params);
-        backendTrips = res.data.trips || res.data || [];
-      } catch (_) {}
-
-      const localRides = JSON.parse(localStorage.getItem('dirs_passenger_rides') || '[]');
-      const combined = [...backendTrips, ...localRides];
-
-      const seen = new Set();
-      const tripsData = combined.filter(r => {
-        if (!r._id || seen.has(r._id)) return false;
-        seen.add(r._id);
-        return true;
-      });
-
+      const res = await ridesAPI.passengerTrips(params);
+      const responseData = res.data;
+      const tripsData = Array.isArray(responseData)
+        ? responseData
+        : (responseData?.trips || []);
       setTrips(tripsData);
-      setTotalPages(Math.max(1, Math.ceil(tripsData.length / limit)));
+      const totalPagesFromApi = Number(responseData?.pages);
+      const totalFromApi = Number(responseData?.total);
+      setTotalPages(Math.max(1, totalPagesFromApi || Math.ceil((totalFromApi || tripsData.length) / limit)));
       const totalSpent = tripsData.reduce((sum, trip) => sum + (Number(trip.fare?.total) || Number(trip.fare?.totalFare) || trip.estimatedFare || 0), 0);
       const ratedTrips = tripsData.filter(trip => trip.rating);
       const avgRating = ratedTrips.length > 0
         ? (ratedTrips.reduce((sum, trip) => sum + trip.rating, 0) / ratedTrips.length).toFixed(1)
         : '4.9';
-      setStats({ totalTrips: tripsData.length, totalSpent, avgRating });
+      setStats({ totalTrips: totalFromApi || tripsData.length, totalSpent, avgRating });
     } catch (err) {
       toast.error('Failed to load history');
     } finally {
@@ -252,7 +243,7 @@ const PassengerHistory = () => {
               <div className="trip-item-footer">
                 <div className="trip-item-meta">
                    <span><FaCar size={12} /> {trip.vehicleType || 'Car'}</span>
-                  <span><FaClock size={12} /> {trip.duration || '—'} min</span>
+                  <span><FaClock size={12} /> {trip.actualDuration || trip.duration || '—'} min</span>
                   {trip.rating && (
                     <span><FaStar size={12} style={{ color: 'var(--accent)' }} /> {trip.rating}</span>
                   )}

@@ -877,13 +877,6 @@ const PassengerHome = () => {
         return;
       }
 
-      // Persist ride to local storage so it instantly appears in My Trips & History
-      try {
-        const localRides = JSON.parse(localStorage.getItem('dirs_passenger_rides') || '[]');
-        const updated = [rideRequest, ...localRides.filter(r => r._id !== rideRequest._id)];
-        localStorage.setItem('dirs_passenger_rides', JSON.stringify(updated));
-      } catch (_) {}
-
       if (socket) {
         socket.emit('ride_request', {
           rideRequestId: rideRequest._id,
@@ -944,8 +937,6 @@ const PassengerHome = () => {
     }
     toast.success('Ride cancelled');
     resetBookingState();
-    // Clear localStorage to prevent trip restoration
-    localStorage.removeItem('dirs_passenger_rides');
   };
 
   const handleSubmitRating = async () => {

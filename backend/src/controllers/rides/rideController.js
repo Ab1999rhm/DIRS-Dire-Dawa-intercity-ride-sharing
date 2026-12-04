@@ -947,7 +947,9 @@ exports.getPassengerTrips = asyncHandler(async (req, res) => {
   const { page = 1, limit = 10, status } = req.query;
 
   const query = { passenger: req.user._id };
-  if (status) {
+  if (status === 'active') {
+    query.status = { $in: ['driver_arriving', 'driver_arrived', 'in_progress'] };
+  } else if (status) {
     query.status = status;
   }
 
