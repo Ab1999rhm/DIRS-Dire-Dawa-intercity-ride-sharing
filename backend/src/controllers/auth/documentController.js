@@ -3,6 +3,13 @@ const Driver = require('../../models/Driver');
 const Vehicle = require('../../models/Vehicle');
 const { asyncHandler } = require('../../middleware/errorHandler');
 
+const requireDriverReverification = (driver) => {
+  driver.verificationStatus = 'pending';
+  driver.verifiedAt = null;
+  driver.verifiedBy = null;
+  driver.rejectionReason = null;
+};
+
 exports.uploadProfilePhoto = asyncHandler(async (req, res) => {
   const { photoUrl } = req.body;
   if (!photoUrl) {
@@ -19,6 +26,16 @@ exports.uploadDocuments = asyncHandler(async (req, res) => {
   }
 
   const { licensePhotoUrl, nationalIdPhotoUrl, licenseNumber, licenseExpiry, nationalId, librePhotoUrl, insurancePhotoUrl, policeClearancePhotoUrl } = req.body;
+  const hasDocumentUpdates = [
+    licensePhotoUrl,
+    nationalIdPhotoUrl,
+    licenseNumber,
+    licenseExpiry,
+    nationalId,
+    librePhotoUrl,
+    insurancePhotoUrl,
+    policeClearancePhotoUrl
+  ].some(Boolean);
 
   if (licensePhotoUrl) driver.licensePhoto = licensePhotoUrl;
   if (nationalIdPhotoUrl) driver.nationalIdPhoto = nationalIdPhotoUrl;
@@ -40,14 +57,163 @@ exports.uploadDocuments = asyncHandler(async (req, res) => {
 
   driver.markModified('documents');
 
-  if (driver.verificationStatus === 'rejected') {
-    driver.verificationStatus = 'pending';
-    driver.rejectionReason = null;
-  }
+  if (hasDocumentUpdates && driver.verificationStatus !== 'pending') requireDriverReverification(driver);
 
   await driver.save();
 
   res.json({ message: 'Documents uploaded successfully', driver });
+});
+
+exports.submitDriverOnboarding = asyncHandler(async (req, res) => {
+  const {
+    licensePhotoUrl,
+    nationalIdPhotoUrl,
+    licenseNumber,
+    licenseExpiry,
+    nationalId,
+    librePhotoUrl,
+    commercialInsurancePhotoUrl,
+    policeClearancePhotoUrl,
+    vehiclePhotoUrl,
+    registrationPhotoUrl,
+    vehicleInsurancePhotoUrl,
+    vehicleType,
+    make,
+    model,
+    year,
+    color,
+    plateNumber,
+    capacity,
+    serviceType,
+    registrationExpiry,
+    insuranceExpiry
+  } = req.body;
+
+  const requiredFields = {
+    licensePhotoUrl,
+    nationalIdPhotoUrl,
+    licenseNumber,
+    licenseExpiry,
+    nationalId,
+    librePhotoUrl,
+    commercialInsurancePhotoUrl,
+    policeClearancePhotoUrl,
+    vehiclePhotoUrl,
+    registrationPhotoUrl,
+    vehicleInsurancePhotoUrl,
+    vehicleType,
+    make,
+    model,
+    year,
+    color,
+    plateNumber,
+    capacity
+  };
+  const missingFields = Object.entries(requiredFields)
+    .filter(([, value]) => value === undefined || value === null || String(value).trim() === '')
+    .map(([field]) => field);
+
+  if (missingFields.length) {
+    return res.status(400).json({
+      error: 'All driver and vehicle details and documents are required.',
+      missingFields
+    });
+  }
+
+  const supportedVehicleTypes = ['car', 'minivan', 'minibus', 'bajaj', 'bus'];
+  const parsedYear = Number(year);
+  const parsedCapacity = Number(capacity);
+  const licenseExpiryDate = new Date(licenseExpiry);
+  const registrationExpiryDate = registrationExpiry ? new Date(registrationExpiry) : undefined;
+  const insuranceExpiryDate = insuranceExpiry ? new Date(insuranceExpiry) : undefined;
+
+  if (!/^\d{16}$/.test(String(nationalId).trim())) {
+    return res.status(400).json({ error: 'FAN (National ID) number must be exactly 16 digits.' });
+  }
+  if (!Number.isFinite(licenseExpiryDate.getTime())) {
+    return res.status(400).json({ error: 'A valid driving license expiry date is required.' });
+  }
+  if (!supportedVehicleTypes.includes(vehicleType)) {
+    return res.status(400).json({ error: 'Invalid vehicle type.' });
+  }
+  if (!Number.isInteger(parsedYear) || parsedYear < 2000 || parsedYear > new Date().getFullYear() + 1) {
+    return res.status(400).json({ error: 'Vehicle year must be between 2000 and next year.' });
+  }
+  if (!Number.isInteger(parsedCapacity) || parsedCapacity < 1 || parsedCapacity > 30) {
+    return res.status(400).json({ error: 'Vehicle capacity must be between 1 and 30.' });
+  }
+  if (serviceType && !['intra_city', 'intercity', 'both'].includes(serviceType)) {
+    return res.status(400).json({ error: 'Invalid vehicle service type.' });
+  }
+  if (registrationExpiry && !Number.isFinite(registrationExpiryDate.getTime())) {
+    return res.status(400).json({ error: 'Invalid vehicle registration expiry date.' });
+  }
+  if (insuranceExpiry && !Number.isFinite(insuranceExpiryDate.getTime())) {
+    return res.status(400).json({ error: 'Invalid vehicle insurance expiry date.' });
+  }
+
+  const driver = await Driver.findOne({ user: req.user._id });
+  if (!driver) {
+    return res.status(404).json({ error: 'Driver profile not found' });
+  }
+
+  const normalizedLicenseNumber = String(licenseNumber).trim();
+  const duplicateLicense = await Driver.findOne({ licenseNumber: normalizedLicenseNumber });
+  if (duplicateLicense && !duplicateLicense._id.equals(driver._id)) {
+    return res.status(400).json({ error: 'A driver is already registered with this license number.' });
+  }
+
+  const vehicle = await Vehicle.findOne({ driver: driver._id, isActive: true });
+  const normalizedPlateNumber = String(plateNumber).trim();
+  const duplicatePlate = await Vehicle.findOne({ plateNumber: normalizedPlateNumber });
+  if (duplicatePlate && (!vehicle || !duplicatePlate._id.equals(vehicle._id))) {
+    return res.status(400).json({ error: 'Vehicle with this plate number already exists.' });
+  }
+
+  const onboardingVehicle = vehicle || new Vehicle({ driver: driver._id });
+  Object.assign(onboardingVehicle, {
+    vehicleType,
+    make: String(make).trim(),
+    model: String(model).trim(),
+    year: parsedYear,
+    color: String(color).trim(),
+    plateNumber: normalizedPlateNumber,
+    capacity: parsedCapacity,
+    serviceType: serviceType || 'both',
+    registrationExpiry: registrationExpiryDate,
+    insuranceExpiry: insuranceExpiryDate,
+    vehiclePhoto: vehiclePhotoUrl,
+    registrationPhoto: registrationPhotoUrl,
+    insurancePhoto: vehicleInsurancePhotoUrl
+  });
+
+  driver.licensePhoto = licensePhotoUrl;
+  driver.licenseNumber = normalizedLicenseNumber;
+  driver.licenseExpiry = licenseExpiryDate;
+  driver.nationalId = String(nationalId).trim();
+  driver.nationalIdPhoto = nationalIdPhotoUrl;
+  if (!driver.documents) driver.documents = {};
+  driver.documents.librePhoto = { data: librePhotoUrl, status: 'pending', updatedAt: new Date() };
+  driver.documents.insurancePhoto = {
+    data: commercialInsurancePhotoUrl,
+    status: 'pending',
+    updatedAt: new Date()
+  };
+  driver.documents.policeClearancePhoto = {
+    data: policeClearancePhotoUrl,
+    status: 'pending',
+    updatedAt: new Date()
+  };
+  driver.markModified('documents');
+  requireDriverReverification(driver);
+  await driver.save();
+  await onboardingVehicle.save();
+
+  res.json({
+    message: 'Driver onboarding documents submitted successfully.',
+    driver,
+    vehicle: onboardingVehicle
+  });
 });
 
 exports.uploadVehicleDocuments = asyncHandler(async (req, res) => {
@@ -71,6 +237,13 @@ exports.uploadVehicleDocuments = asyncHandler(async (req, res) => {
   }
 
   const { vehiclePhotoUrl, registrationPhotoUrl, insurancePhotoUrl, insuranceExpiry, registrationExpiry } = req.body;
+  const hasDocumentUpdates = [
+    vehiclePhotoUrl,
+    registrationPhotoUrl,
+    insurancePhotoUrl,
+    insuranceExpiry,
+    registrationExpiry
+  ].some(Boolean);
 
   if (vehiclePhotoUrl) vehicle.vehiclePhoto = vehiclePhotoUrl;
   if (registrationPhotoUrl) vehicle.registrationPhoto = registrationPhotoUrl;
@@ -78,6 +251,10 @@ exports.uploadVehicleDocuments = asyncHandler(async (req, res) => {
   if (insuranceExpiry) vehicle.insuranceExpiry = insuranceExpiry;
   if (registrationExpiry) vehicle.registrationExpiry = registrationExpiry;
 
+  if (hasDocumentUpdates && driver.verificationStatus !== 'pending') {
+    requireDriverReverification(driver);
+    await driver.save();
+  }
   await vehicle.save();
 
   res.json({ message: 'Vehicle documents uploaded', vehicle });
@@ -107,6 +284,14 @@ exports.getDocuments = asyncHandler(async (req, res) => {
       policeClearancePhoto: driver.documents?.policeClearancePhoto?.data || null
     },
     vehicle: vehicle ? {
+      vehicleType: vehicle.vehicleType,
+      make: vehicle.make,
+      model: vehicle.model,
+      year: vehicle.year,
+      color: vehicle.color,
+      plateNumber: vehicle.plateNumber,
+      capacity: vehicle.capacity,
+      serviceType: vehicle.serviceType,
       vehiclePhoto: vehicle.vehiclePhoto,
       registrationPhoto: vehicle.registrationPhoto,
       registrationExpiry: vehicle.registrationExpiry,

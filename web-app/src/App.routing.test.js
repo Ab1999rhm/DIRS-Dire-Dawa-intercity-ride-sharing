@@ -57,14 +57,25 @@ describe('PublicRoute driver onboarding', () => {
     view.cleanup();
   });
 
-  test('redirects a driver after required documents have been submitted', () => {
+  test('keeps a pending driver in onboarding until an admin approves the account', () => {
     const view = renderRoute(
       { role: 'driver' },
       {
         licensePhoto: 'https://example.com/license.jpg',
         nationalIdPhoto: 'https://example.com/id.jpg',
         licenseNumber: 'DD-12345',
+        verificationStatus: 'pending',
       }
+    );
+
+    expect(view.container.textContent).toContain('Driver documents');
+    view.cleanup();
+  });
+
+  test('redirects an approved driver to the dashboard', () => {
+    const view = renderRoute(
+      { role: 'driver' },
+      { verificationStatus: 'approved' }
     );
 
     expect(view.container.textContent).toContain('Driver dashboard');

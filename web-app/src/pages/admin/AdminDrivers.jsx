@@ -23,31 +23,36 @@ const getDriverDocs = (driver) => {
   const isApproved = driver.verificationStatus === 'approved';
   const hasUrl = (val) => Boolean(val && val !== 'pending');
   return [
-    {
-      title: 'Driving License',
-      status: isApproved && hasUrl(driver.licensePhoto) ? 'verified' : hasUrl(driver.licensePhoto) ? 'uploaded' : 'pending',
-      fileIcon: '🪪',
-      url: hasUrl(driver.licensePhoto) ? driver.licensePhoto : null,
-    },
-    {
-      title: 'National ID (FAN)',
-      status: isApproved && hasUrl(driver.nationalIdPhoto) ? 'verified' : hasUrl(driver.nationalIdPhoto) ? 'uploaded' : 'pending',
-      fileIcon: '🆔',
-      url: hasUrl(driver.nationalIdPhoto) ? driver.nationalIdPhoto : null,
-    },
-    {
-      title: 'Vehicle Libre (Registration)',
-      status: isApproved && hasUrl(driver.documents?.vehicleRegistration || driver.vehicle?.registrationPhoto) ? 'verified' : hasUrl(driver.documents?.vehicleRegistration || driver.vehicle?.registrationPhoto) ? 'uploaded' : 'pending',
-      fileIcon: '📄',
-      url: hasUrl(driver.documents?.vehicleRegistration || driver.vehicle?.registrationPhoto) ? (driver.documents?.vehicleRegistration || driver.vehicle?.registrationPhoto) : null,
-    },
-    {
-      title: 'Commercial Insurance',
-      status: isApproved && hasUrl(driver.documents?.insurance || driver.vehicle?.insurancePhoto) ? 'verified' : hasUrl(driver.documents?.insurance || driver.vehicle?.insurancePhoto) ? 'uploaded' : 'pending',
-      fileIcon: '📋',
-      url: hasUrl(driver.documents?.insurance || driver.vehicle?.insurancePhoto) ? (driver.documents?.insurance || driver.vehicle?.insurancePhoto) : null,
-    },
-  ];
+    { title: 'Driving License', fileIcon: '🪪', url: driver.licensePhoto },
+    { title: 'National ID (FAN)', fileIcon: '🆔', url: driver.nationalIdPhoto },
+    { title: 'Vehicle Libre (Bolo)', fileIcon: '📄', url: driver.documents?.librePhoto?.data },
+    { title: 'Commercial Insurance', fileIcon: '📋', url: driver.documents?.insurancePhoto?.data },
+    { title: 'Police Clearance', fileIcon: '🛡️', url: driver.documents?.policeClearancePhoto?.data },
+    { title: 'Vehicle Photo', fileIcon: '🚗', url: driver.vehicle?.vehiclePhoto },
+    { title: 'Vehicle Registration', fileIcon: '📑', url: driver.vehicle?.registrationPhoto },
+    { title: 'Vehicle Insurance', fileIcon: '🧾', url: driver.vehicle?.insurancePhoto },
+  ].map(doc => ({
+    ...doc,
+    status: isApproved && hasUrl(doc.url) ? 'verified' : hasUrl(doc.url) ? 'uploaded' : 'pending',
+    url: hasUrl(doc.url) ? doc.url : null,
+  }));
+};
+
+const hasRequiredDriverDocuments = (driver) => {
+  const vehicle = driver.vehicle;
+  return getDriverDocs(driver).every(doc => doc.url)
+    && Boolean(driver.licenseNumber && !driver.licenseNumber.startsWith('PENDING-'))
+    && Boolean(driver.licenseExpiry)
+    && Boolean(driver.nationalId || driver.user?.nationalId)
+    && Boolean(
+      vehicle?.make
+      && vehicle.model
+      && vehicle.year
+      && vehicle.color
+      && vehicle.plateNumber
+      && vehicle.capacity
+      && (vehicle.vehicleType || vehicle.type)
+    );
 };
 
 const AdminDrivers = () => {
@@ -202,7 +207,9 @@ const AdminDrivers = () => {
         <div className="drivers-grid admin-animate-in-delay-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 16 }}>
           {filtered.map((driver) => {
             const docs = getDriverDocs(driver);
-            const pendingDocs = docs.filter(d => d.status === 'pending').length;
+            const reviewDocs = docs.filter(d => d.status === 'uploaded').length;
+            const missingDocs = docs.filter(d => d.status === 'pending').length;
+            const canApprove = hasRequiredDriverDocuments(driver);
             return (
               <div key={driver._id} className="driver-verification-card" style={{ background: 'var(--card)', borderRadius: 14, padding: 20, boxShadow: '0 1px 4px rgba(0,0,0,0.08)', border: '1px solid var(--border-light)' }}>
                 {/* Driver Header */}
@@ -239,9 +246,14 @@ const AdminDrivers = () => {
                 <div style={{ marginBottom: 12 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                     <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>{t('admin.documents') || 'Documents'}</span>
-                    {pendingDocs > 0 && (
+                    {reviewDocs > 0 && (
                       <span style={{ fontSize: 10, fontWeight: 700, background: 'var(--warning-bg, #fef3c7)', color: 'var(--warning-text, #92400e)', padding: '1px 6px', borderRadius: 10 }}>
-                        {pendingDocs} {t('admin.pendingReview') || 'Pending Review'}
+                        {reviewDocs} {t('admin.pendingReview') || 'Pending Review'}
+                      </span>
+                    )}
+                    {missingDocs > 0 && (
+                      <span style={{ fontSize: 10, fontWeight: 700, background: 'var(--danger-bg, #fee2e2)', color: 'var(--danger-text, #b91c1c)', padding: '1px 6px', borderRadius: 10 }}>
+                        {missingDocs} Missing
                       </span>
                     )}
                   </div>
@@ -279,6 +291,8 @@ const AdminDrivers = () => {
                         type="button"
                         className="btn btn-success btn-sm"
                         style={{ flex: 1 }}
+                        disabled={!canApprove}
+                        title={!canApprove ? 'All required documents and vehicle details must be submitted before approval.' : undefined}
                         onClick={() => handleVerify(driver._id, 'approve', '')}
                       >
                         <FaCheck /> {t('admin.approve') || 'Approve'}
@@ -294,6 +308,11 @@ const AdminDrivers = () => {
                     </>
                   )}
                 </div>
+                {!canApprove && (driver.verificationStatus === 'pending' || !driver.verificationStatus) && (
+                  <p style={{ margin: '8px 0 0', fontSize: 11, color: 'var(--text-muted)' }}>
+                    All required documents and vehicle details must be submitted before approval.
+                  </p>
+                )}
               </div>
             );
           })}
@@ -320,20 +339,22 @@ const AdminDrivers = () => {
 
             {/* Documents Grid with Real Uploaded Image Display */}
             {(() => {
-              const uploadedDocs = JSON.parse(localStorage.getItem('dirs_driver_documents') || '{}');
               const docList = [
-                { key: 'licensePhoto', title: 'Driving License', fileIcon: '🪪' },
-                { key: 'librePhoto', title: 'Vehicle Libre (Bolo)', fileIcon: '📄' },
-                { key: 'insurancePhoto', title: 'Commercial Insurance', fileIcon: '📋' },
-                { key: 'policeClearancePhoto', title: 'Police Clearance Record', fileIcon: '🛡️' }
+                { key: 'licensePhoto', title: 'Driving License', fileIcon: '🪪', url: inspectDriver.licensePhoto },
+                { key: 'nationalIdPhoto', title: 'National ID (FAN)', fileIcon: '🆔', url: inspectDriver.nationalIdPhoto },
+                { key: 'librePhoto', title: 'Vehicle Libre (Bolo)', fileIcon: '📄', url: inspectDriver.documents?.librePhoto?.data },
+                { key: 'insurancePhoto', title: 'Commercial Insurance', fileIcon: '📋', url: inspectDriver.documents?.insurancePhoto?.data },
+                { key: 'policeClearancePhoto', title: 'Police Clearance', fileIcon: '🛡️', url: inspectDriver.documents?.policeClearancePhoto?.data },
+                { key: 'vehiclePhoto', title: 'Vehicle Photo', fileIcon: '🚗', url: inspectDriver.vehicle?.vehiclePhoto },
+                { key: 'registrationPhoto', title: 'Vehicle Registration', fileIcon: '📑', url: inspectDriver.vehicle?.registrationPhoto },
+                { key: 'vehicleInsurancePhoto', title: 'Vehicle Insurance', fileIcon: '🧾', url: inspectDriver.vehicle?.insurancePhoto }
               ];
 
               return (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 12, marginBottom: 20 }}>
                   {docList.map(item => {
-                    const docObj = uploadedDocs[item.key] || {};
-                    const hasImage = Boolean(docObj.data);
-                    const status = docObj.status || 'pending';
+                    const hasImage = Boolean(item.url && item.url !== 'pending');
+                    const status = inspectDriver.verificationStatus === 'approved' && hasImage ? 'verified' : hasImage ? 'uploaded' : 'pending';
 
                     return (
                       <div key={item.key} style={{
@@ -358,7 +379,7 @@ const AdminDrivers = () => {
                         {/* Real Uploaded Photo Thumbnail */}
                         {hasImage ? (
                           <div style={{ borderRadius: 8, overflow: 'hidden', height: 120, background: 'var(--border-light)', margin: '8px 0', border: '1px solid var(--border-light)' }}>
-                            <img src={docObj.data} alt={item.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                            <img src={item.url} alt={item.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                           </div>
                         ) : (
                           <div style={{ fontSize: 11, color: 'var(--text-muted)', fontStyle: 'italic', margin: '8px 0' }}>{t('admin.noImage') || 'No image file attached'}</div>
@@ -405,11 +426,18 @@ const AdminDrivers = () => {
 
             {/* Drawer Action Buttons */}
             {(inspectDriver.verificationStatus === 'pending' || !inspectDriver.verificationStatus) && (
-              <div style={{ display: 'flex', gap: 10 }}>
+              <>
+                {!hasRequiredDriverDocuments(inspectDriver) && (
+                  <p style={{ margin: '0 0 10px', fontSize: 12, color: 'var(--text-muted)' }}>
+                    Approval is disabled until all required documents and vehicle details are submitted.
+                  </p>
+                )}
+                <div style={{ display: 'flex', gap: 10 }}>
                 <button
                   type="button"
-                  disabled={submitting}
+                  disabled={submitting || !hasRequiredDriverDocuments(inspectDriver)}
                   onClick={handleApproveFromDrawer}
+                  title={!hasRequiredDriverDocuments(inspectDriver) ? 'All required documents and vehicle details must be submitted before approval.' : undefined}
                   style={{ flex: 1, padding: '12px', background: 'var(--success, #16a34a)', color: 'white', border: 'none', borderRadius: 10, fontWeight: 700, fontSize: 14, cursor: 'pointer' }}
                 >
                   ✅ {submitting ? (t('admin.approving') || 'Approving...') : (t('admin.approveDriver') || 'Approve Driver')}
@@ -422,7 +450,8 @@ const AdminDrivers = () => {
                 >
                   ❌ {submitting ? (t('admin.rejecting') || 'Rejecting...') : (t('admin.rejectWithReason') || 'Reject with Reason')}
                 </button>
-              </div>
+                </div>
+              </>
             )}
           </div>
         </div>

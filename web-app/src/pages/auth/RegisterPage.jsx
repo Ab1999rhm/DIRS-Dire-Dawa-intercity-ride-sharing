@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { FaPhone, FaLock, FaEye, FaEyeSlash, FaUser, FaCheckCircle, FaEnvelope, FaExternalLinkAlt, FaGift, FaIdCard, FaFileUpload, FaShieldAlt, FaCalendarAlt } from 'react-icons/fa';
+import { FaPhone, FaLock, FaEye, FaEyeSlash, FaUser, FaCheckCircle, FaEnvelope, FaExternalLinkAlt, FaGift, FaIdCard, FaFileUpload, FaShieldAlt, FaCalendarAlt, FaCar } from 'react-icons/fa';
 import { useLanguage } from '../../context/LanguageContext';
 import safeErrorMessage from '../../utils/safeErrorMessage';
 import { useAuth } from '../../context/AuthContext';
@@ -9,6 +9,12 @@ import { uploadToCloudinary } from '../../services/cloudinary';
 import { DireDawaLogo } from '../../components/common/Backgrounds';
 import { useToast } from '../../components/common/Toast';
 import './Auth.css';
+
+const toDateInput = (value) => {
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 10);
+};
 
 const RegisterPage = () => {
   const { t } = useLanguage();
@@ -29,16 +35,40 @@ const RegisterPage = () => {
     nationalId: '',
   });
   const [driverDocs, setDriverDocs] = useState({
-    licensePhoto: null,
-    nationalIdPhoto: null,
+    licensePhoto: '',
+    nationalIdPhoto: '',
+    librePhoto: '',
+    commercialInsurancePhoto: '',
+    policeClearancePhoto: '',
+    vehiclePhoto: '',
+    registrationPhoto: '',
+    vehicleInsurancePhoto: '',
     licenseNumber: '',
     licenseExpiry: '',
+  });
+  const [driverVehicle, setDriverVehicle] = useState({
+    vehicleType: '',
+    make: '',
+    model: '',
+    year: '',
+    color: '',
+    plateNumber: '',
+    capacity: '',
+    serviceType: 'both',
+    registrationExpiry: '',
+    insuranceExpiry: '',
   });
   const [uploadingDoc, setUploadingDoc] = useState(null);
   const [docsSubmitting, setDocsSubmitting] = useState(false);
   const driverDocRefs = {
     licensePhoto: useRef(null),
     nationalIdPhoto: useRef(null),
+    librePhoto: useRef(null),
+    commercialInsurancePhoto: useRef(null),
+    policeClearancePhoto: useRef(null),
+    vehiclePhoto: useRef(null),
+    registrationPhoto: useRef(null),
+    vehicleInsurancePhoto: useRef(null),
   };
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -63,27 +93,57 @@ const RegisterPage = () => {
     if (user?.role !== 'driver') return;
 
     setStep(3);
-    setFormData(prev => ({
-      ...prev,
-      role: 'driver',
-      nationalId: driverProfile?.nationalId || user.nationalId || prev.nationalId,
-    }));
-    setDriverDocs(prev => ({
-      ...prev,
-      licensePhoto: driverProfile?.licensePhoto && driverProfile.licensePhoto !== 'pending'
-        ? driverProfile.licensePhoto
-        : prev.licensePhoto,
-      nationalIdPhoto: driverProfile?.nationalIdPhoto && driverProfile.nationalIdPhoto !== 'pending'
-        ? driverProfile.nationalIdPhoto
-        : prev.nationalIdPhoto,
-      licenseNumber: driverProfile?.licenseNumber && !driverProfile.licenseNumber.startsWith('PENDING-')
-        ? driverProfile.licenseNumber
-        : prev.licenseNumber,
-      licenseExpiry: driverProfile?.licenseExpiry
-        ? new Date(driverProfile.licenseExpiry).toISOString().slice(0, 10)
-        : prev.licenseExpiry,
-    }));
-  }, [user, driverProfile]);
+    let active = true;
+    documentsAPI.get().then(({ data }) => {
+      if (!active) return;
+      const driver = data.driver || {};
+      const vehicle = data.vehicle || {};
+      const hasSavedLicense = driver.licenseNumber && !driver.licenseNumber.startsWith('PENDING-');
+      const hasSavedVehicle = vehicle.make
+        && vehicle.make !== 'Pending'
+        && vehicle.plateNumber
+        && !vehicle.plateNumber.startsWith('PENDING-');
+      setFormData(prev => ({
+        ...prev,
+        role: 'driver',
+        nationalId: driver.nationalId || driverProfile?.nationalId || user.nationalId || prev.nationalId,
+      }));
+      setDriverDocs(prev => ({
+        ...prev,
+        licensePhoto: driver.licensePhoto && driver.licensePhoto !== 'pending' ? driver.licensePhoto : prev.licensePhoto,
+        nationalIdPhoto: driver.nationalIdPhoto && driver.nationalIdPhoto !== 'pending' ? driver.nationalIdPhoto : prev.nationalIdPhoto,
+        librePhoto: driver.librePhoto || prev.librePhoto,
+        commercialInsurancePhoto: driver.insurancePhoto || prev.commercialInsurancePhoto,
+        policeClearancePhoto: driver.policeClearancePhoto || prev.policeClearancePhoto,
+        vehiclePhoto: vehicle.vehiclePhoto || prev.vehiclePhoto,
+        registrationPhoto: vehicle.registrationPhoto || prev.registrationPhoto,
+        vehicleInsurancePhoto: vehicle.insurancePhoto || prev.vehicleInsurancePhoto,
+        licenseNumber: hasSavedLicense ? driver.licenseNumber : prev.licenseNumber,
+        licenseExpiry: hasSavedLicense ? toDateInput(driver.licenseExpiry) || prev.licenseExpiry : prev.licenseExpiry,
+      }));
+      if (data.vehicle) {
+        setDriverVehicle(prev => ({
+          ...prev,
+          vehicleType: hasSavedVehicle ? vehicle.vehicleType || prev.vehicleType : prev.vehicleType,
+          make: hasSavedVehicle ? vehicle.make : prev.make,
+          model: hasSavedVehicle ? vehicle.model : prev.model,
+          year: hasSavedVehicle ? vehicle.year || prev.year : prev.year,
+          color: hasSavedVehicle ? vehicle.color || prev.color : prev.color,
+          plateNumber: hasSavedVehicle ? vehicle.plateNumber : prev.plateNumber,
+          capacity: hasSavedVehicle ? vehicle.capacity || prev.capacity : prev.capacity,
+          serviceType: hasSavedVehicle ? vehicle.serviceType || prev.serviceType : prev.serviceType,
+          registrationExpiry: hasSavedVehicle ? toDateInput(vehicle.registrationExpiry) || prev.registrationExpiry : prev.registrationExpiry,
+          insuranceExpiry: hasSavedVehicle ? toDateInput(vehicle.insuranceExpiry) || prev.insuranceExpiry : prev.insuranceExpiry,
+        }));
+      }
+    }).catch(() => {
+      if (active) toast.error('Could not load saved driver documents. Please re-upload the required files.');
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [user?.role, user?.nationalId, driverProfile]);
 
   useEffect(() => {
     return () => {
@@ -236,7 +296,8 @@ const RegisterPage = () => {
   };
 
   const handleDriverDocUpload = async (docKey) => {
-    const file = driverDocRefs[docKey]?.current?.files?.[0];
+    const input = driverDocRefs[docKey]?.current;
+    const file = input?.files?.[0];
     if (!file) return;
     if (file.size > 5 * 1024 * 1024) {
       toast.error('Image must be under 5MB');
@@ -250,26 +311,105 @@ const RegisterPage = () => {
     } catch (err) {
       toast.error(err.message || 'Upload failed');
     } finally {
+      if (input) input.value = '';
       setUploadingDoc(null);
     }
   };
 
+  const handleDriverVehicleChange = (e) => {
+    setDriverVehicle(prev => ({ ...prev, [e.target.name]: e.target.value }));
+  };
+
+  const renderDocumentUpload = (docKey, label) => (
+    <div className="input-group" key={docKey}>
+      <label>{label} *</label>
+      <input
+        type="file"
+        accept="image/*"
+        ref={driverDocRefs[docKey]}
+        style={{ display: 'none' }}
+        onChange={() => handleDriverDocUpload(docKey)}
+      />
+      {driverDocs[docKey] ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6 }}>
+          <img
+            src={driverDocs[docKey]}
+            alt={label}
+            style={{ width: 90, height: 60, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border-light)' }}
+          />
+          <span style={{ fontSize: 12, color: 'var(--success, #16a34a)' }}><FaCheckCircle /> Uploaded</span>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            disabled={uploadingDoc === docKey}
+            onClick={() => driverDocRefs[docKey].current?.click()}
+          >
+            Replace
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="doc-upload-btn"
+          style={{ width: '100%' }}
+          disabled={uploadingDoc === docKey}
+          onClick={() => driverDocRefs[docKey].current?.click()}
+        >
+          <FaFileUpload size={20} />
+          <span>{uploadingDoc === docKey ? 'Uploading...' : `Upload ${label}`}</span>
+        </button>
+      )}
+    </div>
+  );
+
   const handleSubmitDriverDocs = async (e) => {
     e.preventDefault();
-    if (!driverDocs.licensePhoto || !driverDocs.nationalIdPhoto || !driverDocs.licenseNumber.trim()) {
-      toast.error('Please upload your license and National ID photos and enter your license number.');
+    const requiredUploads = [
+      'licensePhoto',
+      'nationalIdPhoto',
+      'librePhoto',
+      'commercialInsurancePhoto',
+      'policeClearancePhoto',
+      'vehiclePhoto',
+      'registrationPhoto',
+      'vehicleInsurancePhoto',
+    ];
+    if (
+      requiredUploads.some(key => !driverDocs[key])
+      || !driverDocs.licenseNumber.trim()
+      || !driverDocs.licenseExpiry
+      || !/^\d{16}$/.test(formData.nationalId)
+      || !driverVehicle.make.trim()
+      || !driverVehicle.model.trim()
+      || !driverVehicle.year
+      || !driverVehicle.color.trim()
+      || !driverVehicle.plateNumber.trim()
+      || !driverVehicle.capacity
+    ) {
+      toast.error('Complete all required driver documents and vehicle details before submitting.');
       return;
     }
     setDocsSubmitting(true);
     try {
-      await documentsAPI.uploadDriver({
+      await documentsAPI.submitDriverOnboarding({
         licensePhotoUrl: driverDocs.licensePhoto,
         nationalIdPhotoUrl: driverDocs.nationalIdPhoto,
         licenseNumber: driverDocs.licenseNumber,
-        licenseExpiry: driverDocs.licenseExpiry || undefined,
+        licenseExpiry: driverDocs.licenseExpiry,
         nationalId: formData.nationalId,
+        librePhotoUrl: driverDocs.librePhoto,
+        commercialInsurancePhotoUrl: driverDocs.commercialInsurancePhoto,
+        policeClearancePhotoUrl: driverDocs.policeClearancePhoto,
+        vehiclePhotoUrl: driverDocs.vehiclePhoto,
+        registrationPhotoUrl: driverDocs.registrationPhoto,
+        vehicleInsurancePhotoUrl: driverDocs.vehicleInsurancePhoto,
+        ...driverVehicle,
+        year: Number(driverVehicle.year),
+        capacity: Number(driverVehicle.capacity),
+        registrationExpiry: driverVehicle.registrationExpiry || undefined,
+        insuranceExpiry: driverVehicle.insuranceExpiry || undefined,
       });
-      toast.success('Documents submitted! Your driver account is pending admin verification.');
+      toast.success('All driver and vehicle documents submitted. Your account is pending admin verification.');
       navigate('/driver');
     } catch (err) {
       toast.error(err?.response?.data?.error || err.message || 'Failed to submit documents');
@@ -292,7 +432,7 @@ const RegisterPage = () => {
               <DireDawaLogo />
             </div>
             <h2>{step === 1 ? (t('auth.registerTitle')) : step === 3 ? 'Driver Documents' : t('auth.verifyEmail')}</h2>
-            <p>{step === 1 ? (t('auth.registerSubtitle')) : step === 3 ? 'Upload your driving license and National ID (FAN) so the admin can verify your driver account.' : `Enter the code sent to ${formData.email}`}</p>
+            <p>{step === 1 ? (t('auth.registerSubtitle')) : step === 3 ? 'Complete your driver documents and vehicle details for admin verification.' : `Enter the code sent to ${formData.email}`}</p>
           </div>
 
           <div className="step-indicator">
@@ -605,71 +745,123 @@ const RegisterPage = () => {
                 marginBottom: 16, fontSize: 13, color: 'var(--primary, #2563eb)'
               }}>
                 <FaShieldAlt style={{ marginRight: 6 }} />
-                Submit your driving license and National ID (FAN) photo. Our admin will review and verify your account.
+                Upload every required driver and vehicle document. Your account cannot be approved until all items are submitted.
               </div>
 
-              {/* License Photo */}
+              <h3 style={{ margin: '8px 0 0' }}>Driver Documents</h3>
+              {renderDocumentUpload('licensePhoto', 'Driving License Photo')}
               <div className="input-group">
-                <label>Driving License Photo</label>
-                <input type="file" accept="image/*" ref={driverDocRefs.licensePhoto} style={{ display: 'none' }}
-                  onChange={() => handleDriverDocUpload('licensePhoto')} />
-                {driverDocs.licensePhoto ? (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6 }}>
-                    <img src={driverDocs.licensePhoto} alt="License" style={{ width: 90, height: 60, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border-light)' }} />
-                    <span style={{ fontSize: 12, color: 'var(--success, #16a34a)' }}><FaCheckCircle /> Uploaded</span>
-                  </div>
-                ) : (
-                  <button type="button" className="doc-upload-btn" style={{ width: '100%' }}
-                    onClick={() => driverDocRefs.licensePhoto.current?.click()}>
-                    <FaFileUpload size={20} />
-                    <span>{uploadingDoc === 'licensePhoto' ? 'Uploading...' : 'Upload License Photo'}</span>
-                  </button>
-                )}
-              </div>
-
-              {/* License details */}
-              <div className="input-group">
-                <label>License Number</label>
+                <label>Driving License Number *</label>
                 <div className="input-wrapper">
                   <FaIdCard className="input-icon" />
                   <input
                     type="text"
                     value={driverDocs.licenseNumber}
-                    onChange={e => setDriverDocs({ ...driverDocs, licenseNumber: e.target.value })}
-                    placeholder="e.g. DD-12345"
+                    onChange={e => setDriverDocs(prev => ({ ...prev, licenseNumber: e.target.value }))}
+                    placeholder="Enter your license number"
+                    required
                   />
                 </div>
               </div>
-
               <div className="input-group">
-                <label>License Expiry Date</label>
+                <label>Driving License Expiry Date *</label>
                 <div className="input-wrapper">
                   <FaCalendarAlt className="input-icon" />
                   <input
                     type="date"
                     value={driverDocs.licenseExpiry}
-                    onChange={e => setDriverDocs({ ...driverDocs, licenseExpiry: e.target.value })}
+                    onChange={e => setDriverDocs(prev => ({ ...prev, licenseExpiry: e.target.value }))}
+                    required
                   />
                 </div>
               </div>
-
-              {/* National ID Photo */}
               <div className="input-group">
-                <label>National ID (FAN) Photo</label>
-                <input type="file" accept="image/*" ref={driverDocRefs.nationalIdPhoto} style={{ display: 'none' }}
-                  onChange={() => handleDriverDocUpload('nationalIdPhoto')} />
-                {driverDocs.nationalIdPhoto ? (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6 }}>
-                    <img src={driverDocs.nationalIdPhoto} alt="National ID" style={{ width: 90, height: 60, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border-light)' }} />
-                    <span style={{ fontSize: 12, color: 'var(--success, #16a34a)' }}><FaCheckCircle /> Uploaded</span>
-                  </div>
-                ) : (
-                  <button type="button" className="doc-upload-btn" style={{ width: '100%' }}
-                    onClick={() => driverDocRefs.nationalIdPhoto.current?.click()}>
-                    <FaShieldAlt size={20} />
-                    <span>{uploadingDoc === 'nationalIdPhoto' ? 'Uploading...' : 'Upload National ID Photo'}</span>
-                  </button>
-                )}
+                <label>FAN (National ID) Number *</label>
+                <div className="input-wrapper">
+                  <FaIdCard className="input-icon" />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={16}
+                    value={formData.nationalId}
+                    onChange={e => setFormData(prev => ({ ...prev, nationalId: e.target.value.replace(/\D/g, '').slice(0, 16) }))}
+                    required
+                  />
+                </div>
+              </div>
+              {renderDocumentUpload('nationalIdPhoto', 'FAN (National ID) Photo')}
+              {renderDocumentUpload('librePhoto', 'Vehicle Libre (Bolo)')}
+              {renderDocumentUpload('commercialInsurancePhoto', 'Commercial Insurance')}
+              {renderDocumentUpload('policeClearancePhoto', 'Police Clearance')}
+
+              <h3 style={{ margin: '12px 0 0' }}>Vehicle Details</h3>
+              <div className="input-group">
+                <label>Vehicle Type *</label>
+                <div className="input-wrapper">
+                  <FaCar className="input-icon" />
+                  <select name="vehicleType" value={driverVehicle.vehicleType} onChange={handleDriverVehicleChange} required>
+                    <option value="" disabled>Select vehicle type</option>
+                    <option value="car">Car</option>
+                    <option value="minivan">Minivan</option>
+                    <option value="minibus">Minibus</option>
+                    <option value="bajaj">Bajaj</option>
+                    <option value="bus">Bus</option>
+                  </select>
+                </div>
+              </div>
+              <div className="input-row">
+                <div className="input-group">
+                  <label>Make *</label>
+                  <div className="input-wrapper"><input name="make" value={driverVehicle.make} onChange={handleDriverVehicleChange} required /></div>
+                </div>
+                <div className="input-group">
+                  <label>Model *</label>
+                  <div className="input-wrapper"><input name="model" value={driverVehicle.model} onChange={handleDriverVehicleChange} required /></div>
+                </div>
+              </div>
+              <div className="input-row">
+                <div className="input-group">
+                  <label>Year *</label>
+                  <div className="input-wrapper"><input type="number" name="year" min="2000" max={new Date().getFullYear() + 1} value={driverVehicle.year} onChange={handleDriverVehicleChange} required /></div>
+                </div>
+                <div className="input-group">
+                  <label>Color *</label>
+                  <div className="input-wrapper"><input name="color" value={driverVehicle.color} onChange={handleDriverVehicleChange} required /></div>
+                </div>
+              </div>
+              <div className="input-row">
+                <div className="input-group">
+                  <label>Plate Number *</label>
+                  <div className="input-wrapper"><input name="plateNumber" value={driverVehicle.plateNumber} onChange={handleDriverVehicleChange} required /></div>
+                </div>
+                <div className="input-group">
+                  <label>Passenger Capacity *</label>
+                  <div className="input-wrapper"><input type="number" name="capacity" min="1" max="30" value={driverVehicle.capacity} onChange={handleDriverVehicleChange} required /></div>
+                </div>
+              </div>
+              <div className="input-group">
+                <label>Service Area *</label>
+                <div className="input-wrapper">
+                  <FaCar className="input-icon" />
+                  <select name="serviceType" value={driverVehicle.serviceType} onChange={handleDriverVehicleChange} required>
+                    <option value="both">Intercity and in-city</option>
+                    <option value="intercity">Intercity</option>
+                    <option value="intra_city">In-city</option>
+                  </select>
+                </div>
+              </div>
+              {renderDocumentUpload('vehiclePhoto', 'Vehicle Photo')}
+              {renderDocumentUpload('registrationPhoto', 'Vehicle Registration')}
+              {renderDocumentUpload('vehicleInsurancePhoto', 'Vehicle Insurance')}
+              <div className="input-row">
+                <div className="input-group">
+                  <label>Registration Expiry Date</label>
+                  <div className="input-wrapper"><input type="date" name="registrationExpiry" value={driverVehicle.registrationExpiry} onChange={handleDriverVehicleChange} /></div>
+                </div>
+                <div className="input-group">
+                  <label>Vehicle Insurance Expiry Date</label>
+                  <div className="input-wrapper"><input type="date" name="insuranceExpiry" value={driverVehicle.insuranceExpiry} onChange={handleDriverVehicleChange} /></div>
+                </div>
               </div>
 
               <button type="submit" className="auth-submit" disabled={docsSubmitting}>

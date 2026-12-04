@@ -528,6 +528,7 @@ exports.getAllDrivers = asyncHandler(async (req, res) => {
         model: vehicle.model,
         plateNumber: vehicle.plateNumber,
         type: vehicle.vehicleType,
+        vehicleType: vehicle.vehicleType,
         color: vehicle.color,
         year: vehicle.year,
         capacity: vehicle.capacity,
@@ -535,6 +536,7 @@ exports.getAllDrivers = asyncHandler(async (req, res) => {
         registrationExpiry: vehicle.registrationExpiry,
         vehiclePhoto: vehicle.vehiclePhoto,
         registrationPhoto: vehicle.registrationPhoto,
+        insurancePhoto: vehicle.insurancePhoto,
       };
     }
 
@@ -611,6 +613,36 @@ exports.verifyDriver = asyncHandler(async (req, res) => {
   }
 
   if (action === 'approve') {
+    const vehicle = await Vehicle.findOne({ driver: driver._id, isActive: true });
+    const requiredDocuments = [
+      driver.licensePhoto,
+      driver.nationalIdPhoto,
+      driver.documents?.librePhoto?.data,
+      driver.documents?.insurancePhoto?.data,
+      driver.documents?.policeClearancePhoto?.data,
+      vehicle?.vehiclePhoto,
+      vehicle?.registrationPhoto,
+      vehicle?.insurancePhoto
+    ];
+    const hasMissingVehicleDetails = !vehicle
+      || !vehicle.vehicleType
+      || !vehicle.make
+      || !vehicle.model
+      || !vehicle.year
+      || !vehicle.color
+      || !vehicle.plateNumber
+      || !vehicle.capacity;
+    if (
+      requiredDocuments.some(document => !document || document === 'pending')
+      || !driver.licenseNumber
+      || driver.licenseNumber.startsWith('PENDING-')
+      || !driver.licenseExpiry
+      || !driver.nationalId
+      || hasMissingVehicleDetails
+    ) {
+      return res.status(400).json({ error: 'Cannot approve a driver until all required documents and vehicle details are submitted.' });
+    }
+
     driver.verificationStatus = 'approved';
     driver.verifiedAt = new Date();
     driver.verifiedBy = req.user._id;

@@ -135,15 +135,11 @@ export const PublicRoute = React.memo(({ children, allowDriverOnboarding = false
   const { user, driverProfile, loading } = useAuth();
   if (loading) return <LoadingSpinner />;
   if (user) {
-    const hasDriverDocuments = Boolean(
-      driverProfile?.licensePhoto &&
-      driverProfile.licensePhoto !== 'pending' &&
-      driverProfile?.nationalIdPhoto &&
-      driverProfile.nationalIdPhoto !== 'pending' &&
-      driverProfile?.licenseNumber &&
-      !driverProfile.licenseNumber.startsWith('PENDING-')
-    );
-    if (allowDriverOnboarding && user.role === 'driver' && !hasDriverDocuments) {
+    if (
+      allowDriverOnboarding
+      && user.role === 'driver'
+      && driverProfile?.verificationStatus !== 'approved'
+    ) {
       return children;
     }
     if (user.role === 'driver') return <Navigate to="/driver" />;

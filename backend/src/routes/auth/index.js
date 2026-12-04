@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const authController = require('../../controllers/auth/authController');
 const documentController = require('../../controllers/auth/documentController');
-const { protect } = require('../../middleware/auth');
+const { protect, authorize } = require('../../middleware/auth');
 const upload = require('../../middleware/upload');
 const {
   validateRegistration,
@@ -405,6 +405,7 @@ router.post('/verify-phone-otp', authController.verifyPhoneOTP);
 router.post('/profile-photo', protect, authController.uploadProfilePhoto);
 
 router.post('/documents', protect, documentController.uploadDocuments);
+router.post('/driver-onboarding', protect, authorize('driver'), documentController.submitDriverOnboarding);
 
 router.post('/vehicle-documents', protect, documentController.uploadVehicleDocuments);
 

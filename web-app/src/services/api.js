@@ -244,6 +244,7 @@ export const vehiclesAPI = {
 export const documentsAPI = {
   get: () => api.get('/auth/documents'),
   uploadDriver: (data) => api.post('/auth/documents', data),
+  submitDriverOnboarding: (data) => api.post('/auth/driver-onboarding', data),
   uploadVehicle: (data) => api.post('/auth/vehicle-documents', data),
   uploadProfilePhoto: (photoUrl) => api.post('/auth/profile-photo', { photoUrl }),
 };
