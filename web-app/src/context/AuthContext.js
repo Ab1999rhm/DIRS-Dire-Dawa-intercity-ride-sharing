@@ -45,52 +45,7 @@ export const AuthProvider = ({ children }) => {
     }).catch(() => {});
   }, []);
 
-  useEffect(() => {
-    const api = authAPI;
-    const instance = api?.axios || api;
-    if (!instance?.interceptors) return;
-
-    const interceptor = instance.interceptors.response.use(
-      (response) => response,
-      async (error) => {
-        const originalRequest = error.config;
-        if (error.response?.status === 401 && !originalRequest._retry) {
-          originalRequest._retry = true;
-          const refreshToken = localStorage.getItem('refreshToken');
-          if (refreshToken) {
-            try {
-              const res = await authAPI.refreshToken(refreshToken);
-              const { accessToken } = res.data;
-              localStorage.setItem('accessToken', accessToken);
-              originalRequest.headers.Authorization = `Bearer ${accessToken}`;
-              return instance(originalRequest);
-            } catch {
-              window.dispatchEvent(new CustomEvent('app-toast', { detail: { message: 'Session expired. Please login again.', type: 'error' } }));
-              localStorage.clear();
-              setUser(null);
-              setDriverProfile(null);
-              window.location.href = '/login';
-            }
-          } else {
-            window.dispatchEvent(new CustomEvent('app-toast', { detail: { message: 'Session expired. Please login again.', type: 'error' } }));
-            localStorage.clear();
-            setUser(null);
-            setDriverProfile(null);
-            window.location.href = '/login';
-          }
-        }
-        return Promise.reject(error);
-      }
-    );
-
-    return () => {
-      if (instance?.interceptors?.response?.eject) {
-        instance.interceptors.response.eject(interceptor);
-      }
-    };
-  }, []);
-
-  const connectSocket = useCallback((token) => {
+  const connectSocket = useCallback((token, userData = null) => {
     if (socketRef.current?.connected) return socketRef.current;
 
     const newSocket = io(process.env.REACT_APP_API_URL?.replace('/api', '') || 'https://dirs-dire-dawa-intercity-ride-sharing.onrender.com', {
@@ -105,10 +60,11 @@ export const AuthProvider = ({ children }) => {
 
     newSocket.on('connect', () => {
       console.log('Socket connected');
-      if (user?.role === 'driver') newSocket.emit('join_drivers');
-      if (user?.role === 'admin') newSocket.emit('join_admins');
-      if (user?.role === 'passenger' && user?._id) {
-        newSocket.emit('join_passengers', { userId: user._id });
+      const activeUser = userData || user;
+      if (activeUser?.role === 'driver') newSocket.emit('join_drivers');
+      if (activeUser?.role === 'admin') newSocket.emit('join_admins');
+      if (activeUser?.role === 'passenger' && activeUser?._id) {
+        newSocket.emit('join_passengers', { userId: activeUser._id });
       }
     });
 
@@ -206,14 +162,14 @@ export const AuthProvider = ({ children }) => {
     if (token) {
       // Show 'waking server' message after 3s if still loading
       const wakingTimer = setTimeout(() => setServerWaking(true), 3000);
-      // Hard timeout after 12s — clear session and show login
+      // Hard timeout after 30s (matches api.js Render cold-start timeout)
       const hardTimeout = setTimeout(() => {
         clearTimeout(wakingTimer);
         setServerWaking(false);
         localStorage.removeItem('accessToken');
         localStorage.removeItem('refreshToken');
         setLoading(false);
-      }, 12000);
+      }, 30000);
 
       authAPI.getMe()
         .then((res) => {
@@ -225,7 +181,7 @@ export const AuthProvider = ({ children }) => {
           if (res.data.user?.isBanned || res.data.driverProfile?.isBanned) {
             setAccountBanned({ reason: res.data.driverProfile?.banReason || res.data.user?.banReason || 'Your account has been permanently banned.' });
           }
-          connectSocket(token);
+          connectSocket(token, res.data.user);
           loadNotifications();
         })
         .catch(() => {
@@ -238,7 +194,7 @@ export const AuthProvider = ({ children }) => {
     } else {
       setLoading(false);
     }
-    const globalTimeout = setTimeout(() => setLoading(false), 20000);
+    const globalTimeout = setTimeout(() => setLoading(false), 32000);
     return () => clearTimeout(globalTimeout);
   }, []);
 
@@ -251,7 +207,7 @@ export const AuthProvider = ({ children }) => {
     if (res.data.user?.isBanned || res.data.driverProfile?.isBanned) {
       setAccountBanned({ reason: res.data.driverProfile?.banReason || res.data.user?.banReason || 'Your account has been permanently banned.' });
     }
-    connectSocket(res.data.accessToken);
+    connectSocket(res.data.accessToken, res.data.user);
     loadNotifications();
     return res.data.user;
   };
@@ -266,7 +222,7 @@ export const AuthProvider = ({ children }) => {
     localStorage.setItem('refreshToken', refreshToken);
     setUser(userData);
     if (driverProfileData) setDriverProfile(driverProfileData);
-    connectSocket(accessToken);
+    connectSocket(accessToken, userData);
     loadNotifications();
   };
 

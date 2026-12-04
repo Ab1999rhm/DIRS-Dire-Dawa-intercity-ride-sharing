@@ -24,9 +24,6 @@ const server = http.createServer(app);
 
 app.set('trust proxy', 1);
 
-connectDB();
-initializeSocket(server);
-
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
@@ -52,6 +49,7 @@ app.use(cors({
       process.env.PASSENGER_APP_URL,
       process.env.DRIVER_APP_URL,
       process.env.ADMIN_APP_URL,
+      'https://dirs-dire-dawa-intercity-ride-shari-psi.vercel.app',
       'http://localhost:3000',
       'http://localhost:3001',
       'http://localhost:3002',
@@ -61,7 +59,7 @@ app.use(cors({
     if (!origin || allowedOrigins.includes(origin) || process.env.NODE_ENV !== 'production') {
       callback(null, true);
     } else {
-      callback(null, true); // Allow all in dev, restrict in production
+      callback(new Error('Not allowed by CORS'));
     }
   },
   credentials: true
@@ -90,7 +88,7 @@ app.use('/api/', generalLimiter);
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 100,
+  max: 20,
   message: { error: 'Too many authentication attempts, please try again later.' },
   standardHeaders: true,
   legacyHeaders: false,
@@ -152,40 +150,52 @@ const gracefulShutdown = (signal) => {
   }, 10000);
 };
 
-process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
-process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+if (require.main === module) {
+  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 
-process.on('unhandledRejection', (reason) => {
-  logger.error('Unhandled Rejection:', { reason: reason?.message || reason, stack: reason?.stack });
-});
+  process.on('unhandledRejection', (reason) => {
+    logger.error('Unhandled Rejection:', { reason: reason?.message || reason, stack: reason?.stack });
+  });
 
-process.on('uncaughtException', (err) => {
-  logger.error('Uncaught Exception:', { error: err.message, stack: err.stack });
-  gracefulShutdown('uncaughtException');
-});
+  process.on('uncaughtException', (err) => {
+    logger.error('Uncaught Exception:', { error: err.message, stack: err.stack });
+    gracefulShutdown('uncaughtException');
+  });
 
-server.listen(PORT, () => {
-  logger.info(`DIRS Backend running on port ${PORT} in ${process.env.NODE_ENV || 'development'} mode`);
-  const { startKeepAlive } = require('./services/keepAlive');
-  startKeepAlive();
-  const { startWithdrawalReconciliation } = require('./services/withdrawalReconciliation');
-  startWithdrawalReconciliation();
+  const startServer = async () => {
+    await connectDB();
+    initializeSocket(server);
 
-  // Auto-delete read notifications older than 1 day
-  const Notification = require('./models/Notification');
-  const CLEANUP_INTERVAL = 60 * 60 * 1000; // every hour
-  const MAX_AGE_MS = 24 * 60 * 60 * 1000; // 1 day
-  setInterval(async () => {
-    try {
-      const cutoff = new Date(Date.now() - MAX_AGE_MS);
-      const result = await Notification.deleteMany({ isRead: true, readAt: { $lt: cutoff } });
-      if (result.deletedCount > 0) {
-        logger.info(`Cleanup: deleted ${result.deletedCount} old read notifications`);
-      }
-    } catch (err) {
-      logger.error('Notification cleanup failed', { error: err.message });
-    }
-  }, CLEANUP_INTERVAL);
-});
+    server.listen(PORT, () => {
+      logger.info(`DIRS Backend running on port ${PORT} in ${process.env.NODE_ENV || 'development'} mode`);
+      const { startKeepAlive } = require('./services/keepAlive');
+      startKeepAlive();
+      const { startWithdrawalReconciliation } = require('./services/withdrawalReconciliation');
+      startWithdrawalReconciliation();
+
+      // Auto-delete read notifications older than 1 day
+      const Notification = require('./models/Notification');
+      const CLEANUP_INTERVAL = 60 * 60 * 1000; // every hour
+      const MAX_AGE_MS = 24 * 60 * 60 * 1000; // 1 day
+      setInterval(async () => {
+        try {
+          const cutoff = new Date(Date.now() - MAX_AGE_MS);
+          const result = await Notification.deleteMany({ isRead: true, readAt: { $lt: cutoff } });
+          if (result.deletedCount > 0) {
+            logger.info(`Cleanup: deleted ${result.deletedCount} old read notifications`);
+          }
+        } catch (err) {
+          logger.error('Notification cleanup failed', { error: err.message });
+        }
+      }, CLEANUP_INTERVAL);
+    });
+  };
+
+  startServer().catch((err) => {
+    logger.error('Backend startup failed', { error: err.message, stack: err.stack });
+    process.exit(1);
+  });
+}
 
 module.exports = { app, server };

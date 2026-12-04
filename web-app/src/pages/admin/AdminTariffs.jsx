@@ -1,23 +1,67 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { FaSave, FaUndo, FaBolt } from 'react-icons/fa';
 import { useToast } from '../../components/common/Toast';
 import { useLanguage } from '../../context/LanguageContext';
+import { adminAPI } from '../../services/api';
 import './Admin.css';
 
 const DEFAULT_TARIFFS = {
-  bajaj:   { label: '🛺 Bajaj TukTuk',    baseFare: 30, priceKm: 10, nightMultiplier: 1.2, maxPassengers: 3 },
-  economy: { label: '🚗 Economy Sedan',   baseFare: 50, priceKm: 15, nightMultiplier: 1.3, maxPassengers: 4 },
-  comfort: { label: '💎 Comfort VIP',     baseFare: 90, priceKm: 22, nightMultiplier: 1.4, maxPassengers: 4 },
-  minibus: { label: '🚌 Minibus/Coaster', baseFare: 150, priceKm: 20, nightMultiplier: 1.25, maxPassengers: 12 },
+  bajaj:   { label: '🛺 Bajaj TukTuk',    vehicleType: 'bajaj',   baseFare: 30,  priceKm: 10, nightMultiplier: 1.2,  maxPassengers: 3 },
+  car:     { label: '🚗 Economy Sedan',   vehicleType: 'car',     baseFare: 50,  priceKm: 15, nightMultiplier: 1.3,  maxPassengers: 4 },
+  minivan: { label: '🚐 Minivan',         vehicleType: 'minivan', baseFare: 90,  priceKm: 22, nightMultiplier: 1.4,  maxPassengers: 7 },
+  minibus: { label: '🚌 Minibus/Coaster', vehicleType: 'minibus', baseFare: 150, priceKm: 20, nightMultiplier: 1.25, maxPassengers: 16 },
 };
 
 const AdminTariffs = () => {
   const toast = useToast();
   const { t } = useLanguage();
   const [tariffs, setTariffs] = useState(DEFAULT_TARIFFS);
+  const [configIds, setConfigIds] = useState({});
+  const [defaultZoneId, setDefaultZoneId] = useState(null);
   const [surgeActive, setSurgeActive] = useState(false);
   const [surgeMultiplier, setSurgeMultiplier] = useState(1.5);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    Promise.all([
+      adminAPI.getPricingConfigs(),
+      adminAPI.getServiceZones(),
+    ]).then(([pricingRes, zoneRes]) => {
+      if (!mounted) return;
+      const zones = zoneRes.data?.zones || [];
+      if (zones[0]?._id) setDefaultZoneId(zones[0]._id);
+
+      const configs = pricingRes.data?.configs || [];
+      if (configs.length > 0) {
+        const ids = {};
+        const next = { ...DEFAULT_TARIFFS };
+        configs.forEach((cfg) => {
+          const vt = cfg.vehicleType;
+          if (next[vt]) {
+            ids[vt] = cfg._id;
+            next[vt] = {
+              ...next[vt],
+              baseFare: cfg.baseFare ?? next[vt].baseFare,
+              priceKm: cfg.perKmRate ?? next[vt].priceKm,
+              nightMultiplier: cfg.nightCharges?.surcharge ? Number((1 + cfg.nightCharges.surcharge / 100).toFixed(2)) : next[vt].nightMultiplier,
+            };
+          }
+          if (cfg.surgePricing?.enabled) {
+            setSurgeActive(true);
+            setSurgeMultiplier(cfg.surgePricing.multiplier || 1.5);
+          }
+        });
+        setConfigIds(ids);
+        setTariffs(next);
+      }
+    }).catch((err) => {
+      if (mounted) {
+        toast.error(err.response?.data?.error || 'Failed to load pricing configuration');
+      }
+    });
+    return () => { mounted = false; };
+  }, []);
 
   const handleChange = (vehicle, field, value) => {
     setTariffs(prev => ({
@@ -28,9 +72,36 @@ const AdminTariffs = () => {
 
   const handleSave = async () => {
     setSaving(true);
-    await new Promise(r => setTimeout(r, 800));
-    setSaving(false);
-    toast.success('Tariff configuration saved! Pricing engine updated for all vehicles.');
+    try {
+      const entries = Object.entries(tariffs);
+      if (entries.some(([key]) => !configIds[key]) && !defaultZoneId) {
+        throw new Error('Create a service zone before adding pricing configurations');
+      }
+
+      for (const [key, tr] of entries) {
+        const payload = {
+          vehicleType: tr.vehicleType || key,
+          baseFare: tr.baseFare,
+          perKmRate: tr.priceKm,
+          minimumFare: tr.baseFare,
+          surgePricing: { enabled: surgeActive, multiplier: surgeMultiplier },
+          nightCharges: { enabled: tr.nightMultiplier > 1, surcharge: Math.round((tr.nightMultiplier - 1) * 100) },
+        };
+        if (configIds[key]) {
+          await adminAPI.updatePricingConfig(configIds[key], payload);
+        } else if (defaultZoneId) {
+          const res = await adminAPI.createPricingConfig({ ...payload, zoneId: defaultZoneId });
+          const createdId = res.data?.config?._id;
+          if (!createdId) throw new Error('Pricing config was created without an ID');
+          setConfigIds(prev => ({ ...prev, [key]: createdId }));
+        }
+      }
+      toast.success('Tariff configuration saved! Pricing engine updated for all vehicles.');
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to save tariff configuration');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleReset = () => {

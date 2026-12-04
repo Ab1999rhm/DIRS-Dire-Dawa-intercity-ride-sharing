@@ -4,6 +4,10 @@ const { asyncHandler } = require('../../middleware/errorHandler');
 exports.getUserById = asyncHandler(async (req, res) => {
   const { id } = req.params;
 
+  if (req.user._id.toString() !== id && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Not authorized to view this user' });
+  }
+
   const user = await User.findById(id).select('-refreshToken');
   if (!user) {
     return res.status(404).json({ error: 'User not found' });

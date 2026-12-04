@@ -12,40 +12,115 @@ const logger = require('../../config/logger');
 const { asyncHandler } = require('../../middleware/errorHandler');
 const chapaService = require('../../services/chapaService');
 const { dispatchWebhooks } = require('../../services/webhookService');
+const IdempotencyRecord = require('../../models/IdempotencyRecord');
 
-const idempotencyStore = new Map();
+const PAYMENT_LOCK_TTL_MS = 10 * 60 * 1000;
+const PAYMENT_RESULT_TTL_MS = 60 * 1000;
 
-function getIdempotencyKey(key, ttlMs = 60000) {
-  const entry = idempotencyStore.get(key);
-  if (entry && Date.now() - entry.timestamp < ttlMs) {
-    return entry.result;
-  }
-  return null;
+function timingSafeEqualHex(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
 }
 
-function setIdempotencyKey(key, result, ttlMs = 60000) {
-  idempotencyStore.set(key, { result, timestamp: Date.now() });
+async function claimPaymentKey(key) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const now = new Date();
+    const lockExpiresAt = new Date(now.getTime() + PAYMENT_LOCK_TTL_MS);
 
-  setTimeout(() => idempotencyStore.delete(key), ttlMs);
+    try {
+      await IdempotencyRecord.create({
+        key,
+        status: 'processing',
+        expiresAt: lockExpiresAt
+      });
+      return { claimed: true };
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+    }
+
+    const existing = await IdempotencyRecord.findOne({ key }).lean();
+    if (!existing) continue;
+
+    if (new Date(existing.expiresAt).getTime() > now.getTime()) {
+      if (existing.status !== 'processing' && existing.result) {
+        return { result: existing.result };
+      }
+      return { processing: true };
+    }
+
+    const reclaimed = await IdempotencyRecord.findOneAndUpdate(
+      { _id: existing._id, expiresAt: existing.expiresAt },
+      {
+        $set: {
+          status: 'processing',
+          result: null,
+          expiresAt: lockExpiresAt
+        }
+      },
+      { new: true }
+    ).lean();
+    if (reclaimed) return { claimed: true };
+  }
+
+  throw new Error('Unable to claim payment processing key');
+}
+
+async function completePaymentKey(key, result) {
+  const update = await IdempotencyRecord.updateOne(
+    { key, status: 'processing' },
+    {
+      $set: {
+        status: 'completed',
+        result,
+        expiresAt: new Date(Date.now() + PAYMENT_RESULT_TTL_MS)
+      }
+    }
+  );
+  if (update.matchedCount !== 1) {
+    throw new Error('Payment processing key was lost before completion');
+  }
+}
+
+async function releasePaymentKey(key) {
+  await IdempotencyRecord.deleteOne({ key, status: 'processing' });
 }
 
 exports.processPayment = asyncHandler(async (req, res) => {
   const { tripId } = req.params;
   const { method } = req.body;
 
-  const idempotencyKey = `payment_${tripId}_${method}_${req.user._id}`;
-  const existing = getIdempotencyKey(idempotencyKey);
-  if (existing) {
-    return res.json(existing);
-  }
-
   const trip = await Trip.findById(tripId);
   if (!trip) {
     return res.status(404).json({ error: 'Trip not found' });
   }
 
+  const isTripPassenger = trip.passenger && trip.passenger.toString() === req.user._id.toString();
+  if (!isTripPassenger && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Not authorized to pay for this trip' });
+  }
+
+  const idempotencyKey = `payment_${tripId}`;
+  const claim = await claimPaymentKey(idempotencyKey);
+  if (claim.result) {
+    return res.json(claim.result);
+  }
+  if (claim.processing) {
+    return res.status(409).json({ error: 'Payment is already processing for this trip. Please retry shortly.' });
+  }
+
   if (trip.payment) {
+    await releasePaymentKey(idempotencyKey);
     return res.status(400).json({ error: 'Trip already paid' });
+  }
+
+  const pendingPayment = await Payment.exists({
+    trip: tripId,
+    type: 'trip_payment',
+    status: { $in: ['pending', 'processing'] }
+  });
+  if (pendingPayment) {
+    await releasePaymentKey(idempotencyKey);
+    return res.status(409).json({ error: 'A payment for this trip is already pending.' });
   }
 
   if (trip.route && trip.route.distance && trip.route.duration) {
@@ -74,16 +149,17 @@ exports.processPayment = asyncHandler(async (req, res) => {
     paymentStatus = 'completed';
     transactionId = `CASH-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
   } else if (method === 'wallet') {
-    const user = await User.findById(req.user._id);
-    if (!user) {
-      return res.status(400).json({ error: 'User not found' });
-    }
     const totalFare = trip.fare.totalFare;
-    if ((user.walletBalance || 0) < totalFare) {
-      return res.status(400).json({ error: 'Insufficient wallet balance' });
+    const updatedUser = await User.findOneAndUpdate(
+      { _id: req.user._id, walletBalance: { $gte: totalFare } },
+      { $inc: { walletBalance: -totalFare } },
+      { new: true }
+    );
+    if (!updatedUser) {
+      const exists = await User.exists({ _id: req.user._id });
+      await releasePaymentKey(idempotencyKey);
+      return res.status(400).json({ error: exists ? 'Insufficient wallet balance' : 'User not found' });
     }
-    user.walletBalance = (user.walletBalance || 0) - totalFare;
-    await user.save();
     paymentStatus = 'completed';
     transactionId = `WALLET-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
   } else if (method === 'telebirr') {
@@ -178,7 +254,7 @@ exports.processPayment = asyncHandler(async (req, res) => {
   }
 
   const result = { payment, checkoutUrl: gatewayResponse?.checkoutUrl || null };
-  setIdempotencyKey(idempotencyKey, result);
+  await completePaymentKey(idempotencyKey, result);
 
   logger.info('Payment processed', {
     tripId,
@@ -204,6 +280,12 @@ exports.getPaymentDetails = asyncHandler(async (req, res) => {
 
   if (!payment) {
     return res.status(404).json({ error: 'Payment not found' });
+  }
+
+  const isOwner = payment.passenger && payment.passenger._id.toString() === req.user._id.toString();
+  const isDriver = payment.driver && payment.driver.user && payment.driver.user._id.toString() === req.user._id.toString();
+  if (!isOwner && !isDriver && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Not authorized to view this payment' });
   }
 
   res.json({ payment });
@@ -294,41 +376,47 @@ exports.walletTopUp = asyncHandler(async (req, res) => {
   let transactionId = null;
   let gatewayResponse = null;
 
-  if (method === 'telebirr') {
-    transactionId = `TLB-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
-    gatewayResponse = { simulated: true, mode: process.env.PAYMENT_TEST_MODE || 'test' };
-    paymentStatus = 'completed';
-  } else if (method === 'chapa') {
+  const allowSimulated = process.env.ALLOW_SIMULATED_PAYMENTS === 'true' && process.env.NODE_ENV !== 'production';
+
+  if (method === 'chapa') {
     const result = await processChapaPayment(Number(amount), user.email);
     transactionId = result.transactionId || `CHA-${Date.now()}`;
     gatewayResponse = result;
     paymentStatus = result.success ? 'pending' : 'failed';
-  } else {
-    transactionId = `WAL-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+  } else if (allowSimulated && method === 'telebirr') {
+    transactionId = `TLB-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+    gatewayResponse = { simulated: true, mode: process.env.PAYMENT_TEST_MODE || 'test' };
     paymentStatus = 'completed';
+  } else {
+    return res.status(400).json({ error: 'Wallet top-up is only supported via Chapa checkout' });
   }
 
   if (paymentStatus === 'failed') {
     return res.status(400).json({ error: 'Payment gateway rejected the top-up' });
   }
 
+  let updatedBalance = user.walletBalance || 0;
   if (paymentStatus === 'completed') {
-    user.walletBalance = (user.walletBalance || 0) + Number(amount);
-    await user.save();
+    const updatedUser = await User.findByIdAndUpdate(
+      user._id,
+      { $inc: { walletBalance: Number(amount) } },
+      { new: true }
+    );
+    updatedBalance = updatedUser.walletBalance;
   }
 
   const payment = await Payment.create({
     type: 'top_up',
     passenger: user._id,
     amount: Number(amount),
-    method: method || 'wallet',
+    method: method || 'chapa',
     status: paymentStatus,
     transactionId,
     paymentGatewayResponse: gatewayResponse,
     paidAt: paymentStatus === 'completed' ? new Date() : null
   });
 
-  res.json({ payment, balance: user.walletBalance, checkoutUrl: gatewayResponse?.checkoutUrl || null });
+  res.json({ payment, balance: updatedBalance, checkoutUrl: gatewayResponse?.checkoutUrl || null });
 });
 
 exports.walletWithdraw = asyncHandler(async (req, res) => {
@@ -353,10 +441,6 @@ exports.walletWithdraw = asyncHandler(async (req, res) => {
     return res.status(400).json({ error: 'Minimum withdrawal is 100 ETB' });
   }
 
-  if (withdrawAmount > (user.walletBalance || 0)) {
-    return res.status(400).json({ error: 'Insufficient balance' });
-  }
-
   if (method === 'bank' && !details.bankCode) {
     return res.status(400).json({ error: 'Please select a bank for withdrawal' });
   }
@@ -365,9 +449,15 @@ exports.walletWithdraw = asyncHandler(async (req, res) => {
     return res.status(400).json({ error: 'Recipient account name and number are required' });
   }
 
-  // Hold the funds pending admin approval — Chapa transfer happens on approval.
-  user.walletBalance = (user.walletBalance || 0) - withdrawAmount;
-  await user.save();
+  // Atomically hold the funds pending admin approval — Chapa transfer happens on approval.
+  const updatedUser = await User.findOneAndUpdate(
+    { _id: user._id, walletBalance: { $gte: withdrawAmount } },
+    { $inc: { walletBalance: -withdrawAmount } },
+    { new: true }
+  );
+  if (!updatedUser) {
+    return res.status(400).json({ error: 'Insufficient balance' });
+  }
 
   const reference = `WD-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
   const payment = await Payment.create({
@@ -462,17 +552,13 @@ exports.getDriverEarningsHistory = asyncHandler(async (req, res) => {
 
 exports.requestWithdrawal = asyncHandler(async (req, res) => {
   const { amount, method = 'telebirr', accountDetails = null } = req.body;
+  const withdrawAmount = Number(amount);
 
-  const driver = await Driver.findOne({ user: req.user._id });
-  if (!driver) {
-    return res.status(404).json({ error: 'Driver not found' });
+  if (!withdrawAmount || withdrawAmount <= 0) {
+    return res.status(400).json({ error: 'Invalid amount' });
   }
 
-  if (amount > driver.availableBalance) {
-    return res.status(400).json({ error: 'Insufficient balance' });
-  }
-
-  if (amount < 100) {
+  if (withdrawAmount < 100) {
     return res.status(400).json({ error: 'Minimum withdrawal is 100 ETB' });
   }
 
@@ -484,9 +570,20 @@ exports.requestWithdrawal = asyncHandler(async (req, res) => {
     return res.status(400).json({ error: 'Recipient account name and number are required' });
   }
 
-  // Hold the funds pending admin approval — Chapa transfer happens on approval.
-  driver.availableBalance -= amount;
-  await driver.save();
+  const existingDriver = await Driver.findOne({ user: req.user._id });
+  if (!existingDriver) {
+    return res.status(404).json({ error: 'Driver not found' });
+  }
+
+  // Atomically hold the funds pending admin approval — Chapa transfer happens on approval.
+  const driver = await Driver.findOneAndUpdate(
+    { _id: existingDriver._id, availableBalance: { $gte: withdrawAmount } },
+    { $inc: { availableBalance: -withdrawAmount } },
+    { new: true }
+  );
+  if (!driver) {
+    return res.status(400).json({ error: 'Insufficient balance' });
+  }
 
   const reference = `WD-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
   const payment = await Payment.create({
@@ -525,6 +622,15 @@ exports.getBanks = asyncHandler(async (req, res) => {
 
 exports.verifyWithdrawal = asyncHandler(async (req, res) => {
   const { reference } = req.params;
+  const payment = await Payment.findOne({ transactionId: reference }).populate('driver', 'user');
+  if (!payment) {
+    return res.status(404).json({ error: 'Withdrawal not found' });
+  }
+  const isOwner = payment.passenger && payment.passenger.toString() === req.user._id.toString();
+  const isDriver = payment.driver && payment.driver.user && payment.driver.user.toString() === req.user._id.toString();
+  if (!isOwner && !isDriver && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Not authorized to verify this withdrawal' });
+  }
   const verify = await chapaService.verifyTransfer(reference);
   res.json({ reference, transfer: verify });
 });
@@ -732,11 +838,16 @@ const processChapaPayment = async (amount, email) => {
 
 exports.chapaApproval = asyncHandler(async (req, res) => {
   const approvalSecret = process.env.CHAPA_APPROVAL_SECRET;
-  if (approvalSecret) {
+  if (!approvalSecret) {
+    if (process.env.NODE_ENV === 'production') {
+      logger.error('CHAPA_APPROVAL_SECRET not configured — approval webhook rejected');
+      return res.status(500).json({ approved: false, message: 'Approval webhook not configured' });
+    }
+  } else {
     const signature = req.headers['chapa-signature'] || req.headers['x-chapa-signature'];
-    const bodyString = JSON.stringify(req.body || {});
+    const bodyString = req.rawBody ? req.rawBody.toString() : JSON.stringify(req.body || {});
     const payloadHash = crypto.createHmac('sha256', approvalSecret).update(bodyString).digest('hex');
-    if (!signature || String(signature) !== payloadHash) {
+    if (!signature || !timingSafeEqualHex(String(signature), payloadHash)) {
       logger.warn('Chapa approval webhook rejected: bad signature', { ip: req.ip, reference: req.body?.reference });
       return res.status(400).json({ approved: false, message: 'Invalid signature' });
     }
@@ -781,7 +892,7 @@ exports.chapaWebhook = asyncHandler(async (req, res) => {
 
   const signatures = [req.headers['chapa-signature'], req.headers['x-chapa-signature']].filter(Boolean);
   const valid = signatures.some(
-    s => String(s) === payloadHash || String(s) === secretHash
+    s => timingSafeEqualHex(String(s), payloadHash) || timingSafeEqualHex(String(s), secretHash)
   );
 
   if (!valid) {
@@ -811,6 +922,7 @@ exports.chapaWebhook = asyncHandler(async (req, res) => {
           }
         } catch (error) {
           logger.error('Chapa webhook re-verify failed', { tx_ref, error: error.message });
+          trusted = false;
         }
       }
 

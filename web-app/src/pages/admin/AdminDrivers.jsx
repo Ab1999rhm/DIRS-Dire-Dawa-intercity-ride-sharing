@@ -19,14 +19,35 @@ const REJECTION_REASONS = [
   'Other (custom)',
 ];
 
-// Mock documents per driver
-const MOCK_DOCS = {
-  default: [
-    { title: 'Driving License', status: 'verified', fileIcon: '🪪' },
-    { title: 'Vehicle Libre (Bolo)', status: 'pending', fileIcon: '📄' },
-    { title: 'Commercial Insurance', status: 'pending', fileIcon: '📋' },
-    { title: 'Police Clearance', status: 'verified', fileIcon: '🛡️' },
-  ]
+const getDriverDocs = (driver) => {
+  const isApproved = driver.verificationStatus === 'approved';
+  const hasUrl = (val) => Boolean(val && val !== 'pending');
+  return [
+    {
+      title: 'Driving License',
+      status: isApproved && hasUrl(driver.licensePhoto) ? 'verified' : hasUrl(driver.licensePhoto) ? 'uploaded' : 'pending',
+      fileIcon: '🪪',
+      url: hasUrl(driver.licensePhoto) ? driver.licensePhoto : null,
+    },
+    {
+      title: 'National ID (FAN)',
+      status: isApproved && hasUrl(driver.nationalIdPhoto) ? 'verified' : hasUrl(driver.nationalIdPhoto) ? 'uploaded' : 'pending',
+      fileIcon: '🆔',
+      url: hasUrl(driver.nationalIdPhoto) ? driver.nationalIdPhoto : null,
+    },
+    {
+      title: 'Vehicle Libre (Registration)',
+      status: isApproved && hasUrl(driver.documents?.vehicleRegistration || driver.vehicle?.registrationPhoto) ? 'verified' : hasUrl(driver.documents?.vehicleRegistration || driver.vehicle?.registrationPhoto) ? 'uploaded' : 'pending',
+      fileIcon: '📄',
+      url: hasUrl(driver.documents?.vehicleRegistration || driver.vehicle?.registrationPhoto) ? (driver.documents?.vehicleRegistration || driver.vehicle?.registrationPhoto) : null,
+    },
+    {
+      title: 'Commercial Insurance',
+      status: isApproved && hasUrl(driver.documents?.insurance || driver.vehicle?.insurancePhoto) ? 'verified' : hasUrl(driver.documents?.insurance || driver.vehicle?.insurancePhoto) ? 'uploaded' : 'pending',
+      fileIcon: '📋',
+      url: hasUrl(driver.documents?.insurance || driver.vehicle?.insurancePhoto) ? (driver.documents?.insurance || driver.vehicle?.insurancePhoto) : null,
+    },
+  ];
 };
 
 const AdminDrivers = () => {
@@ -82,7 +103,7 @@ const AdminDrivers = () => {
   const handleVerify = async (driverId, action, reason) => {
     setSubmitting(true);
     try {
-      await adminAPI.verifyDriver(driverId, action);
+      await adminAPI.verifyDriver(driverId, action, reason);
       setDrivers(prev => prev.map(d =>
         d._id === driverId
           ? { ...d, verificationStatus: action === 'approve' ? 'approved' : 'rejected' }
@@ -180,7 +201,7 @@ const AdminDrivers = () => {
       ) : (
         <div className="drivers-grid admin-animate-in-delay-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 16 }}>
           {filtered.map((driver) => {
-            const docs = MOCK_DOCS[driver._id] || MOCK_DOCS.default;
+            const docs = getDriverDocs(driver);
             const pendingDocs = docs.filter(d => d.status === 'pending').length;
             return (
               <div key={driver._id} className="driver-verification-card" style={{ background: 'var(--card)', borderRadius: 14, padding: 20, boxShadow: '0 1px 4px rgba(0,0,0,0.08)', border: '1px solid var(--border-light)' }}>

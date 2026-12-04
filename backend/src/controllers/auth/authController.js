@@ -2,15 +2,13 @@ const User = require('../../models/User');
 const Driver = require('../../models/Driver');
 const Vehicle = require('../../models/Vehicle');
 const Referral = require('../../models/Referral');
+const OtpCode = require('../../models/OtpCode');
 const { generateTokens, verifyRefreshToken } = require('../../services/tokenService');
 const { generateOTP, sendOTP: sendOTPSms, sendEmailOTP } = require('../../services/smsService');
 const logger = require('../../config/logger');
 const { asyncHandler } = require('../../middleware/errorHandler');
 const upload = require('../../middleware/upload');
 
-const otpStore = new Map();
-
-const OTP_ATTEMPTS_KEY = 'attempts';
 const MAX_OTP_ATTEMPTS = 5;
 
 function generateReferralCode(firstName) {
@@ -20,18 +18,28 @@ function generateReferralCode(firstName) {
   return `DIRS-${prefix}${random}${year}`;
 }
 
-function canAttemptOTP(key) {
-  const data = otpStore.get(key);
+async function canAttemptOTP(key) {
+  const data = await OtpCode.findOne({ key }).lean();
   if (!data) return true;
-  return (data[OTP_ATTEMPTS_KEY] || 0) < MAX_OTP_ATTEMPTS;
+  if (data.expiresAt && new Date(data.expiresAt).getTime() < Date.now()) {
+    await OtpCode.deleteOne({ key });
+    return true;
+  }
+  return (data.attempts || 0) < MAX_OTP_ATTEMPTS;
 }
 
-function incrementOTPAttempts(key) {
-  const data = otpStore.get(key);
-  if (data) {
-    data[OTP_ATTEMPTS_KEY] = (data[OTP_ATTEMPTS_KEY] || 0) + 1;
-    otpStore.set(key, data);
-  }
+async function incrementOTPAttempts(key) {
+  await OtpCode.updateOne({ key }, { $inc: { attempts: 1 } });
+}
+
+async function saveOTP(key, { otp, userId = null, ttlMs = 5 * 60 * 1000, resetAttempts = false }) {
+  const existing = resetAttempts ? null : await OtpCode.findOne({ key }).lean();
+  const attempts = resetAttempts ? 0 : ((existing?.attempts || 0) + 1);
+  await OtpCode.findOneAndUpdate(
+    { key },
+    { otp, userId, attempts, expiresAt: new Date(Date.now() + ttlMs) },
+    { upsert: true, new: true }
+  );
 }
 
 function maskEmail(email = '') {
@@ -56,23 +64,23 @@ exports.register = asyncHandler(async (req, res) => {
     return res.status(400).json({ error: 'An account with this email is already registered. Please sign in or use a different one.' });
   }
 
-  if (!canAttemptOTP(email)) {
+  if (!(await canAttemptOTP(email))) {
     return res.status(429).json({ error: 'Too many OTP attempts. Please try again later.' });
   }
 
-  const storedOTP = otpStore.get(email);
+  const storedOTP = await OtpCode.findOne({ key: email }).lean();
   if (!storedOTP) {
     return res.status(400).json({ error: 'OTP not found. Request a code before completing registration.' });
   }
-  if (storedOTP.expiresAt < Date.now()) {
-    otpStore.delete(email);
+  if (new Date(storedOTP.expiresAt).getTime() < Date.now()) {
+    await OtpCode.deleteOne({ key: email });
     return res.status(400).json({ error: 'OTP expired. Request a new code.' });
   }
   if (storedOTP.otp !== otp) {
-    incrementOTPAttempts(email);
+    await incrementOTPAttempts(email);
     return res.status(400).json({ error: 'Invalid OTP' });
   }
-  otpStore.delete(email);
+  await OtpCode.deleteOne({ key: email });
 
   const userReferralCode = generateReferralCode(firstName);
 
@@ -209,16 +217,12 @@ exports.refreshToken = asyncHandler(async (req, res) => {
 exports.sendOTP = asyncHandler(async (req, res) => {
   const { phoneNumber } = req.body;
 
-  if (!canAttemptOTP(phoneNumber)) {
+  if (!(await canAttemptOTP(phoneNumber))) {
     return res.status(429).json({ error: 'Too many OTP attempts. Please try again later.' });
   }
 
   const otp = generateOTP();
-  otpStore.set(phoneNumber, {
-    otp,
-    expiresAt: Date.now() + 5 * 60 * 1000,
-    [OTP_ATTEMPTS_KEY]: (otpStore.get(phoneNumber)?.[OTP_ATTEMPTS_KEY] || 0) + 1
-  });
+  await saveOTP(phoneNumber, { otp });
 
   const result = await sendOTPSms(phoneNumber, otp);
 
@@ -235,16 +239,12 @@ exports.sendEmailOTP = asyncHandler(async (req, res) => {
     return res.status(400).json({ error: 'Email is required' });
   }
 
-  if (!canAttemptOTP(email)) {
+  if (!(await canAttemptOTP(email))) {
     return res.status(429).json({ error: 'Too many OTP attempts. Please try again later.' });
   }
 
   const otp = generateOTP();
-  otpStore.set(email, {
-    otp,
-    expiresAt: Date.now() + 5 * 60 * 1000,
-    [OTP_ATTEMPTS_KEY]: (otpStore.get(email)?.[OTP_ATTEMPTS_KEY] || 0) + 1
-  });
+  await saveOTP(email, { otp });
 
   const result = await sendEmailOTP(email, otp);
 
@@ -265,22 +265,22 @@ exports.sendEmailOTP = asyncHandler(async (req, res) => {
 exports.verifyOTP = asyncHandler(async (req, res) => {
   const { phoneNumber, otp } = req.body;
 
-  const storedOTP = otpStore.get(phoneNumber);
+  const storedOTP = await OtpCode.findOne({ key: phoneNumber }).lean();
   if (!storedOTP) {
     return res.status(400).json({ error: 'OTP not found' });
   }
 
-  if (storedOTP.expiresAt < Date.now()) {
-    otpStore.delete(phoneNumber);
+  if (new Date(storedOTP.expiresAt).getTime() < Date.now()) {
+    await OtpCode.deleteOne({ key: phoneNumber });
     return res.status(400).json({ error: 'OTP expired' });
   }
 
   if (storedOTP.otp !== otp) {
-    incrementOTPAttempts(phoneNumber);
+    await incrementOTPAttempts(phoneNumber);
     return res.status(400).json({ error: 'Invalid OTP' });
   }
 
-  otpStore.delete(phoneNumber);
+  await OtpCode.deleteOne({ key: phoneNumber });
 
   await User.findOneAndUpdate(
     { phoneNumber },
@@ -298,22 +298,22 @@ exports.verifyEmailOTP = asyncHandler(async (req, res) => {
     return res.status(400).json({ error: 'Email and OTP are required' });
   }
 
-  const storedOTP = otpStore.get(email);
+  const storedOTP = await OtpCode.findOne({ key: email }).lean();
   if (!storedOTP) {
     return res.status(400).json({ error: 'OTP not found' });
   }
 
-  if (storedOTP.expiresAt < Date.now()) {
-    otpStore.delete(email);
+  if (new Date(storedOTP.expiresAt).getTime() < Date.now()) {
+    await OtpCode.deleteOne({ key: email });
     return res.status(400).json({ error: 'OTP expired' });
   }
 
   if (storedOTP.otp !== otp) {
-    incrementOTPAttempts(email);
+    await incrementOTPAttempts(email);
     return res.status(400).json({ error: 'Invalid OTP' });
   }
 
-  otpStore.delete(email);
+  await OtpCode.deleteOne({ key: email });
 
   const user = await User.findOneAndUpdate(
     { email },
@@ -357,17 +357,12 @@ exports.forgotPassword = asyncHandler(async (req, res) => {
   }
 
   const otp = generateOTP();
-  otpStore.set(`reset_${phoneNumber}`, {
-    otp,
-    userId: user._id,
-    expiresAt: Date.now() + 5 * 60 * 1000,
-    [OTP_ATTEMPTS_KEY]: 0
-  });
+  await saveOTP(`reset_${phoneNumber}`, { otp, userId: user._id, resetAttempts: true });
 
   const result = await sendEmailOTP(user.email, otp);
 
   if (!result.success) {
-    otpStore.delete(`reset_${phoneNumber}`);
+    await OtpCode.deleteOne({ key: `reset_${phoneNumber}` });
     return res.status(500).json({ error: 'Failed to send OTP email', reason: result.error || 'Unknown error' });
   }
 
@@ -386,18 +381,18 @@ exports.forgotPassword = asyncHandler(async (req, res) => {
 exports.verifyResetOTP = asyncHandler(async (req, res) => {
   const { phoneNumber, otp } = req.body;
 
-  const storedData = otpStore.get(`reset_${phoneNumber}`);
+  const storedData = await OtpCode.findOne({ key: `reset_${phoneNumber}` }).lean();
   if (!storedData) {
     return res.status(400).json({ error: 'Reset OTP not found. Request a new code.' });
   }
 
-  if (storedData.expiresAt < Date.now()) {
-    otpStore.delete(`reset_${phoneNumber}`);
+  if (new Date(storedData.expiresAt).getTime() < Date.now()) {
+    await OtpCode.deleteOne({ key: `reset_${phoneNumber}` });
     return res.status(400).json({ error: 'OTP expired. Request a new code.' });
   }
 
   if (storedData.otp !== otp) {
-    incrementOTPAttempts(`reset_${phoneNumber}`);
+    await incrementOTPAttempts(`reset_${phoneNumber}`);
     return res.status(400).json({ error: 'Invalid OTP' });
   }
 
@@ -408,31 +403,31 @@ exports.verifyResetOTP = asyncHandler(async (req, res) => {
 exports.resetPassword = asyncHandler(async (req, res) => {
   const { phoneNumber, otp, newPassword } = req.body;
 
-  const storedData = otpStore.get(`reset_${phoneNumber}`);
+  const storedData = await OtpCode.findOne({ key: `reset_${phoneNumber}` }).lean();
   if (!storedData) {
     return res.status(400).json({ error: 'Reset OTP not found' });
   }
 
-  if (storedData.expiresAt < Date.now()) {
-    otpStore.delete(`reset_${phoneNumber}`);
+  if (new Date(storedData.expiresAt).getTime() < Date.now()) {
+    await OtpCode.deleteOne({ key: `reset_${phoneNumber}` });
     return res.status(400).json({ error: 'OTP expired' });
   }
 
   if (storedData.otp !== otp) {
-    incrementOTPAttempts(`reset_${phoneNumber}`);
+    await incrementOTPAttempts(`reset_${phoneNumber}`);
     return res.status(400).json({ error: 'Invalid OTP' });
   }
 
   const user = await User.findById(storedData.userId);
   if (!user) {
-    otpStore.delete(`reset_${phoneNumber}`);
+    await OtpCode.deleteOne({ key: `reset_${phoneNumber}` });
     return res.status(404).json({ error: 'User not found' });
   }
 
   user.password = newPassword;
   await user.save();
 
-  otpStore.delete(`reset_${phoneNumber}`);
+  await OtpCode.deleteOne({ key: `reset_${phoneNumber}` });
   logger.info('Password reset completed', { userId: user._id });
   res.json({ message: 'Password reset successful' });
 });
@@ -523,18 +518,12 @@ exports.sendPhoneOTP = asyncHandler(async (req, res) => {
     return res.status(400).json({ error: 'Phone number is required' });
   }
 
-  if (!canAttemptOTP(`phone_${phoneNumber}`)) {
+  if (!(await canAttemptOTP(`phone_${phoneNumber}`))) {
     return res.status(429).json({ error: 'Too many OTP attempts. Please try again later.' });
   }
 
   const otp = generateOTP();
-  otpStore.set(`phone_${phoneNumber}`, {
-    otp,
-    expiresAt: Date.now() + 5 * 60 * 1000,
-    [OTP_ATTEMPTS_KEY]: (otpStore.get(`phone_${phoneNumber}`)?.[OTP_ATTEMPTS_KEY] || 0) + 1
-  });
-
-  logger.info(`Phone OTP for ${phoneNumber}: ${otp}`);
+  await saveOTP(`phone_${phoneNumber}`, { otp });
 
   const result = await sendOTPSms(phoneNumber, otp);
 
@@ -544,8 +533,10 @@ exports.sendPhoneOTP = asyncHandler(async (req, res) => {
       response.otpCode = otp;
     }
     res.json(response);
-  } else {
+  } else if (process.env.NODE_ENV !== 'production') {
     res.json({ message: 'OTP sent (development mode)', otpCode: otp });
+  } else {
+    res.status(500).json({ error: 'Failed to send OTP' });
   }
 });
 
@@ -556,22 +547,22 @@ exports.verifyPhoneOTP = asyncHandler(async (req, res) => {
     return res.status(400).json({ error: 'Phone number and OTP are required' });
   }
 
-  const storedOTP = otpStore.get(`phone_${phoneNumber}`);
+  const storedOTP = await OtpCode.findOne({ key: `phone_${phoneNumber}` }).lean();
   if (!storedOTP) {
     return res.status(400).json({ error: 'OTP not found' });
   }
 
-  if (storedOTP.expiresAt < Date.now()) {
-    otpStore.delete(`phone_${phoneNumber}`);
+  if (new Date(storedOTP.expiresAt).getTime() < Date.now()) {
+    await OtpCode.deleteOne({ key: `phone_${phoneNumber}` });
     return res.status(400).json({ error: 'OTP expired' });
   }
 
   if (storedOTP.otp !== otp) {
-    incrementOTPAttempts(`phone_${phoneNumber}`);
+    await incrementOTPAttempts(`phone_${phoneNumber}`);
     return res.status(400).json({ error: 'Invalid OTP' });
   }
 
-  otpStore.delete(`phone_${phoneNumber}`);
+  await OtpCode.deleteOne({ key: `phone_${phoneNumber}` });
 
   let user = await User.findOne({ phoneNumber });
 

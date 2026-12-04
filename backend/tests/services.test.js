@@ -1,6 +1,6 @@
-const { calculateFare, calculateCommission, getSurgeMultiplier } = require('../services/pricingService');
-const { findNearbyDrivers, calculateDistance, calculateETA } = require('../services/rideMatchingService');
-const { generateOTP } = require('../services/smsService');
+const { calculateFare, calculateCommission, getSurgeMultiplier } = require('../src/services/pricingService');
+const { calculateETA } = require('../src/services/rideMatchingService');
+const { generateOTP } = require('../src/services/smsService');
 
 describe('Pricing Service', () => {
   describe('calculateFare', () => {
@@ -59,14 +59,6 @@ describe('Pricing Service', () => {
 });
 
 describe('Ride Matching Service', () => {
-  describe('calculateDistance', () => {
-    it('should calculate distance between two points', () => {
-      const distance = calculateDistance(9.58, 41.85, 9.59, 41.86);
-      expect(distance).toBeGreaterThan(0);
-      expect(distance).toBeLessThan(5000);
-    });
-  });
-
   describe('calculateETA', () => {
     it('should calculate ETA based on distance', () => {
       const eta = calculateETA(5000);

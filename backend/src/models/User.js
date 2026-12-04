@@ -90,10 +90,6 @@ const userSchema = new mongoose.Schema({
     type: Number,
     default: 0
   },
-  warnings: {
-    type: Number,
-    default: 0
-  },
   cancellations: {
     type: Number,
     default: 0
@@ -101,10 +97,6 @@ const userSchema = new mongoose.Schema({
   noShows: {
     type: Number,
     default: 0
-  },
-  isActive: {
-    type: Boolean,
-    default: true
   },
   isBlocked: {
     type: Boolean,
@@ -127,10 +119,6 @@ const userSchema = new mongoose.Schema({
     default: 0
   },
   totalTrips: {
-    type: Number,
-    default: 0
-  },
-  walletBalance: {
     type: Number,
     default: 0
   },
@@ -262,7 +250,6 @@ const userSchema = new mongoose.Schema({
 });
 
 userSchema.index({ currentLocation: '2dsphere' });
-userSchema.index({ phoneNumber: 1 });
 userSchema.index({ email: 1 }, { unique: true, sparse: true });
 userSchema.index({ role: 1, isActive: 1 });
 

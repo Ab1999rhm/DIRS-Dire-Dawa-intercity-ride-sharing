@@ -76,7 +76,8 @@
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', function() {
           var isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-          if (!isLocalhost) {
+          var isDevTunnel = window.location.hostname.toLowerCase().endsWith('.devtunnels.ms');
+          if (!isLocalhost && !isDevTunnel) {
             navigator.serviceWorker.register('/sw.js')
               .then(function(reg) {
                 console.log('SW registered:', reg.scope);
@@ -95,9 +96,9 @@
               .catch(function(err) { console.log('SW failed:', err); });
           } else {
             navigator.serviceWorker.getRegistrations().then(function(registrations) {
-              for (var i = 0; i < registrations.length; i++) {
-                registrations[i].unregister();
-              }
+              return Promise.all(registrations.map(function(registration) {
+                return registration.unregister();
+              }));
             });
           }
         });

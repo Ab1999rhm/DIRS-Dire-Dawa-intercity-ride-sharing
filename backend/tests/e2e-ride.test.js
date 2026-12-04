@@ -1,0 +1,358 @@
+process.env.JWT_SECRET = process.env.JWT_SECRET || 'test_jwt_secret';
+const request = require('supertest');
+const mongoose = require('mongoose');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+const { app, server } = require('../src/server');
+const { initializeSocket } = require('../src/sockets/socketManager');
+const { generateTokens } = require('../src/services/tokenService');
+const User = require('../src/models/User');
+const Driver = require('../src/models/Driver');
+const Vehicle = require('../src/models/Vehicle');
+
+jest.setTimeout(30000);
+let mongod;
+let io;
+let passengerUser;
+let otherPassengerUser;
+let driverUser;
+let passengerToken;
+let otherPassengerToken;
+let driverToken;
+
+beforeAll(async () => {
+  mongod = await MongoMemoryServer.create();
+  await mongoose.connect(mongod.getUri());
+  await User.init();
+  io = initializeSocket(server);
+
+  passengerUser = await User.create({
+    firstName: 'Abebe',
+    lastName: 'Passenger',
+    phoneNumber: '+251911000001',
+    email: 'abebe@example.com',
+    password: 'password123',
+    role: 'passenger',
+    isVerified: true,
+    walletBalance: 1000
+  });
+
+  otherPassengerUser = await User.create({
+    firstName: 'Other',
+    lastName: 'Passenger',
+    phoneNumber: '+251911000002',
+    email: 'other@example.com',
+    password: 'password123',
+    role: 'passenger',
+    isVerified: true,
+    walletBalance: 1000
+  });
+
+  driverUser = await User.create({
+    firstName: 'Dawit',
+    lastName: 'Driver',
+    phoneNumber: '+251922000001',
+    email: 'dawit@example.com',
+    password: 'password123',
+    role: 'driver',
+    isVerified: true,
+    isOnline: true,
+    serviceType: 'both',
+    currentLocation: {
+      type: 'Point',
+      coordinates: [41.8508, 9.6009],
+      updatedAt: new Date()
+    }
+  });
+
+  const driver = await Driver.create({
+    user: driverUser._id,
+    licenseNumber: 'DL-E2E-001',
+    licenseExpiry: new Date('2028-12-31'),
+    licensePhoto: 'https://example.com/license.jpg',
+    nationalId: 'NID-E2E-001',
+    nationalIdPhoto: 'https://example.com/nid.jpg',
+    verificationStatus: 'approved',
+    isOnline: true,
+    isAvailable: true
+  });
+
+  await Vehicle.create({
+    driver: driver._id,
+    vehicleType: 'car',
+    make: 'Toyota',
+    model: 'Vitz',
+    year: 2020,
+    color: 'Silver',
+    plateNumber: 'DIR-E2E-101',
+    registrationExpiry: new Date('2028-12-31'),
+    capacity: 4,
+    isActive: true
+  });
+
+  passengerToken = generateTokens(passengerUser._id).accessToken;
+  otherPassengerToken = generateTokens(otherPassengerUser._id).accessToken;
+  driverToken = generateTokens(driverUser._id).accessToken;
+}, 30000);
+
+afterAll(async () => {
+  if (io) {
+    await new Promise((resolve) => io.close(resolve));
+  }
+  await mongoose.connection.close();
+  if (mongod) await mongod.stop();
+}, 30000);
+
+describe('End-to-End Ride Lifecycle', () => {
+  let rideRequestId;
+  let tripId;
+  let estimatedFare;
+
+  it('estimates fare and road geometry', async () => {
+    const res = await request(app)
+      .post('/api/rides/estimate')
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({
+        pickup: { coordinates: [9.6009, 41.8508] },
+        dropoff: { coordinates: [9.5950, 41.8600] },
+        vehicleType: 'intra_city'
+      });
+
+    expect(res.statusCode).toEqual(200);
+    expect(res.body.estimatedFare).toBeGreaterThan(0);
+    expect(Array.isArray(res.body.geometry)).toBe(true);
+    estimatedFare = res.body.estimatedFare;
+  });
+
+  it('completes full ride -> atomic accept -> IDOR checks -> trip -> wallet payment -> rating', async () => {
+    // 1. Passenger creates ride request
+    const createRes = await request(app)
+      .post('/api/rides')
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({
+        rideType: 'intra_city',
+        pickupLocation: { address: 'Dire Dawa Center', coordinates: [9.6009, 41.8508] },
+        dropoffLocation: { address: 'Sabian', coordinates: [9.5950, 41.8600] },
+        estimatedFare,
+        paymentMethod: 'wallet'
+      });
+
+    expect(createRes.statusCode).toEqual(201);
+    rideRequestId = createRes.body.rideRequest._id;
+
+    // 2. Driver accepts ride request atomically
+    const acceptRes = await request(app)
+      .post(`/api/rides/${rideRequestId}/accept`)
+      .set('Authorization', `Bearer ${driverToken}`);
+
+    expect(acceptRes.statusCode).toEqual(200);
+    tripId = acceptRes.body.trip._id;
+
+    // Duplicate accept must fail
+    const duplicateAccept = await request(app)
+      .post(`/api/rides/${rideRequestId}/accept`)
+      .set('Authorization', `Bearer ${driverToken}`);
+    expect(duplicateAccept.statusCode).toEqual(400);
+
+    // 3. Unrelated passenger cannot view or pay for the trip (IDOR)
+    const idorView = await request(app)
+      .get(`/api/rides/trip/${tripId}`)
+      .set('Authorization', `Bearer ${otherPassengerToken}`);
+    expect(idorView.statusCode).toEqual(403);
+
+    const idorPay = await request(app)
+      .post(`/api/payments/trip/${tripId}`)
+      .set('Authorization', `Bearer ${otherPassengerToken}`)
+      .send({ method: 'wallet' });
+    expect(idorPay.statusCode).toEqual(403);
+
+    // 4. Driver confirms arrival, starts, and completes trip
+    const arrivalRes = await request(app)
+      .post(`/api/rides/trip/${tripId}/arrival`)
+      .set('Authorization', `Bearer ${driverToken}`);
+    expect(arrivalRes.statusCode).toEqual(200);
+
+    const startRes = await request(app)
+      .post(`/api/rides/trip/${tripId}/start`)
+      .set('Authorization', `Bearer ${driverToken}`);
+    expect(startRes.statusCode).toEqual(200);
+
+    const completeRes = await request(app)
+      .post(`/api/rides/trip/${tripId}/complete`)
+      .set('Authorization', `Bearer ${driverToken}`);
+    expect(completeRes.statusCode).toEqual(200);
+
+    // 5. Passenger pays via wallet + idempotent retry does not double-charge
+    const concurrentPayments = await Promise.all([
+      request(app)
+        .post(`/api/payments/trip/${tripId}`)
+        .set('Authorization', `Bearer ${passengerToken}`)
+        .send({ method: 'wallet' }),
+      request(app)
+        .post(`/api/payments/trip/${tripId}`)
+        .set('Authorization', `Bearer ${passengerToken}`)
+        .send({ method: 'wallet' })
+    ]);
+    expect(concurrentPayments.every(res => [200, 409].includes(res.statusCode))).toBe(true);
+    expect(concurrentPayments.some(res => res.statusCode === 200)).toBe(true);
+    const payRes = concurrentPayments.find(res => res.statusCode === 200);
+    expect(payRes.body.payment.status).toEqual('completed');
+
+    const updatedPassenger = await User.findById(passengerUser._id);
+    const balanceAfterPay = updatedPassenger.walletBalance;
+    expect(balanceAfterPay).toBeLessThan(1000);
+    expect(balanceAfterPay).toBeCloseTo(1000 - payRes.body.payment.amount);
+    const Payment = require('../src/models/Payment');
+    expect(await Payment.countDocuments({ trip: tripId, type: 'trip_payment' })).toBe(1);
+
+    const repeatPayRes = await request(app)
+      .post(`/api/payments/trip/${tripId}`)
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({ method: 'wallet' });
+    expect(repeatPayRes.statusCode).toEqual(200);
+
+    const passengerAfterRepeat = await User.findById(passengerUser._id);
+    expect(passengerAfterRepeat.walletBalance).toEqual(balanceAfterPay);
+
+    // 6. Passenger rates the trip
+    const rateRes = await request(app)
+      .post(`/api/ratings/trip/${tripId}`)
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({ rating: 5, comment: 'Smooth ride' });
+    expect([200, 201]).toContain(rateRes.statusCode);
+  });
+
+  it('completes intercity shared-ride pooling with multiple passengers and seats', async () => {
+    const VehicleTrip = require('../src/models/VehicleTrip');
+    const Trip = require('../src/models/Trip');
+
+    await User.updateMany(
+      { _id: { $in: [passengerUser._id, otherPassengerUser._id] } },
+      { $set: { walletBalance: 10000 } }
+    );
+
+    const minibusDriverUser = await User.create({
+      firstName: 'Yonas',
+      lastName: 'Minibus',
+      phoneNumber: '+251922000099',
+      email: 'yonas.minibus@example.com',
+      password: 'password123',
+      role: 'driver',
+      isVerified: true,
+      isOnline: true,
+      serviceType: 'intercity',
+      currentLocation: { type: 'Point', coordinates: [41.8508, 9.6009], updatedAt: new Date() }
+    });
+
+    const minibusDriver = await Driver.create({
+      user: minibusDriverUser._id,
+      licenseNumber: 'DL-BUS-001',
+      licenseExpiry: new Date('2028-12-31'),
+      licensePhoto: 'https://example.com/bus-license.jpg',
+      nationalId: 'NID-BUS-001',
+      nationalIdPhoto: 'https://example.com/bus-nid.jpg',
+      verificationStatus: 'approved',
+      isOnline: true,
+      isAvailable: true
+    });
+
+    await Vehicle.create({
+      driver: minibusDriver._id,
+      vehicleType: 'minibus',
+      make: 'Toyota',
+      model: 'HiAce',
+      year: 2021,
+      color: 'White',
+      plateNumber: 'DIR-BUS-16',
+      registrationExpiry: new Date('2028-12-31'),
+      capacity: 16,
+      isActive: true
+    });
+
+    const minibusDriverToken = generateTokens(minibusDriverUser._id).accessToken;
+
+    // 1. Passenger 1 requests intercity minibus (1 seat)
+    const p1Req = await request(app)
+      .post('/api/rides')
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({
+        rideType: 'intercity',
+        vehicleType: 'minibus',
+        pickupLocation: { address: 'Dire Dawa Terminal', coordinates: [9.6009, 41.8508] },
+        dropoffLocation: { address: 'Harar Gate', coordinates: [9.3138, 42.1182] },
+        estimatedFare: 1200,
+        selectedSeats: ['1A'],
+        paymentMethod: 'wallet'
+      });
+    expect(p1Req.statusCode).toEqual(201);
+
+    // 2. Driver accepts, creating a 16-seat VehicleTrip
+    const acceptRes = await request(app)
+      .post(`/api/rides/${p1Req.body.rideRequest._id}/accept`)
+      .set('Authorization', `Bearer ${minibusDriverToken}`);
+    expect(acceptRes.statusCode).toEqual(200);
+    const RideRequest = require('../src/models/RideRequest');
+    const trip1Id = acceptRes.body.trip._id;
+    const p1Rr = await RideRequest.findById(p1Req.body.rideRequest._id);
+    const vt = await VehicleTrip.findById(p1Rr.vehicleTrip);
+    expect(vt).toBeDefined();
+    expect(vt.seats.length).toEqual(16);
+
+    // 3. Passenger 2 joins same VehicleTrip with 2 seats ('1B', '1D')
+    const p2Req = await request(app)
+      .post('/api/rides')
+      .set('Authorization', `Bearer ${otherPassengerToken}`)
+      .send({
+        rideType: 'intercity',
+        vehicleType: 'minibus',
+        pickupLocation: { address: 'Dire Dawa Terminal', coordinates: [9.6009, 41.8508] },
+        dropoffLocation: { address: 'Harar Gate', coordinates: [9.3138, 42.1182] },
+        estimatedFare: 2400,
+        selectedSeats: ['1B', '1D'],
+        paymentMethod: 'wallet'
+      });
+    expect(p2Req.statusCode).toEqual(200);
+    const trip2Id = p2Req.body.trip._id;
+    expect(p2Req.body.trip.driver.toString()).toEqual(minibusDriver._id.toString());
+    expect(p2Req.body.trip.fare.totalFare).toBeGreaterThan(acceptRes.body.trip.fare.totalFare * 1.5);
+
+    const vtAfterJoin = await VehicleTrip.findById(vt._id);
+    expect(vtAfterJoin.passengers.length).toEqual(2);
+
+    // 4. Driver starts Trip 1 -> both pooled trips become in_progress
+    const startRes = await request(app)
+      .post(`/api/rides/trip/${trip1Id}/start`)
+      .set('Authorization', `Bearer ${minibusDriverToken}`);
+    expect(startRes.statusCode).toEqual(200);
+
+    const trip2Started = await Trip.findById(trip2Id);
+    expect(trip2Started.status).toEqual('in_progress');
+
+    // 5. Driver completes Trip 1 -> VehicleTrip and both passenger Trips complete & driver becomes available
+    const completeRes = await request(app)
+      .post(`/api/rides/trip/${trip1Id}/complete`)
+      .set('Authorization', `Bearer ${minibusDriverToken}`);
+    expect(completeRes.statusCode).toEqual(200);
+
+    const [vtCompleted, trip2Completed, updatedMinibusDriver] = await Promise.all([
+      VehicleTrip.findById(vt._id),
+      Trip.findById(trip2Id),
+      Driver.findById(minibusDriver._id)
+    ]);
+    expect(vtCompleted.status).toEqual('completed');
+    expect(trip2Completed.status).toEqual('completed');
+    expect(updatedMinibusDriver.isAvailable).toBe(true);
+
+    // 6. Both passengers pay via wallet
+    const pay1 = await request(app)
+      .post(`/api/payments/trip/${trip1Id}`)
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({ method: 'wallet' });
+    expect(pay1.statusCode).toEqual(200);
+
+    const pay2 = await request(app)
+      .post(`/api/payments/trip/${trip2Id}`)
+      .set('Authorization', `Bearer ${otherPassengerToken}`)
+      .send({ method: 'wallet' });
+    expect(pay2.statusCode).toEqual(200);
+  });
+});

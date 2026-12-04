@@ -8,6 +8,7 @@ const User = require('../../models/User');
 const SuspiciousActivity = require('../../models/SuspiciousActivity');
 const { findNearbyDrivers } = require('../../services/rideMatchingService');
 const { calculateFare } = require('../../services/pricingService');
+const { getRoadRoute } = require('../../services/routingService');
 const { notifyRideUpdate } = require('../../services/notificationService');
 const { dispatchWebhooks } = require('../../services/webhookService');
 const { getIO } = require('../../sockets/socketManager');
@@ -39,11 +40,12 @@ exports.estimateFare = asyncHandler(async (req, res) => {
     return res.status(400).json({ error: 'Pickup and dropoff coordinates are required' });
   }
 
-  const distanceKm = haversineDistance(pickup.coordinates, dropoff.coordinates);
-  const avgSpeedKmh = vehicleType === 'intercity' ? 60 : 30;
-  const durationMinutes = Math.max((distanceKm / avgSpeedKmh) * 60, 5);
-
   const rideType = vehicleType || 'intra_city';
+  const { distanceKm, durationMinutes, geometry, source: routeSource } = await getRoadRoute(
+    pickup.coordinates,
+    dropoff.coordinates,
+    rideType
+  );
   const fareResult = calculateFare(rideType, distanceKm, durationMinutes);
 
   const estimatedFare = fareResult.totalFare;
@@ -51,6 +53,8 @@ exports.estimateFare = asyncHandler(async (req, res) => {
   res.json({
     distance: Math.round(distanceKm * 100) / 100,
     duration: Math.round(durationMinutes),
+    geometry,
+    routeSource,
     estimatedFare,
     breakdown: {
       baseFare: fareResult.baseFare,
@@ -181,7 +185,6 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
               'seats.$.passenger': req.user._id,
               'seats.$.rideRequest': rideRequest._id
             },
-            $push: { passengers: rideRequest._id },
             $inc: { totalCollected: trip.farePerSeat || 0 }
           },
           { new: true }
@@ -195,7 +198,6 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
               { _id: trip._id, 'seats.seatId': released },
               {
                 $set: { 'seats.$.status': 'available', 'seats.$.passenger': null, 'seats.$.rideRequest': null },
-                $pull: { passengers: rideRequest._id },
                 $inc: { totalCollected: -(trip.farePerSeat || 0) }
               }
             );
@@ -205,10 +207,16 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
       }
 
       if (reservationSuccess) {
+        await VehicleTrip.findByIdAndUpdate(trip._id, {
+          $addToSet: { passengers: rideRequest._id }
+        });
+        const pooledDriver = await Driver.findOne({ user: trip.driver._id }).select('_id');
+        const driverDocId = pooledDriver ? pooledDriver._id : trip.driver._id;
+
         // Link ride request to VehicleTrip
         rideRequest.vehicleTrip = trip._id;
         rideRequest.vehicle = trip.vehicle._id;
-        rideRequest.driver = trip.driver._id;
+        rideRequest.driver = driverDocId;
         rideRequest.selectedSeats = inputSeats;
         rideRequest.status = 'accepted';
         await rideRequest.save();
@@ -227,11 +235,20 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
         const durationMin = rideRequest.route?.duration
           ? rideRequest.route.duration / 60
           : Math.max((distanceKm / 30) * 60, 5);
+        const basePooledFare = calculateFare('intercity', distanceKm, durationMin);
+        const seatCount = Math.max(inputSeats.length, 1);
+        const scaledFare = {
+          ...basePooledFare,
+          baseFare: Math.round(basePooledFare.baseFare * seatCount * 100) / 100,
+          distanceFare: Math.round(basePooledFare.distanceFare * seatCount * 100) / 100,
+          timeFare: Math.round(basePooledFare.timeFare * seatCount * 100) / 100,
+          totalFare: Math.round(basePooledFare.totalFare * seatCount * 100) / 100,
+        };
 
         const newTrip = await Trip.create({
           rideRequest: rideRequest._id,
           passenger: req.user._id,
-          driver: trip.driver._id,
+          driver: driverDocId,
           vehicle: trip.vehicle._id,
           status: 'driver_arriving',
           rideType: 'intercity',
@@ -243,7 +260,7 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
             address: rideRequest.dropoffLocation.address,
             coordinates: rideRequest.dropoffLocation.coordinates.coordinates
           },
-          fare: calculateFare('intercity', distanceKm, durationMin)
+          fare: scaledFare
         });
 
         const io = getIO();
@@ -361,15 +378,6 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
 exports.acceptRideRequest = asyncHandler(async (req, res) => {
   const { rideRequestId } = req.params;
 
-  const rideRequest = await RideRequest.findById(rideRequestId);
-  if (!rideRequest) {
-    return res.status(404).json({ error: 'Ride request not found' });
-  }
-
-  if (rideRequest.status !== 'pending') {
-    return res.status(400).json({ error: 'Ride request no longer available' });
-  }
-
   const driver = await Driver.findOne({ user: req.user._id });
   if (!driver || driver.verificationStatus !== 'approved') {
     return res.status(403).json({ error: 'Driver not verified' });
@@ -380,10 +388,18 @@ exports.acceptRideRequest = asyncHandler(async (req, res) => {
     return res.status(400).json({ error: 'No active vehicle found' });
   }
 
-  rideRequest.driver = driver._id;
-  rideRequest.vehicle = vehicle._id;
-  rideRequest.status = 'accepted';
-  await rideRequest.save();
+  const rideRequest = await RideRequest.findOneAndUpdate(
+    { _id: rideRequestId, status: 'pending' },
+    { $set: { driver: driver._id, vehicle: vehicle._id, status: 'accepted' } },
+    { new: true }
+  );
+
+  if (!rideRequest) {
+    const exists = await RideRequest.exists({ _id: rideRequestId });
+    return res.status(exists ? 400 : 404).json({
+      error: exists ? 'Ride request no longer available' : 'Ride request not found'
+    });
+  }
 
   // === SHARED RIDE: Create VehicleTrip if shared vehicle type ===
   const SHARED_VEHICLE_TYPES = ['minibus', 'bus', 'minivan'];
@@ -396,26 +412,26 @@ exports.acceptRideRequest = asyncHandler(async (req, res) => {
       rideRequest.dropoffLocation.placeId
     );
 
-    // Generate seat layout
+    // Generate seat layout (3 seats per row: A, B, [aisle], D)
     const capacity = vehicle.capacity || 16;
     const seatsPerRow = 4;
     const seats = [];
     let seatNum = 1;
-    for (let row = 1; row <= Math.ceil(capacity / seatsPerRow); row++) {
-      for (let col = 1; col <= seatsPerRow; col++) {
+    let row = 1;
+    while (seatNum <= capacity) {
+      for (let col = 1; col <= seatsPerRow && seatNum <= capacity; col++) {
         if (col === 3) continue; // aisle
-        if (seatNum <= capacity) {
-          const seatId = `${row}${String.fromCharCode(64 + col)}`;
-          const isTaken = (rideRequest.selectedSeats || []).includes(seatId);
-          seats.push({
-            seatId,
-            status: isTaken ? 'occupied' : 'available',
-            passenger: isTaken ? rideRequest.passenger : null,
-            rideRequest: isTaken ? rideRequest._id : null
-          });
-          seatNum++;
-        }
+        const seatId = `${row}${String.fromCharCode(64 + col)}`;
+        const isTaken = (rideRequest.selectedSeats || []).includes(seatId);
+        seats.push({
+          seatId,
+          status: isTaken ? 'occupied' : 'available',
+          passenger: isTaken ? rideRequest.passenger : null,
+          rideRequest: isTaken ? rideRequest._id : null
+        });
+        seatNum++;
       }
+      row++;
     }
 
     vehicleTrip = await VehicleTrip.create({
@@ -645,10 +661,19 @@ exports.getAvailableRides = asyncHandler(async (req, res) => {
   }
 
   if (pickup && dropoff) {
-    const parsedPickup = JSON.parse(pickup);
-    const parsedDropoff = JSON.parse(dropoff);
+    let parsedPickup;
+    let parsedDropoff;
+    try {
+      parsedPickup = JSON.parse(pickup);
+      parsedDropoff = JSON.parse(dropoff);
+    } catch {
+      return res.status(400).json({ error: 'Invalid pickup or dropoff coordinates format' });
+    }
+    if (!Array.isArray(parsedPickup) || parsedPickup.length !== 2 || !Array.isArray(parsedDropoff) || parsedDropoff.length !== 2) {
+      return res.status(400).json({ error: 'Pickup and dropoff must be [lat, lng] arrays' });
+    }
     // Frontend sends [lat, lon], MongoDB needs [lng, lat]
-    const toLngLat = (c) => c && c.length === 2 ? [c[1], c[0]] : c;
+    const toLngLat = (c) => [Number(c[1]), Number(c[0])];
     query.$and = [
       { 'pickupLocation.coordinates': { $near: { $geometry: { type: 'Point', coordinates: toLngLat(parsedPickup) }, $maxDistance: 10000 } } },
       { 'dropoffLocation.coordinates': { $near: { $geometry: { type: 'Point', coordinates: toLngLat(parsedDropoff) }, $maxDistance: 10000 } } }
@@ -678,6 +703,13 @@ exports.getRideRequest = asyncHandler(async (req, res) => {
     return res.status(404).json({ error: 'Ride request not found' });
   }
 
+  const isPassenger = rideRequest.passenger && rideRequest.passenger._id.toString() === req.user._id.toString();
+  const isDriver = rideRequest.driver?.user?._id?.toString() === req.user._id.toString();
+  const isPendingDriverView = req.user.role === 'driver' && rideRequest.status === 'pending';
+  if (!isPassenger && !isDriver && !isPendingDriverView && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Not authorized to view this ride request' });
+  }
+
   res.json({ rideRequest });
 });
 
@@ -687,6 +719,13 @@ exports.startTrip = asyncHandler(async (req, res) => {
   const trip = await Trip.findById(tripId);
   if (!trip) {
     return res.status(404).json({ error: 'Trip not found' });
+  }
+
+  if (req.user.role !== 'admin') {
+    const driver = await Driver.findOne({ user: req.user._id }).select('_id');
+    if (!driver || trip.driver?.toString() !== driver._id.toString()) {
+      return res.status(403).json({ error: 'Not authorized to start this trip' });
+    }
   }
 
   trip.status = 'in_progress';
@@ -701,24 +740,33 @@ exports.startTrip = asyncHandler(async (req, res) => {
       departureTime: new Date()
     });
 
-    // Notify ALL passengers on this VehicleTrip
+    // Start & notify ALL trips/passengers on this VehicleTrip
     const allPassengers = await RideRequest.find({
       vehicleTrip: rideRequest.vehicleTrip,
       status: { $in: ['accepted', 'pending'] }
     });
+    const allRrIds = allPassengers.map(rr => rr._id);
+    await Trip.updateMany(
+      { rideRequest: { $in: allRrIds }, _id: { $ne: trip._id }, status: { $in: ['driver_arriving', 'driver_arrived'] } },
+      { $set: { status: 'in_progress', startTime: trip.startTime } }
+    );
+    const pooledTrips = await Trip.find({ rideRequest: { $in: allRrIds } }).select('_id passenger rideRequest').lean();
+    const tripByRr = new Map(pooledTrips.map(t => [t.rideRequest.toString(), t._id]));
+
     const io = getIO();
     io.to(`trip_${tripId}`).emit('trip_status', {
       tripId: trip._id,
       status: 'in_progress'
     });
     for (const rr of allPassengers) {
+      const passengerTripId = tripByRr.get(rr._id.toString()) || trip._id;
       io.to(`user_${rr.passenger}`).emit('trip_status', {
-        tripId: trip._id,
+        tripId: passengerTripId,
         vehicleTripId: rideRequest.vehicleTrip,
         status: 'in_progress'
       });
       await notifyRideUpdate(rr.passenger, 'trip_started', {
-        tripId: trip._id,
+        tripId: passengerTripId,
         vehicleTripId: rideRequest.vehicleTrip
       });
     }
@@ -751,6 +799,13 @@ exports.completeTrip = asyncHandler(async (req, res) => {
     return res.status(404).json({ error: 'Trip not found' });
   }
 
+  if (req.user.role !== 'admin') {
+    const driver = await Driver.findOne({ user: req.user._id }).select('_id');
+    if (!driver || trip.driver?.toString() !== driver._id.toString()) {
+      return res.status(403).json({ error: 'Not authorized to complete this trip' });
+    }
+  }
+
   trip.status = 'completed';
   trip.endTime = new Date();
   if (trip.startTime) {
@@ -760,49 +815,49 @@ exports.completeTrip = asyncHandler(async (req, res) => {
 
   const rideRequest = await RideRequest.findById(trip.rideRequest);
 
-  // === SHARED RIDE: Update VehicleTrip seat status ===
+  // === SHARED RIDE: Complete VehicleTrip and all pooled passenger trips ===
   let vehicleTrip = null;
+  let remainingPassengers = [];
   if (rideRequest?.vehicleTrip) {
     vehicleTrip = await VehicleTrip.findById(rideRequest.vehicleTrip);
     if (vehicleTrip) {
-      // Mark this passenger's seats as occupied (completed)
-      const seatIds = rideRequest.selectedSeats || [];
-      for (const seatId of seatIds) {
-        await VehicleTrip.findOneAndUpdate(
-          { _id: vehicleTrip._id, 'seats.seatId': seatId, 'seats.status': { $in: ['reserved', 'occupied'] } },
-          { $set: { 'seats.$.status': 'occupied' } }
-        );
-      }
-
-      // Remove this rideRequest from passengers list
-      await VehicleTrip.findByIdAndUpdate(vehicleTrip._id, {
-        $pull: { passengers: rideRequest._id }
+      remainingPassengers = await RideRequest.find({
+        vehicleTrip: vehicleTrip._id,
+        _id: { $ne: rideRequest._id },
+        status: { $in: ['accepted', 'pending'] }
       });
 
-      // Check if any passengers remain
-      const updatedVT = await VehicleTrip.findById(vehicleTrip._id);
-      if (updatedVT && updatedVT.passengers.length === 0) {
-        // All passengers completed — mark VehicleTrip as completed
-        updatedVT.status = 'completed';
-        await updatedVT.save();
+      // Mark all reserved seats on this VehicleTrip as occupied and clear active passengers list
+      await VehicleTrip.updateOne(
+        { _id: vehicleTrip._id },
+        {
+          $set: {
+            'seats.$[elem].status': 'occupied',
+            status: 'completed',
+            passengers: []
+          }
+        },
+        { arrayFilters: [{ 'elem.status': 'reserved' }] }
+      );
+
+      if (remainingPassengers.length > 0) {
+        const remIds = remainingPassengers.map(rr => rr._id);
+        await RideRequest.updateMany(
+          { _id: { $in: remIds } },
+          { $set: { status: 'completed' } }
+        );
+        await Trip.updateMany(
+          { rideRequest: { $in: remIds }, status: { $ne: 'completed' } },
+          { $set: { status: 'completed', endTime: trip.endTime, actualDuration: trip.actualDuration } }
+        );
       }
     }
   }
 
   const driver = await Driver.findById(trip.driver);
   if (driver) {
-    // For shared trips, only make driver available if VehicleTrip is done
-    if (vehicleTrip) {
-      const updatedVT = await VehicleTrip.findById(vehicleTrip._id);
-      if (!updatedVT || updatedVT.status === 'completed' || updatedVT.passengers.length === 0) {
-        driver.isAvailable = true;
-        driver.currentTrip = null;
-      }
-      // else: still has passengers, keep driver unavailable
-    } else {
-      driver.isAvailable = true;
-      driver.currentTrip = null;
-    }
+    driver.isAvailable = true;
+    driver.currentTrip = null;
     driver.totalTrips += 1;
     await driver.save();
   }
@@ -832,12 +887,18 @@ exports.completeTrip = asyncHandler(async (req, res) => {
   });
 
   // === SHARED RIDE: Notify all remaining passengers on VehicleTrip ===
-  if (vehicleTrip) {
-    const remainingPassengers = await RideRequest.find({
-      vehicleTrip: vehicleTrip._id,
-      status: { $in: ['accepted', 'pending'] }
-    });
+  if (vehicleTrip && remainingPassengers.length > 0) {
+    const remTrips = await Trip.find({ rideRequest: { $in: remainingPassengers.map(r => r._id) } }).lean();
+    const remTripMap = new Map(remTrips.map(t => [t.rideRequest.toString(), t]));
     for (const rr of remainingPassengers) {
+      const remTrip = remTripMap.get(rr._id.toString());
+      io.to(`user_${rr.passenger}`).emit('trip_status', {
+        tripId: remTrip?._id || trip._id,
+        vehicleTripId: vehicleTrip._id,
+        status: 'completed',
+        fare: remTrip?.fare || trip.fare,
+        ride: remTrip || trip
+      });
       io.to(`user_${rr.passenger}`).emit('trip_completed', {
         vehicleTripId: vehicleTrip._id,
         message: 'Vehicle trip has ended'
@@ -944,6 +1005,12 @@ exports.getTripDetails = asyncHandler(async (req, res) => {
     return res.status(404).json({ error: 'Trip not found' });
   }
 
+  const isPassenger = trip.passenger && trip.passenger._id.toString() === req.user._id.toString();
+  const isDriver = trip.driver?.user?._id?.toString() === req.user._id.toString();
+  if (!isPassenger && !isDriver && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Not authorized to view this trip' });
+  }
+
   res.json({ trip });
 });
 
@@ -953,6 +1020,13 @@ exports.confirmArrival = asyncHandler(async (req, res) => {
   const trip = await Trip.findById(tripId);
   if (!trip) {
     return res.status(404).json({ error: 'Trip not found' });
+  }
+
+  if (req.user.role !== 'admin') {
+    const driver = await Driver.findOne({ user: req.user._id }).select('_id');
+    if (!driver || trip.driver?.toString() !== driver._id.toString()) {
+      return res.status(403).json({ error: 'Not authorized to confirm arrival for this trip' });
+    }
   }
 
   trip.status = 'driver_arrived';
@@ -984,6 +1058,15 @@ exports.cancelTrip = asyncHandler(async (req, res) => {
   const trip = await Trip.findById(tripId);
   if (!trip) {
     return res.status(404).json({ error: 'Trip not found' });
+  }
+
+  if (req.user.role !== 'admin') {
+    const isPassenger = trip.passenger?.toString() === req.user._id.toString();
+    const driver = isPassenger ? null : await Driver.findOne({ user: req.user._id }).select('_id');
+    const isDriver = driver && trip.driver?.toString() === driver._id.toString();
+    if (!isPassenger && !isDriver) {
+      return res.status(403).json({ error: 'Not authorized to cancel this trip' });
+    }
   }
 
   if (trip.status === 'completed' || trip.status === 'cancelled') {

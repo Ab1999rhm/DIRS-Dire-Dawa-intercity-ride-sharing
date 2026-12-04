@@ -15,7 +15,11 @@ const validateRegistration = [
   body('phoneNumber').matches(/^(\+251|0)?[97]\d{8}$/).withMessage('Valid Ethiopian phone number required'),
   body('password').isLength({ min: 8 }).withMessage('Password must be at least 8 characters'),
   body('role').isIn(['passenger', 'driver']).withMessage('Role must be passenger or driver'),
-  body('nationalId').optional({ values: 'falsy' }).trim().notEmpty().withMessage('FAN (National ID) number is required'),
+  body('nationalId')
+    .trim()
+    .notEmpty().withMessage('FAN (National ID) number is required')
+    .bail()
+    .matches(/^\d{16}$/).withMessage('FAN (National ID) number must be exactly 16 digits'),
   handleValidation
 ];
 
@@ -58,7 +62,7 @@ const validateVehicle = [
   body('year').isInt({ min: 2000 }).withMessage('Invalid vehicle year'),
   body('color').trim().notEmpty().withMessage('Vehicle color is required'),
   body('plateNumber').trim().notEmpty().withMessage('Plate number is required'),
-  body('capacity').isInt({ min: 1, max: 50 }).withMessage('Invalid capacity'),
+  body('capacity').isInt({ min: 1, max: 30 }).withMessage('Invalid capacity (1-30)'),
   handleValidation
 ];
 

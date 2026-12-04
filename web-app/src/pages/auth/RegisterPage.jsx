@@ -102,7 +102,7 @@ const RegisterPage = () => {
   const validate = () => {
     if (!formData.firstName.trim()) return t('auth.firstName') + ' is required';
     if (!formData.lastName.trim()) return t('auth.lastName') + ' is required';
-    if (!formData.nationalId.trim()) return 'FAN (National ID) number is required';
+    if (!/^\d{16}$/.test(formData.nationalId.trim())) return 'FAN (National ID) number must be exactly 16 digits';
     if (!formData.phoneNumber.trim()) return t('auth.phoneRequired');
     if (!/^(\+251|0)?[97]\d{8}$/.test(formData.phoneNumber.trim())) return t('auth.validPhoneRequired');
     if (!formData.email.trim()) return t('auth.emailRequired');
@@ -358,13 +358,19 @@ const RegisterPage = () => {
                   <input
                     type="text"
                     name="nationalId"
-                    placeholder="Enter your FAN / National ID number"
+                    inputMode="numeric"
+                    maxLength={16}
+                    pattern="[0-9]{16}"
+                    placeholder="Enter your 16-digit FAN / National ID"
                     value={formData.nationalId}
-                    onChange={handleChange}
+                    onChange={(e) => {
+                      setFormData({ ...formData, nationalId: e.target.value.replace(/\D/g, '').slice(0, 16) });
+                      setError('');
+                    }}
                   />
                 </div>
                 <span style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px', display: 'block' }}>
-                  Your FAN (National ID) is required and will be verified by our team.
+                  Enter your 16-digit FAN (National ID). It will be verified by our team.
                 </span>
               </div>
 

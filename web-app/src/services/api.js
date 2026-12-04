@@ -148,6 +148,7 @@ export const ridesAPI = {
     await offlineService.queueRide(data);
     return { data: { queued: true, message: 'Ride request queued. Will be sent when online.' } };
   },
+  estimate: (data) => api.post('/rides/estimate', data),
   cancel: (id, reason) => api.post(`/rides/${id}/cancel`, { cancellationReason: reason }),
   get: (id) => api.get(`/rides/${id}`),
   passengerTrips: (params) => offlineFirst(

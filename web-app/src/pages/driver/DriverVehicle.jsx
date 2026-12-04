@@ -244,7 +244,7 @@ const DriverVehicle = () => {
                 onChange={handleChange}
                 placeholder="4"
                 min="1"
-                max="16"
+                max="30"
                 required
               />
               <Input

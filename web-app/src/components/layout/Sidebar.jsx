@@ -51,7 +51,7 @@ const Sidebar = ({ mobileOpen, onClose }) => {
     let mounted = true;
     const fetchNotifications = async () => {
       try {
-        const res = await notificationsAPI.list({ isRead: false, limit: 100 });
+        const res = await notificationsAPI.get({ isRead: false, limit: 100 });
         const notifs = Array.isArray(res.data) ? res.data : (res.data?.notifications || []);
         if (!mounted) return;
         const counts = {};
@@ -105,9 +105,11 @@ const Sidebar = ({ mobileOpen, onClose }) => {
       color: '#059669',
       items: [
         { path: '/admin/driver-management', icon: <FaCarSide />, label: t('admin.driverManagement'), badge: null },
+        { path: '/admin/drivers', icon: <FaUserShield />, label: t('admin.driverVerification') || 'Driver Verification', badge: null },
         { path: '/admin/passenger-management', icon: <FaUsers />, label: t('admin.passengerManagement'), badge: null },
         { path: '/admin/users', icon: <FaUsers />, label: t('admin.allUsers') || 'All Users', badge: null },
         { path: '/admin/trip-management', icon: <FaRoute />, label: t('admin.tripManagement'), badge: null },
+        { path: '/admin/payments', icon: <FaMoneyBillWave />, label: t('admin.payments') || 'Payments', badge: null },
       ]
     },
     {
@@ -139,6 +141,8 @@ const Sidebar = ({ mobileOpen, onClose }) => {
       items: [
         { path: '/admin/content', icon: <FaNewspaper />, label: t('admin.contentNotifications'), badge: null },
         { path: '/admin/places', icon: <FaMapMarkerAlt />, label: 'Places', badge: null },
+        { path: '/admin/tariffs', icon: <FaBolt />, label: t('admin.tariffs') || 'Tariffs & Pricing', badge: null },
+        { path: '/admin/promos', icon: <FaTag />, label: t('admin.promos') || 'Promo Codes', badge: null },
         { path: '/admin/configuration', icon: <FaWrench />, label: t('admin.systemConfiguration'), badge: null },
       ]
     },

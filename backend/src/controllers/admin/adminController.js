@@ -4611,13 +4611,14 @@ exports.getAppCrashRate = asyncHandler(async (req, res) => {
 });
 
 exports.getAPIResponseTime = asyncHandler(async (req, res) => {
-  const { period = 'hour' } = req.query;
-  
-  const startTime = process.uptime();
-  const endTime = process.uptime();
-  const responseTime = (endTime - startTime) * 1000;
-  
-  res.json({ responseTime: responseTime.toFixed(2), timestamp: new Date() });
+  const startMs = Date.now();
+  const mongoose = require('mongoose');
+  if (mongoose.connection.readyState === 1 && mongoose.connection.db) {
+    await mongoose.connection.db.admin().ping();
+  }
+  const responseTime = Date.now() - startMs;
+
+  res.json({ responseTime: responseTime.toFixed(2), unit: 'ms', timestamp: new Date() });
 });
 
 // Reports
@@ -4910,14 +4911,21 @@ exports.getYearOverYear = asyncHandler(async (req, res) => {
 });
 
 exports.getCompetitorAnalysis = asyncHandler(async (req, res) => {
-  const marketShare = {
-    platform: 65,
-    competitor1: 20,
-    competitor2: 10,
-    others: 5
-  };
-  
-  res.json({ marketShare });
+  const [totalTrips, completedTrips, activeDrivers] = await Promise.all([
+    Trip.countDocuments(),
+    Trip.countDocuments({ status: 'completed' }),
+    Driver.countDocuments({ verificationStatus: 'approved', isOnline: true })
+  ]);
+
+  res.json({
+    platformMetrics: {
+      totalTrips,
+      completedTrips,
+      completionRate: totalTrips > 0 ? Number(((completedTrips / totalTrips) * 100).toFixed(1)) : 0,
+      activeDrivers
+    },
+    externalMarketShareConfigured: false
+  });
 });
 
 // ==================== PUSH NOTIFICATIONS ====================

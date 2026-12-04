@@ -1,23 +1,27 @@
 const mongoose = require('mongoose');
-const User = require('../models/User');
-const Driver = require('../models/Driver');
-const Vehicle = require('../models/Vehicle');
-const RideRequest = require('../models/RideRequest');
-const Trip = require('../models/Trip');
-const Payment = require('../models/Payment');
-const Rating = require('../models/Rating');
-const Notification = require('../models/Notification');
-const SOSAlert = require('../models/SOSAlert');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+const User = require('../src/models/User');
+const Driver = require('../src/models/Driver');
+const Vehicle = require('../src/models/Vehicle');
+const RideRequest = require('../src/models/RideRequest');
+const Trip = require('../src/models/Trip');
+const Payment = require('../src/models/Payment');
+const Rating = require('../src/models/Rating');
+const Notification = require('../src/models/Notification');
+const SOSAlert = require('../src/models/SOSAlert');
+
+let mongod;
 
 describe('Database Models', () => {
   beforeAll(async () => {
-    const url = process.env.MONGODB_URI || 'mongodb://localhost:27017/dirs_test';
-    await mongoose.connect(url);
-  });
+    mongod = await MongoMemoryServer.create();
+    await mongoose.connect(mongod.getUri());
+  }, 30000);
 
   afterAll(async () => {
     await mongoose.connection.close();
-  });
+    if (mongod) await mongod.stop();
+  }, 30000);
 
   describe('User Model', () => {
     it('should create a new user', async () => {
@@ -60,7 +64,9 @@ describe('Database Models', () => {
         user: new mongoose.Types.ObjectId(),
         licenseNumber: 'DL123456',
         licenseExpiry: new Date('2025-12-31'),
-        nationalId: 'ID123456'
+        licensePhoto: 'https://example.com/license.jpg',
+        nationalId: 'ID123456',
+        nationalIdPhoto: 'https://example.com/id.jpg'
       });
       driverId = driver._id;
     });

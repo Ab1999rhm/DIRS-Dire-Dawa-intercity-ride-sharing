@@ -1,32 +1,67 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { FaTag, FaPlus, FaTrash, FaToggleOn, FaToggleOff, FaCopy } from 'react-icons/fa';
 import { useToast } from '../../components/common/Toast';
 import { useLanguage } from '../../context/LanguageContext';
+import { adminAPI } from '../../services/api';
 import './Admin.css';
 
-const INITIAL_PROMOS = [
-  { id: 1, code: 'DIRE2026', discount: 30, type: 'flat', maxUses: 500, usedCount: 127, expiry: '2026-12-31', active: true, description: 'Dire Dawa Launch Campaign' },
-  { id: 2, code: 'HARAR50', discount: 50, type: 'flat', maxUses: 200, usedCount: 43, expiry: '2026-09-30', active: true, description: 'Harar Intercity Route Promo' },
-  { id: 3, code: 'NEWUSER20', discount: 20, type: 'percent', maxUses: 1000, usedCount: 312, expiry: '2026-10-15', active: false, description: 'New User Signup Discount' },
-];
+const mapPromo = (p) => ({
+  id: p._id || p.id,
+  code: p.code,
+  discount: p.discountValue ?? p.discount ?? 0,
+  type: p.discountType === 'percentage' || p.type === 'percent' ? 'percent' : 'flat',
+  maxUses: p.usageLimit ?? p.maxUses ?? 999,
+  usedCount: p.usedCount || 0,
+  expiry: p.validUntil ? String(p.validUntil).slice(0, 10) : (p.expiry || ''),
+  active: p.status ? p.status === 'active' : Boolean(p.active),
+  description: p.description || p.title || '',
+});
 
 const AdminPromos = () => {
   const toast = useToast();
   const { t } = useLanguage();
-  const [promos, setPromos] = useState(INITIAL_PROMOS);
+  const [promos, setPromos] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ code: '', discount: '', type: 'flat', maxUses: '', expiry: '', description: '' });
 
-  const handleToggle = (id) => {
-    setPromos(prev => prev.map(p => p.id === id ? { ...p, active: !p.active } : p));
+  useEffect(() => {
+    let mounted = true;
+    adminAPI.getPromoCodes()
+      .then((res) => {
+        if (!mounted) return;
+        const list = res.data?.promoCodes || res.data?.promos || [];
+        setPromos(list.map(mapPromo));
+      })
+      .catch(() => {
+        if (mounted) toast.error('Failed to load promo codes');
+      })
+      .finally(() => { if (mounted) setLoading(false); });
+    return () => { mounted = false; };
+  }, []);
+
+  const handleToggle = async (id) => {
     const promo = promos.find(p => p.id === id);
-    toast.success(`${t('admin.promoActivated') || 'Promo activated'} "${promo.code}" ${promo.active ? (t('admin.deactivated') || 'deactivated') : (t('admin.activated') || 'activated')}`);
+    if (!promo) return;
+    const nextActive = !promo.active;
+    try {
+      await adminAPI.updatePromoCode(id, { status: nextActive ? 'active' : 'disabled' });
+      setPromos(prev => prev.map(p => p.id === id ? { ...p, active: nextActive } : p));
+      toast.success(`"${promo.code}" ${nextActive ? (t('admin.activated') || 'activated') : (t('admin.deactivated') || 'deactivated')}`);
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to update promo status');
+    }
   };
 
-  const handleDelete = (id) => {
+  const handleDelete = async (id) => {
     const promo = promos.find(p => p.id === id);
-    setPromos(prev => prev.filter(p => p.id !== id));
-    toast.success(`${t('admin.promoDeleted') || 'Promo deleted'} "${promo.code}"`);
+    try {
+      await adminAPI.deletePromoCode(id);
+      setPromos(prev => prev.filter(p => p.id !== id));
+      toast.success(`${t('admin.promoDeleted') || 'Promo deleted'} "${promo?.code || ''}"`);
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to delete promo');
+    }
   };
 
   const handleCopy = (code) => {
@@ -34,24 +69,29 @@ const AdminPromos = () => {
     toast.success(`${t('admin.copiedToClipboard') || 'Copied'} "${code}"`);
   };
 
-  const handleCreate = (e) => {
+  const handleCreate = async (e) => {
     e.preventDefault();
     if (!form.code || !form.discount) return;
-    const newPromo = {
-      id: Date.now(),
-      code: form.code.toUpperCase().trim(),
-      discount: Number(form.discount),
-      type: form.type,
-      maxUses: Number(form.maxUses) || 999,
-      usedCount: 0,
-      expiry: form.expiry || '2026-12-31',
-      active: true,
-      description: form.description || 'New promotion'
-    };
-    setPromos(prev => [newPromo, ...prev]);
-    setForm({ code: '', discount: '', type: 'flat', maxUses: '', expiry: '', description: '' });
-    setShowForm(false);
-    toast.success(`${t('admin.promoCreated') || 'Promo created'} "${newPromo.code}"`);
+    try {
+      const payload = {
+        code: form.code.toUpperCase().trim(),
+        title: form.description?.trim() || form.code.toUpperCase().trim(),
+        description: form.description?.trim() || 'Promotion campaign',
+        discountType: form.type === 'percent' ? 'percentage' : 'fixed_amount',
+        discountValue: Number(form.discount),
+        usageLimit: form.maxUses ? Number(form.maxUses) : null,
+        validUntil: form.expiry || '2026-12-31',
+        status: 'active',
+      };
+      const res = await adminAPI.createPromoCode(payload);
+      const created = mapPromo(res.data?.promoCode || res.data?.promo || payload);
+      setPromos(prev => [created, ...prev]);
+      setForm({ code: '', discount: '', type: 'flat', maxUses: '', expiry: '', description: '' });
+      setShowForm(false);
+      toast.success(`${t('admin.promoCreated') || 'Promo created'} "${created.code}"`);
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to create promo code');
+    }
   };
 
   return (

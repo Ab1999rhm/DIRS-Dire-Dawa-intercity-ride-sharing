@@ -1,6 +1,5 @@
 const Notification = require('../models/Notification');
 const User = require('../models/User');
-const { sendSMS } = require('./smsService');
 const logger = require('../config/logger');
 
 /**

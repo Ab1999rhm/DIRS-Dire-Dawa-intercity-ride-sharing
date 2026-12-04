@@ -183,6 +183,7 @@ const PassengerHome = () => {
   const [dropoff, setDropoff] = useState('');
   const [pickupCoords, setPickupCoords] = useState(null);
   const [dropoffCoords, setDropoffCoords] = useState(null);
+  const [roadRoute, setRoadRoute] = useState(null);
   const [pickupPlaceId, setPickupPlaceId] = useState(null);
   const [dropoffPlaceId, setDropoffPlaceId] = useState(null);
   const [pickupSuggestions, setPickupSuggestions] = useState([]);
@@ -196,7 +197,7 @@ const PassengerHome = () => {
   const [noDriverReason, setNoDriverReason] = useState('');
   const [availableVehicles, setAvailableVehicles] = useState([]);
   const [bookingStep, setBookingStep] = useState(1);
-  const [isDemoMode, setIsDemoMode] = useState(false);
+
   const [activeRide, setActiveRide] = useState(null);
   const [completedRide, setCompletedRide] = useState(null);
   const [rating, setRating] = useState(0);
@@ -424,7 +425,7 @@ const PassengerHome = () => {
   }, []);
 
   useEffect(() => {
-    if (driverLocation && rideState === 'driver_found') {
+    if (driverLocation && ['driver_found', 'driver_arriving', 'in_trip'].includes(rideState)) {
       setDriverLocationState(driverLocation);
     }
   }, [driverLocation, rideState]);
@@ -594,15 +595,37 @@ const PassengerHome = () => {
     setDropoffCoords(pickupCoords);
   };
 
+  useEffect(() => {
+    if (!pickupCoords || !dropoffCoords) {
+      setRoadRoute(null);
+      return;
+    }
+    let cancelled = false;
+    ridesAPI.estimate({
+      pickup: { coordinates: pickupCoords },
+      dropoff: { coordinates: dropoffCoords },
+      vehicleType: rideType === 'intercity' ? 'intercity' : 'intra_city',
+    })
+      .then((res) => {
+        if (!cancelled && res.data?.distance) {
+          setRoadRoute({ distKm: res.data.distance, durationMin: res.data.duration, geometry: res.data.geometry || null });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setRoadRoute(null);
+      });
+    return () => { cancelled = true; };
+  }, [pickupCoords, dropoffCoords, rideType]);
+
   const calcFare = (vehicle) => {
     if (!vehicle) return { base: 0, distance: 0, time: 0, platform: 0, total: 0, promoDiscount: 0, distKm: 5 };
     const base = vehicle.baseFare;
     let distKm = 5;
     if (pickupCoords && dropoffCoords) {
-      distKm = haversineDistance(pickupCoords[0], pickupCoords[1], dropoffCoords[0], dropoffCoords[1]);
+      distKm = roadRoute?.distKm || haversineDistance(pickupCoords[0], pickupCoords[1], dropoffCoords[0], dropoffCoords[1]);
     }
     const distance = Math.round(vehicle.priceKm * distKm);
-    const time = Math.round(vehicle.priceMin * Math.max(5, Math.round(distKm * 2)));
+    const time = Math.round(vehicle.priceMin * (roadRoute?.durationMin || Math.max(5, Math.round(distKm * 2))));
     const platform = Math.round((base + distance + time) * 0.1);
     let grossTotal = Math.round((base + distance + time + platform) * surgeMultiplier);
     if (rideType === 'intercity') {
@@ -890,7 +913,11 @@ const PassengerHome = () => {
   };
 
   const handleReportIssue = () => {
-    navigate('/passenger/report');
+    if (activeTrip?._id) {
+      navigate(`/passenger/trip/${activeTrip._id}`);
+    } else {
+      navigate('/passenger/history');
+    }
   };
 
   const handleSendSOS = async () => {
@@ -1145,7 +1172,8 @@ const PassengerHome = () => {
   if (rideState === 'driver_found' || rideState === 'driver_arriving') {
     const driver = foundDriverInfo || {};
     const vehicleInfo = driver.vehicle || {};
-    const etaMin = driverLocationState?.eta || Math.floor(Math.random() * 5) + 2;
+    const liveDistKm = driverLocationState?.coordinates && pickupCoords ? haversineDistance(driverLocationState.coordinates[0], driverLocationState.coordinates[1], pickupCoords[0], pickupCoords[1]) : null;
+    const etaMin = driverLocationState?.eta || (liveDistKm !== null ? Math.max(1, Math.round((liveDistKm / 25) * 60)) : 3);
 
     return (
       <div className="passenger-page">
@@ -1161,15 +1189,15 @@ const PassengerHome = () => {
                 popup: m.props?.children?.props?.children || '',
               })),
             ]}
-            polylinePoints={activeRide ? [pickupCoords, dropoffCoords].filter(Boolean) : null}
+            polylinePoints={activeRide ? (roadRoute?.geometry || [pickupCoords, dropoffCoords].filter(Boolean)) : null}
           />
 
           <div className={`driver-arriving-badge ${rideState === 'driver_arriving' ? 'arriving' : ''}`}>
             <FaCar />
             <span>
               {rideState === 'driver_arriving'
-                ? 'Driver is on the way'
-                : `Driver found! ETA ~${etaMin} min`}
+                ? `Driver is on the way${liveDistKm !== null ? ` — ${liveDistKm < 1 ? `${Math.round(liveDistKm * 1000)} m` : `${liveDistKm.toFixed(1)} km`} away` : ''} (~${etaMin} min)`
+                : `Driver found!${liveDistKm !== null ? ` ${liveDistKm < 1 ? `${Math.round(liveDistKm * 1000)} m` : `${liveDistKm.toFixed(1)} km`} away ·` : ''} ETA ~${etaMin} min`}
             </span>
           </div>
 
@@ -1265,11 +1293,20 @@ const PassengerHome = () => {
                 popup: m.props?.children?.props?.children || '',
               })),
             ]}
-            polylinePoints={activeRide ? [pickupCoords, dropoffCoords].filter(Boolean) : null}
+            polylinePoints={activeRide ? (roadRoute?.geometry || [pickupCoords, dropoffCoords].filter(Boolean)) : null}
           />
 
           <h2 className="passenger-section-title">
             <FaCar /> {t('passenger.rideActive') || 'Ride in Progress'}
+            {driverLocationState?.coordinates && dropoffCoords && (() => {
+              const remKm = haversineDistance(driverLocationState.coordinates[0], driverLocationState.coordinates[1], dropoffCoords[0], dropoffCoords[1]);
+              const remMin = Math.max(1, Math.round((remKm / (rideType === 'intercity' ? 60 : 25)) * 60));
+              return (
+                <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--primary)', marginLeft: 8 }}>
+                  • {remKm < 1 ? `${Math.round(remKm * 1000)} m` : `${remKm.toFixed(1)} km`} to destination (~{remMin} min)
+                </span>
+              );
+            })()}
           </h2>
 
           <div style={{ padding: '8px 0' }}>
@@ -1506,46 +1543,6 @@ const PassengerHome = () => {
           <button onClick={handleSMSFallback} style={{ background: 'white', color: '#ef4444', border: 'none', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 'bold' }}><FaSms /> Book via SMS</button>
         </div>
       )}
-      {/* Mode Selector: Real 2-Phone Mode (pure sockets) vs Single-Device Demo Mode */}
-      {process.env.NODE_ENV !== 'production' && (
-      <div style={{
-        background: isDemoMode ? '#fffbeb' : '#f0fdf4',
-        border: `1.5px solid ${isDemoMode ? '#fde68a' : '#86efac'}`,
-        borderRadius: 12,
-        padding: '10px 14px',
-        marginBottom: 16,
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
-      }}>
-        <div>
-          <strong style={{ fontSize: 13, color: isDemoMode ? '#92400e' : '#15803d', display: 'block' }}>
-            {isDemoMode ? '⚡ Single-Device Test Mode (3.5s Auto-Match)' : '📱 Real Dual-Device Mode (Live GPS & WebSockets)'}
-          </strong>
-          <span style={{ fontSize: 11, color: '#64748b' }}>
-            {isDemoMode ? 'Auto-accepts for easy 1-laptop testing' : 'Waits 100% for real driver device to press Accept'}
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={() => setIsDemoMode(!isDemoMode)}
-          style={{
-            background: isDemoMode ? '#d97706' : '#16a34a',
-            color: 'white',
-            border: 'none',
-            borderRadius: 8,
-            padding: '6px 12px',
-            fontSize: 12,
-            fontWeight: 'bold',
-            cursor: 'pointer',
-            flexShrink: 0
-          }}
-        >
-          Switch to {isDemoMode ? '📱 Real 2-Phone Mode' : '⚡ Single-Device Mode'}
-        </button>
-      </div>
-      )}
 
       <div className="passenger-logo-bar">
         <img src="/logo.svg?v=2" alt="DIRS - Dire Dawa Ride Sharing" className="passenger-logo" />
@@ -1572,7 +1569,7 @@ const PassengerHome = () => {
             ...(pickupCoords ? [{ position: pickupCoords, icon: pickupIcon, popup: pickup || 'Pickup' }] : []),
             ...(dropoffCoords ? [{ position: dropoffCoords, icon: dropoffIcon, popup: dropoff || 'Dropoff' }] : []),
           ]}
-          polylinePoints={pickupCoords && dropoffCoords ? [pickupCoords, dropoffCoords] : null}
+          polylinePoints={roadRoute?.geometry || (pickupCoords && dropoffCoords ? [pickupCoords, dropoffCoords] : null)}
           showRecenter={true}
           showFullscreen={true}
           showZoomButtons={true}

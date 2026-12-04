@@ -12,7 +12,6 @@ import './styles/pages.css';
 
 const PassengerBottomNav = React.lazy(() => import('./components/layout/PassengerBottomNav'));
 const DriverBottomNav = React.lazy(() => import('./components/layout/DriverBottomNav'));
-const AdminBottomNav = React.lazy(() => import('./components/layout/AdminBottomNav'));
 const Sidebar = React.lazy(() => import('./components/layout/Sidebar'));
 const AdminMobileHeader = React.lazy(() => import('./components/layout/AdminMobileHeader'));
 const PublicLanding = React.lazy(() => import('./pages/public/PublicLanding'));

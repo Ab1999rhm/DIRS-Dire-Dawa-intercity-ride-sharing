@@ -21,6 +21,20 @@ import InAppChat from '../../components/passenger/InAppChat';
 import INTERCITY_DESTINATIONS from '../../constants/intercityDestinations';
 import './Driver.css';
 
+const calcLiveDistanceKm = (c1, c2) => {
+  if (!Array.isArray(c1) || !Array.isArray(c2) || c1.length < 2 || c2.length < 2) return null;
+  const norm = ([a, b]) => (a > 30 && b < 20 ? [b, a] : [a, b]);
+  const [lat1, lon1] = norm(c1);
+  const [lat2, lon2] = norm(c2);
+  if ([lat1, lon1, lat2, lon2].some(v => typeof v !== 'number' || Number.isNaN(v))) return null;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+};
+
 const INTRA_CITY_PLACES = [
   { key: 'sabian', label: 'Sabian, Dire Dawa', lat: 9.5950, lon: 41.8600 },
   { key: 'kezira', label: 'Kezira, Dire Dawa', lat: 9.6080, lon: 41.8450 },
@@ -273,12 +287,8 @@ const DriverDashboard = () => {
       const backendTrip = activeTrips.find(t => ['driver_arriving', 'driver_arrived', 'in_progress'].includes(t.status)) || null;
       const backendRides = activeTrips.filter(t => t.status === 'pending');
 
-      const localRides = JSON.parse(localStorage.getItem('dirs_passenger_rides') || '[]');
-      const pendingLocal = localRides.filter(r => ['pending', 'searching'].includes((r.status || '').toLowerCase()));
-      const activeLocal = localRides.find(r => ['accepted', 'in_progress', 'driver_arriving', 'driver_found', 'ongoing'].includes((r.status || '').toLowerCase()));
-
-      setActiveTrip(backendTrip || activeLocal || null);
-      setRideRequests([...pendingLocal, ...backendRides]);
+      setActiveTrip(backendTrip);
+      setRideRequests(backendRides);
 
       if (earningsRes.data) {
         setEarnings({
@@ -792,6 +802,23 @@ const DriverDashboard = () => {
                 <a href={`tel:${activeTrip.passenger?.phoneNumber}`} className="call-btn"><FaPhone /></a>
               </div>
             </div>
+            {(() => {
+              const isInProgress = activeTrip.status === 'in_progress';
+              const targetCoords = isInProgress
+                ? (activeTrip.dropoffLocation?.coordinates?.coordinates || activeTrip.dropoffLocation?.coordinates)
+                : (activeTrip.pickupLocation?.coordinates?.coordinates || activeTrip.pickupLocation?.coordinates);
+              const liveKm = calcLiveDistanceKm(currentLocation, targetCoords);
+              if (liveKm === null) return null;
+              const etaMin = Math.max(1, Math.round((liveKm / 25) * 60));
+              return (
+                <div style={{ padding: '8px 12px', background: 'var(--bg-secondary)', borderRadius: 8, margin: '8px 0', fontSize: 13, fontWeight: 600, color: 'var(--primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <FaRoad />
+                  <span>
+                    {liveKm < 1 ? `${Math.round(liveKm * 1000)} m` : `${liveKm.toFixed(1)} km`} to {isInProgress ? 'dropoff' : 'pickup'} (~{etaMin} min)
+                  </span>
+                </div>
+              );
+            })()}
             {activeTrip.seats && activeTrip.seats.length > 0 && (
               <div style={{ padding: '10px 14px', background: 'var(--primary-50)', borderRadius: 8, margin: '8px 0', fontSize: 13 }}>
                 <div style={{ fontWeight: 600, color: 'var(--primary)', marginBottom: 4 }}>

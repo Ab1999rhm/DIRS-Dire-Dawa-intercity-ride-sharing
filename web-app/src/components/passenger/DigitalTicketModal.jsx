@@ -1,5 +1,6 @@
 import React from 'react';
-import { FaTimes, FaQrcode, FaPrint, FaBus } from 'react-icons/fa';
+import { FaTimes, FaPrint, FaBus } from 'react-icons/fa';
+import { QRCodeSVG } from 'qrcode.react';
 import './DigitalTicketModal.css';
 
 const DigitalTicketModal = ({ isOpen, onClose, trip, passenger }) => {
@@ -19,7 +20,15 @@ const DigitalTicketModal = ({ isOpen, onClose, trip, passenger }) => {
 
         <div className="ticket-body">
           <div className="ticket-qr-section">
-            <FaQrcode className="qr-code-icon" />
+            <QRCodeSVG
+              value={JSON.stringify({
+                ticketId,
+                tripId: trip._id,
+                plate: trip.vehicle?.plateNumber || '',
+              })}
+              size={128}
+              className="qr-code-svg"
+            />
             <span className="ticket-id">{ticketId}</span>
             <span className="scan-label">Scan at Bus Terminal</span>
           </div>

@@ -56,8 +56,26 @@ const initializeSocket = (server) => {
       socket.join('admins');
     }
 
-    socket.on('join_trip', (tripId) => {
-      socket.join(`trip_${tripId}`);
+    socket.on('join_trip', async (tripId) => {
+      try {
+        if (!tripId) return;
+        if (socket.userRole === 'admin') {
+          socket.join(`trip_${tripId}`);
+          return;
+        }
+        const trip = await Trip.findById(tripId).populate('driver', 'user').lean();
+        if (!trip) return;
+        const isParticipant =
+          trip.passenger?.toString() === socket.userId ||
+          trip.driver?.user?.toString() === socket.userId;
+        if (isParticipant) {
+          socket.join(`trip_${tripId}`);
+        } else {
+          socket.emit('error', { message: 'Unauthorized to join trip room' });
+        }
+      } catch (err) {
+        logger.error('join_trip error', { error: err.message, tripId });
+      }
     });
 
     socket.on('leave_trip', (tripId) => {
@@ -224,10 +242,23 @@ const initializeSocket = (server) => {
     });
 
     socket.on('ride_accepted', (data) => {
-      io.to(`user_${data.passengerId}`).emit('ride_accepted', data);
+      if (socket.userRole !== 'driver' && socket.userRole !== 'admin') {
+        return socket.emit('error', { message: 'Unauthorized' });
+      }
+      if (data?.passengerId) {
+        io.to(`user_${data.passengerId}`).emit('ride_accepted', data);
+      }
     });
 
     socket.on('ride_cancelled', (data) => {
+      if (!data) return;
+      const isParticipant =
+        socket.userRole === 'admin' ||
+        socket.userId === String(data.driverId) ||
+        socket.userId === String(data.passengerId);
+      if (!isParticipant) {
+        return socket.emit('error', { message: 'Unauthorized' });
+      }
       if (data.driverId) {
         io.to(`user_${data.driverId}`).emit('ride_cancelled', data);
       }
@@ -236,13 +267,30 @@ const initializeSocket = (server) => {
       }
     });
 
-    socket.on('trip_status_update', (data) => {
-      io.to(`trip_${data.tripId}`).emit('trip_status', data);
+    socket.on('trip_status_update', async (data) => {
+      try {
+        if (!data?.tripId) return;
+        if (socket.userRole !== 'driver' && socket.userRole !== 'admin') {
+          return socket.emit('error', { message: 'Unauthorized' });
+        }
+        if (socket.userRole !== 'admin') {
+          const trip = await Trip.findById(data.tripId).populate('driver', 'user').lean();
+          if (!trip || trip.driver?.user?.toString() !== socket.userId) {
+            return socket.emit('error', { message: 'Unauthorized' });
+          }
+        }
+        io.to(`trip_${data.tripId}`).emit('trip_status', data);
+      } catch (err) {
+        logger.error('trip_status_update error', { error: err.message });
+      }
     });
 
     socket.on('sos_alert', (data) => {
-      io.to('admins').emit('sos_alert', data);
-      io.to('drivers').emit('sos_alert', data);
+      io.to('admins').emit('sos_alert', {
+        ...(data || {}),
+        senderId: socket.userId,
+        senderRole: socket.userRole
+      });
     });
 
     socket.on('admin_broadcast', (data) => {
