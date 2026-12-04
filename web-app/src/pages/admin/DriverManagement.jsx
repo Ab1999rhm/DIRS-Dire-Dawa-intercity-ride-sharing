@@ -483,6 +483,8 @@ const DriverManagement = () => {
     { label: 'Total Trips', value: totalTrips.toLocaleString(), color: '#0891b2', icon: <FaChartLine /> },
     { label: 'Total Revenue', value: `ETB ${totalRevenue.toLocaleString()}`, color: '#10b981', icon: <FaMoneyBillWave /> },
   ];
+  const heatmapDays = driverHeatmap?.heatmap || [];
+  const maxDailyTrips = Math.max(1, ...heatmapDays.map(day => day.count || 0));
 
   return (
     <div className="admin-page admin-management driver-management">
@@ -972,10 +974,19 @@ const DriverManagement = () => {
             {driverHeatmap ? (
               <div>
                 <div style={{ fontSize: 24, fontWeight: 700, color: '#3b82f6', marginBottom: 4 }}>{driverHeatmap.totalTrips || 0}</div>
-                <div style={{ fontSize: 12 }}>total trips recorded</div>
+                <div style={{ fontSize: 12 }}>completed trips in the last 28 days</div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4, marginTop: 12, maxWidth: 280, margin: '12px auto 0' }}>
-                  {Array.from({ length: 28 }, (_, i) => (
-                    <div key={i} style={{ width: '100%', aspectRatio: '1', borderRadius: 3, background: `rgba(59,130,246,${Math.random() * 0.6 + 0.1})` }} />
+                  {heatmapDays.map(day => (
+                    <div
+                      key={day.date}
+                      title={`${day.date}: ${day.count} trips`}
+                      style={{
+                        width: '100%',
+                        aspectRatio: '1',
+                        borderRadius: 3,
+                        background: `rgba(59,130,246,${day.count ? 0.15 + (day.count / maxDailyTrips) * 0.75 : 0.06})`
+                      }}
+                    />
                   ))}
                 </div>
               </div>

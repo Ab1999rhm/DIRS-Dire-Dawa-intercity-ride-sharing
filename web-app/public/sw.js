@@ -1,7 +1,7 @@
-const CACHE_NAME = 'dirs-v9';
-const STATIC_CACHE = 'dirs-static-v9';
-const API_CACHE = 'dirs-api-v9';
-const IMAGE_CACHE = 'dirs-images-v9';
+const CACHE_NAME = 'dirs-v10';
+const STATIC_CACHE = 'dirs-static-v10';
+const API_CACHE = 'dirs-api-v10';
+const IMAGE_CACHE = 'dirs-images-v10';
 
 const STATIC_ASSETS = [
   '/leaflet.css',
@@ -42,13 +42,9 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // External API calls (e.g. backend on Render) — network-only, no caching
+  // External requests (including the backend on Render) are never cached.
   if (!url.origin.includes(self.location.origin)) {
-    if (url.pathname.includes('/api/')) {
-      event.respondWith(networkOnly(request));
-    } else {
-      event.respondWith(fetch(request));
-    }
+    event.respondWith(networkOnly(request));
     return;
   }
 
@@ -72,7 +68,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  event.respondWith(fetch(request));
+  event.respondWith(networkOnly(request));
 });
 
 async function staleWhileRevalidate(request, cacheName) {
@@ -105,7 +101,26 @@ async function networkFirst(request, cacheName) {
 }
 
 async function networkOnly(request) {
-  return fetch(request);
+  try {
+    return await fetch(request);
+  } catch {
+    const isApiRequest = new URL(request.url).pathname.includes('/api/');
+    if (isApiRequest) {
+      return new Response(JSON.stringify({
+        error: 'Offline',
+        message: 'The server could not be reached. Check your connection and try again.',
+        offline: true
+      }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+
+    return new Response('Network unavailable', {
+      status: 503,
+      headers: { 'Content-Type': 'text/plain' }
+    });
+  }
 }
 
 async function networkFirstWithCache(request) {

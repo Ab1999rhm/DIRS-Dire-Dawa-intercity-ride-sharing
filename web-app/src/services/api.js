@@ -263,7 +263,6 @@ export const adminAPI = {
   pendingDrivers: (params) => api.get('/admin/drivers/pending', { params }),
   verifyDriver: (id, action, reason) => api.post(`/admin/drivers/${id}/verify`, { action, reason }),
   trips: (params) => api.get('/admin/trips', { params }),
-  payments: (params) => api.get('/admin/payments', { params }),
   report: (params) => api.get('/admin/reports', { params }),
   sosAlerts: (params) => api.get('/admin/sos', { params }),
   // Real-time monitoring endpoints

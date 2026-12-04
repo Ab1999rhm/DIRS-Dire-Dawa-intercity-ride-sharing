@@ -8,6 +8,7 @@ const { generateTokens } = require('../src/services/tokenService');
 const User = require('../src/models/User');
 const Driver = require('../src/models/Driver');
 const Vehicle = require('../src/models/Vehicle');
+const Incident = require('../src/models/Incident');
 
 jest.setTimeout(30000);
 let mongod;
@@ -15,9 +16,11 @@ let io;
 let passengerUser;
 let otherPassengerUser;
 let driverUser;
+let adminUser;
 let passengerToken;
 let otherPassengerToken;
 let driverToken;
+let adminToken;
 
 beforeAll(async () => {
   mongod = await MongoMemoryServer.create();
@@ -64,6 +67,16 @@ beforeAll(async () => {
     }
   });
 
+  adminUser = await User.create({
+    firstName: 'Admin',
+    lastName: 'DIRS',
+    phoneNumber: '+251911000003',
+    email: 'admin@example.com',
+    password: 'password123',
+    role: 'admin',
+    isVerified: true
+  });
+
   const driver = await Driver.create({
     user: driverUser._id,
     licenseNumber: 'DL-E2E-001',
@@ -92,6 +105,7 @@ beforeAll(async () => {
   passengerToken = generateTokens(passengerUser._id).accessToken;
   otherPassengerToken = generateTokens(otherPassengerUser._id).accessToken;
   driverToken = generateTokens(driverUser._id).accessToken;
+  adminToken = generateTokens(adminUser._id).accessToken;
 }, 30000);
 
 afterAll(async () => {
@@ -101,6 +115,25 @@ afterAll(async () => {
   await mongoose.connection.close();
   if (mongod) await mongod.stop();
 }, 30000);
+
+describe('Admin safety endpoints', () => {
+  it('lists recent incidents with only the reporter populated', async () => {
+    await Incident.create({
+      reportedBy: passengerUser._id,
+      category: 'other',
+      severity: 'medium',
+      description: 'Test safety incident'
+    });
+
+    const response = await request(app)
+      .get('/api/admin/safety/incidents')
+      .set('Authorization', `Bearer ${adminToken}`);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.incidents).toHaveLength(1);
+    expect(response.body.incidents[0].reportedBy.firstName).toBe('Abebe');
+  });
+});
 
 describe('End-to-End Ride Lifecycle', () => {
   let rideRequestId;
@@ -219,6 +252,54 @@ describe('End-to-End Ride Lifecycle', () => {
       .set('Authorization', `Bearer ${passengerToken}`)
       .send({ rating: 5, comment: 'Smooth ride' });
     expect([200, 201]).toContain(rateRes.statusCode);
+  });
+
+  it('uses persisted trip fields in admin performance analytics', async () => {
+    const Trip = require('../src/models/Trip');
+    const driver = await Driver.findOne({ user: driverUser._id });
+    const vehicle = await Vehicle.findOne({ driver: driver._id });
+    const createdAt = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const endTime = new Date(createdAt.getTime() + 60 * 60 * 1000);
+    const startTime = new Date(endTime.getTime() - 30 * 60 * 1000);
+    await Trip.create({
+      rideRequest: rideRequestId,
+      passenger: passengerUser._id,
+      driver: driver._id,
+      vehicle: vehicle._id,
+      status: 'completed',
+      startTime,
+      endTime,
+      actualDuration: 30,
+      actualDistance: 12,
+      createdAt,
+      fare: { totalFare: 300, currency: 'ETB' }
+    });
+    const range = {
+      startDate: new Date(createdAt.getTime() - 1000).toISOString(),
+      endDate: new Date(createdAt.getTime() + 1000).toISOString()
+    };
+
+    const [performanceResponse, durationResponse, distanceResponse] = await Promise.all([
+      request(app)
+        .get('/api/admin/analytics/drivers/performance')
+        .query(range)
+        .set('Authorization', `Bearer ${adminToken}`),
+      request(app)
+        .get('/api/admin/analytics/trips/avg-duration')
+        .query(range)
+        .set('Authorization', `Bearer ${adminToken}`),
+      request(app)
+        .get('/api/admin/analytics/trips/avg-distance')
+        .query(range)
+        .set('Authorization', `Bearer ${adminToken}`)
+    ]);
+
+    expect(performanceResponse.statusCode).toBe(200);
+    expect(performanceResponse.body.performanceData).toHaveLength(1);
+    expect(durationResponse.statusCode).toBe(200);
+    expect(durationResponse.body.avgDuration).toBe(30);
+    expect(distanceResponse.statusCode).toBe(200);
+    expect(distanceResponse.body.avgDistance).toBe(12);
   });
 
   it('credits the driver wallet for an explicitly enabled local Chapa demo and excludes pending payments from earnings history', async () => {

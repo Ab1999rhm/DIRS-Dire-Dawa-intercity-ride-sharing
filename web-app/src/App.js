@@ -35,7 +35,6 @@ const AdminDashboard = React.lazy(() => import('./pages/admin/AdminDashboard'));
 const AdminUsers = React.lazy(() => import('./pages/admin/AdminUsers'));
 const AdminDrivers = React.lazy(() => import('./pages/admin/AdminDrivers'));
 const AdminTrips = React.lazy(() => import('./pages/admin/AdminTrips'));
-const AdminPayments = React.lazy(() => import('./pages/admin/AdminPayments'));
 const AdminSOS = React.lazy(() => import('./pages/admin/AdminSOS'));
 const AdminReports = React.lazy(() => import('./pages/admin/AdminReports'));
 const AdminTariffs = React.lazy(() => import('./pages/admin/AdminTariffs'));
@@ -229,7 +228,6 @@ const AdminRoutes = React.memo(() => (
       <Route path="users" element={<AdminUsers />} />
       <Route path="drivers" element={<AdminDrivers />} />
       <Route path="trips" element={<AdminTrips />} />
-      <Route path="payments" element={<AdminPayments />} />
       <Route path="sos" element={<AdminSOS />} />
       <Route path="reports" element={<AdminReports />} />
       <Route path="tariffs" element={<AdminTariffs />} />

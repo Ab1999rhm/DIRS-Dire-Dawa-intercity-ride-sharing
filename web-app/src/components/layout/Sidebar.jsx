@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import {
-  FaTachometerAlt, FaUsers, FaCar, FaMoneyBillWave,
+  FaTachometerAlt, FaUsers, FaCar,
   FaExclamationTriangle, FaFileAlt, FaCog, FaSignOutAlt, FaTimes,
   FaMapMarkerAlt, FaRoute, FaShieldAlt, FaHeadset, FaChartLine, FaBell,
   FaBolt, FaTag, FaHome, FaUser, FaChevronLeft, FaChevronRight,
@@ -109,7 +109,6 @@ const Sidebar = ({ mobileOpen, onClose }) => {
         { path: '/admin/passenger-management', icon: <FaUsers />, label: t('admin.passengerManagement'), badge: null },
         { path: '/admin/users', icon: <FaUsers />, label: t('admin.allUsers') || 'All Users', badge: null },
         { path: '/admin/trip-management', icon: <FaRoute />, label: t('admin.tripManagement'), badge: null },
-        { path: '/admin/payments', icon: <FaMoneyBillWave />, label: t('admin.payments') || 'Payments', badge: null },
       ]
     },
     {

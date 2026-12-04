@@ -1214,53 +1214,69 @@ exports.getDriverPerformance = asyncHandler(async (req, res) => {
   
   const trips = await Trip.find({ driver: driver._id, status: 'completed' })
     .populate('passenger', 'firstName lastName')
+    .populate('rideRequest', 'createdAt')
     .sort({ createdAt: -1 })
     .limit(50);
   
   const ratings = await Rating.find({ driver: driver._id });
   const avgRating = ratings.length > 0 ? ratings.reduce((sum, r) => sum + r.rating, 0) / ratings.length : 0;
   
-  res.json({ trips, avgRating, totalTrips: trips.length });
+  const responseTimes = trips
+    .map(trip => Number(trip.responseTime) || (
+      trip.rideRequest?.createdAt && trip.createdAt
+        ? (trip.createdAt - trip.rideRequest.createdAt) / 1000 / 60
+        : 0
+    ))
+    .filter(responseTime => Number.isFinite(responseTime) && responseTime > 0);
+  const avgResponseTime = responseTimes.length > 0
+    ? responseTimes.reduce((sum, responseTime) => sum + responseTime, 0) / responseTimes.length
+    : 0;
+
+  res.json({ trips, avgRating, avgResponseTime, totalTrips: trips.length });
 });
 
 exports.getDriverResponseTime = asyncHandler(async (req, res) => {
   const driver = await Driver.findById(req.params.driverId);
   if (!driver) return res.status(404).json({ message: 'Driver not found' });
   
-  const trips = await Trip.find({ driver: driver._id, status: 'completed' });
-  const responseTimes = trips.map(t => t.responseTime).filter(rt => rt != null);
+  const trips = await Trip.find({ driver: driver._id, status: 'completed' })
+    .populate('rideRequest', 'createdAt');
+  const responseTimes = trips
+    .map(trip => Number(trip.responseTime) || (
+      trip.rideRequest?.createdAt && trip.createdAt
+        ? (trip.createdAt - trip.rideRequest.createdAt) / 1000 / 60
+        : 0
+    ))
+    .filter(responseTime => Number.isFinite(responseTime) && responseTime > 0);
   const avgResponseTime = responseTimes.length > 0 ? responseTimes.reduce((a, b) => a + b, 0) / responseTimes.length : 0;
   
   res.json({ avgResponseTime, totalTrips: trips.length });
 });
 
 exports.getDriverActivityHeatmap = asyncHandler(async (req, res) => {
-  try {
-    const { period = 'week' } = req.query;
-    let startDate = new Date();
-    if (period === 'week') startDate.setDate(startDate.getDate() - 7);
-    else if (period === 'month') startDate.setMonth(startDate.getMonth() - 1);
-    
-    const heatmap = await Trip.aggregate([
-      { $match: { createdAt: { $gte: startDate }, status: 'completed' } },
-      {
-        $group: {
-          _id: {
-            hour: { $hour: '$createdAt' },
-            dayOfWeek: { $dayOfWeek: '$createdAt' }
-          },
-          count: { $sum: 1 }
-        }
-      },
-      { $sort: { '_id.dayOfWeek': 1, '_id.hour': 1 } }
-    ]).catch(() => []);
-    
-    const totalTrips = (Array.isArray(heatmap) ? heatmap : []).reduce((sum, h) => sum + (h.count || 0), 0);
-    res.json({ heatmap: Array.isArray(heatmap) ? heatmap : [], totalTrips });
-  } catch (error) {
-    console.error('Error in getDriverActivityHeatmap:', error.message);
-    res.json({ heatmap: [], totalTrips: 0 });
-  }
+  const startDate = new Date();
+  startDate.setUTCDate(startDate.getUTCDate() - 27);
+  startDate.setUTCHours(0, 0, 0, 0);
+
+  const dailyTrips = await Trip.aggregate([
+    { $match: { createdAt: { $gte: startDate }, status: 'completed' } },
+    {
+      $group: {
+        _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
+        count: { $sum: 1 }
+      }
+    },
+    { $sort: { _id: 1 } }
+  ]);
+  const tripsByDate = new Map(dailyTrips.map(day => [day._id, day.count]));
+  const heatmap = Array.from({ length: 28 }, (_, index) => {
+    const date = new Date(startDate);
+    date.setUTCDate(startDate.getUTCDate() + index);
+    const dateKey = date.toISOString().slice(0, 10);
+    return { date: dateKey, count: tripsByDate.get(dateKey) || 0 };
+  });
+
+  res.json({ heatmap, totalTrips: heatmap.reduce((sum, day) => sum + day.count, 0) });
 });
 
 exports.getDriverRetention = asyncHandler(async (req, res) => {
@@ -2435,12 +2451,8 @@ exports.getIncidents = asyncHandler(async (req, res) => {
   
   const incidents = await Incident.find(filter)
     .populate('reportedBy', 'firstName lastName phoneNumber')
-    .populate('reportedUser', 'firstName lastName')
-    .populate('reportedDriver')
-    .populate('trip')
-    .populate('assignedTo', 'firstName lastName')
-    .populate('resolvedBy', 'firstName lastName')
-    .sort({ createdAt: -1 });
+    .sort({ createdAt: -1 })
+    .limit(100);
   res.json({ incidents });
 });
 
@@ -3739,11 +3751,11 @@ exports.getRevenueByVehicleType = asyncHandler(async (req, res) => {
   const trips = await Trip.find({
     status: 'completed',
     ...dateQ(startDate, endDate)
-  }).populate('driver').populate('payment');
+  }).populate('vehicle', 'vehicleType').populate('payment');
   
   const revenueByVehicle = {};
   trips.forEach(trip => {
-    const vehicleType = trip.driver?.vehicle?.type || 'unknown';
+    const vehicleType = trip.vehicle?.vehicleType || 'unknown';
     const fare = trip.payment?.amount || trip.fare?.totalFare || 0;
     revenueByVehicle[vehicleType] = (revenueByVehicle[vehicleType] || { revenue: 0, count: 0 });
     revenueByVehicle[vehicleType].revenue += fare;
@@ -3756,11 +3768,9 @@ exports.getRevenueByVehicleType = asyncHandler(async (req, res) => {
 exports.getRevenuePerDriver = asyncHandler(async (req, res) => {
   const { startDate, endDate, limit = 20 } = req.query;
   
-  const dateFilter = buildDateFilter(startDate, endDate);
-  
   const trips = await Trip.find({
     status: 'completed',
-    createdAt: dateFilter
+    ...dateQ(startDate, endDate)
   }).populate('driver').populate('driver.user').populate('payment');
   
   const revenueByDriver = {};
@@ -3787,11 +3797,9 @@ exports.getRevenuePerDriver = asyncHandler(async (req, res) => {
 exports.getRevenuePerPassenger = asyncHandler(async (req, res) => {
   const { startDate, endDate, limit = 20 } = req.query;
   
-  const dateFilter = buildDateFilter(startDate, endDate);
-  
   const trips = await Trip.find({
     status: 'completed',
-    createdAt: dateFilter
+    ...dateQ(startDate, endDate)
   }).populate('passenger').populate('payment');
   
   const revenueByPassenger = {};
@@ -3849,12 +3857,11 @@ exports.getSurgePricingImpact = asyncHandler(async (req, res) => {
 // Trip Analytics
 exports.getTripCompletionRate = asyncHandler(async (req, res) => {
   const { startDate, endDate } = req.query;
-  
-  const dateFilter = buildDateFilter(startDate, endDate);
-  
-  const totalTrips = await Trip.countDocuments({ createdAt: dateFilter });
-  const completedTrips = await Trip.countDocuments({ status: 'completed', createdAt: dateFilter });
-  const cancelledTrips = await Trip.countDocuments({ status: 'cancelled', createdAt: dateFilter });
+  const dateFilter = dateQ(startDate, endDate);
+
+  const totalTrips = await Trip.countDocuments(dateFilter);
+  const completedTrips = await Trip.countDocuments({ status: 'completed', ...dateFilter });
+  const cancelledTrips = await Trip.countDocuments({ status: 'cancelled', ...dateFilter });
   
   const completionRate = totalTrips > 0 ? ((completedTrips / totalTrips) * 100).toFixed(2) : 0;
   const cancellationRate = totalTrips > 0 ? ((cancelledTrips / totalTrips) * 100).toFixed(2) : 0;
@@ -3865,11 +3872,9 @@ exports.getTripCompletionRate = asyncHandler(async (req, res) => {
 exports.getCancellationReasons = asyncHandler(async (req, res) => {
   const { startDate, endDate } = req.query;
   
-  const dateFilter = buildDateFilter(startDate, endDate);
-  
   const cancelledTrips = await Trip.find({
     status: 'cancelled',
-    createdAt: dateFilter
+    ...dateQ(startDate, endDate)
   });
   
   const reasons = {};
@@ -3888,20 +3893,22 @@ exports.getCancellationReasons = asyncHandler(async (req, res) => {
 exports.getAverageTripDuration = asyncHandler(async (req, res) => {
   const { startDate, endDate, groupBy = 'route' } = req.query;
   
-  const dateFilter = buildDateFilter(startDate, endDate);
-  
   const trips = await Trip.find({
     status: 'completed',
-    createdAt: dateFilter
+    ...dateQ(startDate, endDate)
   });
   
   const durations = trips
-    .filter(t => t.startedAt && t.completedAt)
-    .map(t => ({
-      duration: (t.completedAt - t.startedAt) / 1000 / 60,
-      route: `${t.pickupLocation?.address || 'Unknown'} to ${t.dropoffLocation?.address || 'Unknown'}`,
-      vehicleType: t.driver?.vehicle?.type || 'unknown'
-    }));
+    .map(t => {
+      const duration = Number(t.actualDuration) || (
+        t.startTime && t.endTime ? (t.endTime - t.startTime) / 1000 / 60 : 0
+      );
+      return {
+        duration,
+        route: `${t.pickupLocation?.address || 'Unknown'} to ${t.dropoffLocation?.address || 'Unknown'}`,
+      };
+    })
+    .filter(t => Number.isFinite(t.duration) && t.duration > 0);
   
   const avgDuration = durations.length > 0 ? durations.reduce((sum, d) => sum + d.duration, 0) / durations.length : 0;
   
@@ -3928,16 +3935,14 @@ exports.getAverageTripDuration = asyncHandler(async (req, res) => {
 exports.getAverageTripDistance = asyncHandler(async (req, res) => {
   const { startDate, endDate } = req.query;
   
-  const dateFilter = buildDateFilter(startDate, endDate);
-  
   const trips = await Trip.find({
     status: 'completed',
-    createdAt: dateFilter
+    ...dateQ(startDate, endDate)
   });
   
   const distances = trips
-    .filter(t => t.distance)
-    .map(t => t.distance);
+    .map(t => Number(t.actualDistance))
+    .filter(distance => Number.isFinite(distance) && distance > 0);
   
   const avgDistance = distances.length > 0 ? distances.reduce((sum, d) => sum + d, 0) / distances.length : 0;
   
@@ -3945,12 +3950,10 @@ exports.getAverageTripDistance = asyncHandler(async (req, res) => {
 });
 
 exports.getTripVolumeTrends = asyncHandler(async (req, res) => {
-  const { period = 'week', startDate, endDate } = req.query;
-  
-  const dateFilter = buildDateFilter(startDate, endDate);
+  const { startDate, endDate } = req.query;
   
   const trips = await Trip.find({
-    createdAt: dateFilter
+    ...dateQ(startDate, endDate)
   });
   
   const volumeByDate = {};
@@ -3970,15 +3973,16 @@ exports.getTripVolumeTrends = asyncHandler(async (req, res) => {
 
 // User Analytics
 exports.getUserGrowth = asyncHandler(async (req, res) => {
-  const { period = 'month' } = req.query;
+  const { period = 'month', startDate: requestedStart, endDate } = req.query;
   
   let startDate = new Date();
   if (period === 'week') startDate.setDate(startDate.getDate() - 7);
   if (period === 'month') startDate.setMonth(startDate.getMonth() - 1);
   if (period === 'year') startDate.setFullYear(startDate.getFullYear() - 1);
+  const dateFilter = buildDateFilter(requestedStart, endDate) || { $gte: startDate };
   
   const users = await User.find({
-    createdAt: { $gte: startDate }
+    createdAt: dateFilter
   });
   
   const growthByDate = {};
@@ -3997,15 +4001,16 @@ exports.getUserGrowth = asyncHandler(async (req, res) => {
 });
 
 exports.getUserActivity = asyncHandler(async (req, res) => {
-  const { period = 'week' } = req.query;
+  const { period = 'week', startDate: requestedStart, endDate } = req.query;
   
   let startDate = new Date();
   if (period === 'day') startDate.setDate(startDate.getDate() - 1);
   if (period === 'week') startDate.setDate(startDate.getDate() - 7);
   if (period === 'month') startDate.setMonth(startDate.getMonth() - 1);
+  const dateFilter = buildDateFilter(requestedStart, endDate) || { $gte: startDate };
   
   const activeUsers = await User.countDocuments({
-    lastSeen: { $gte: startDate }
+    lastSeen: dateFilter
   });
   
   const totalUsers = await User.countDocuments();
@@ -4138,22 +4143,20 @@ exports.getDriverAvailability = asyncHandler(async (req, res) => {
 exports.getDriverUtilization = asyncHandler(async (req, res) => {
   const { startDate, endDate } = req.query;
   
-  const dateFilter = buildDateFilter(startDate, endDate);
-  
   const drivers = await Driver.find({});
   
   const utilizationData = await Promise.all(drivers.map(async (driver) => {
     const trips = await Trip.find({
       driver: driver._id,
       status: 'completed',
-      createdAt: dateFilter
+      ...dateQ(startDate, endDate)
     });
     
     const totalMinutes = trips.reduce((sum, trip) => {
-      if (trip.startedAt && trip.completedAt) {
-        return sum + (trip.completedAt - trip.startedAt) / 1000 / 60;
-      }
-      return sum;
+      const duration = Number(trip.actualDuration) || (
+        trip.startTime && trip.endTime ? (trip.endTime - trip.startTime) / 1000 / 60 : 0
+      );
+      return sum + (Number.isFinite(duration) && duration > 0 ? duration : 0);
     }, 0);
     
     const totalHours = totalMinutes / 60;
@@ -4171,29 +4174,28 @@ exports.getDriverUtilization = asyncHandler(async (req, res) => {
 });
 
 exports.getAllDriversPerformance = asyncHandler(async (req, res) => {
-  
-  const dateFilter = buildDateFilter(startDate, endDate);
+  const { startDate, endDate } = req.query;
   
   const drivers = await Driver.find({}).populate('user');
   
   const performanceData = await Promise.all(drivers.map(async (driver) => {
     const trips = await Trip.find({
       driver: driver._id,
-      status: 'completed',
-      createdAt: dateFilter
+      ...dateQ(startDate, endDate)
     });
     
-    const ratings = await Rating.find({ driver: driver._id });
+    const completedTrips = trips.filter(trip => trip.status === 'completed').length;
+    const ratings = await Rating.find({ driver: driver._id, ...dateQ(startDate, endDate) });
     const avgRating = ratings.length > 0 ? ratings.reduce((sum, r) => sum + r.rating, 0) / ratings.length : 0;
-    const completionRate = driver.totalTrips > 0 ? (driver.completedTrips / driver.totalTrips * 100).toFixed(2) : 0;
+    const completionRate = trips.length > 0 ? (completedTrips / trips.length * 100).toFixed(2) : 0;
     
     return {
       driverId: driver._id,
       driverName: driver.user ? `${driver.user.firstName} ${driver.user.lastName}` : 'Unknown',
       avgRating,
       completionRate,
-      totalTrips: driver.totalTrips,
-      completedTrips: driver.completedTrips,
+      totalTrips: trips.length,
+      completedTrips,
       complaints: driver.complaints
     };
   }));
@@ -4204,26 +4206,22 @@ exports.getAllDriversPerformance = asyncHandler(async (req, res) => {
 exports.getDriverEarnings = asyncHandler(async (req, res) => {
   const { startDate, endDate, limit = 20 } = req.query;
   
-  const dateFilter = buildDateFilter(startDate, endDate);
-  
   const drivers = await Driver.find({}).populate('user');
   
   const earningsData = await Promise.all(drivers.map(async (driver) => {
     const trips = await Trip.find({
       driver: driver._id,
       status: 'completed',
-      createdAt: dateFilter
+      ...dateQ(startDate, endDate)
     }).populate('payment');
     
-    const totalEarnings = trips.reduce((sum, trip) => {
-      return sum + (trip.payment?.driverEarnings || trip.fare?.totalFare * 0.8 || 0);
-    }, 0);
-    
-    const totalHours = trips.reduce((sum, trip) => {
-      if (trip.startedAt && trip.completedAt) {
-        return sum + (trip.completedAt - trip.startedAt) / 1000 / 60 / 60;
-      }
-      return sum;
+    const paidTrips = trips.filter(trip => trip.payment?.status === 'completed');
+    const totalEarnings = paidTrips.reduce((sum, trip) => sum + (trip.payment.driverEarnings || 0), 0);
+    const totalHours = paidTrips.reduce((sum, trip) => {
+      const duration = Number(trip.actualDuration) || (
+        trip.startTime && trip.endTime ? (trip.endTime - trip.startTime) / 1000 / 60 : 0
+      );
+      return sum + (Number.isFinite(duration) && duration > 0 ? duration / 60 : 0);
     }, 0);
     
     const avgEarningsPerHour = totalHours > 0 ? totalEarnings / totalHours : 0;
@@ -4232,7 +4230,7 @@ exports.getDriverEarnings = asyncHandler(async (req, res) => {
       driverId: driver._id,
       driverName: driver.user ? `${driver.user.firstName} ${driver.user.lastName}` : 'Unknown',
       totalEarnings,
-      tripCount: trips.length,
+      tripCount: paidTrips.length,
       totalHours,
       avgEarningsPerHour
     };
@@ -4305,11 +4303,9 @@ exports.getSupplyHeatmap = asyncHandler(async (req, res) => {
 exports.getRoutePopularity = asyncHandler(async (req, res) => {
   const { startDate, endDate, limit = 20 } = req.query;
   
-  const dateFilter = buildDateFilter(startDate, endDate);
-  
   const trips = await Trip.find({
     status: 'completed',
-    createdAt: dateFilter
+    ...dateQ(startDate, endDate)
   });
   
   const routeCounts = {};
@@ -4329,11 +4325,9 @@ exports.getRoutePopularity = asyncHandler(async (req, res) => {
 exports.getAreaPerformance = asyncHandler(async (req, res) => {
   const { startDate, endDate } = req.query;
   
-  const dateFilter = buildDateFilter(startDate, endDate);
-  
   const trips = await Trip.find({
     status: 'completed',
-    createdAt: dateFilter
+    ...dateQ(startDate, endDate)
   }).populate('payment');
   
   const areaPerformance = {};
@@ -4383,50 +4377,37 @@ exports.getCoverageGaps = asyncHandler(async (req, res) => {
 
 // Time Analytics
 exports.getPeakHours = asyncHandler(async (req, res) => {
-  try {
-    const { period = 'week' } = req.query;
-    
-    let startDate = new Date();
-    if (period === 'week') startDate.setDate(startDate.getDate() - 7);
-    if (period === 'month') startDate.setMonth(startDate.getMonth() - 1);
-    
-    const trips = await Trip.find({
-      createdAt: { $gte: startDate }
-    }).catch(() => []);
-    
-    const hourlyData = {};
-    for (let i = 0; i < 24; i++) {
-      hourlyData[i] = 0;
-    }
-    
-    (Array.isArray(trips) ? trips : []).forEach(trip => {
-      if (trip.createdAt) {
-        const hour = trip.createdAt.getHours();
-        hourlyData[hour] += 1;
-      }
-    });
-    
-    const peakHours = Object.entries(hourlyData)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5)
-      .map(([hour, count]) => ({ hour: parseInt(hour), trips: count }));
-    
-    res.json({ hourlyData, hours: peakHours });
-  } catch (error) {
-    console.error('Error in getPeakHours:', error.message);
-    res.json({ hourlyData: {}, hours: [] });
-  }
+  const { period = 'week', startDate: requestedStart, endDate } = req.query;
+
+  let startDate = new Date();
+  if (period === 'week') startDate.setDate(startDate.getDate() - 7);
+  if (period === 'month') startDate.setMonth(startDate.getMonth() - 1);
+  const dateFilter = buildDateFilter(requestedStart, endDate) || { $gte: startDate };
+  const trips = await Trip.find({ createdAt: dateFilter });
+
+  const hourlyData = Object.fromEntries(Array.from({ length: 24 }, (_, hour) => [hour, 0]));
+  trips.forEach(trip => {
+    if (trip.createdAt) hourlyData[trip.createdAt.getHours()] += 1;
+  });
+
+  const peakHours = Object.entries(hourlyData)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([hour, count]) => ({ hour: Number(hour), trips: count }));
+
+  res.json({ hourlyData, hours: peakHours, peakHours });
 });
 
 exports.getPeakDays = asyncHandler(async (req, res) => {
-  const { period = 'month' } = req.query;
+  const { period = 'month', startDate: requestedStart, endDate } = req.query;
   
   let startDate = new Date();
   if (period === 'month') startDate.setMonth(startDate.getMonth() - 1);
   if (period === 'year') startDate.setFullYear(startDate.getFullYear() - 1);
+  const dateFilter = buildDateFilter(requestedStart, endDate) || { $gte: startDate };
   
   const trips = await Trip.find({
-    createdAt: { $gte: startDate }
+    createdAt: dateFilter
   });
   
   const dayData = {};
@@ -4469,16 +4450,15 @@ exports.getSeasonalTrends = asyncHandler(async (req, res) => {
 
 exports.getHolidayImpact = asyncHandler(async (req, res) => {
   const { startDate, endDate } = req.query;
-  
-  const dateFilter = buildDateFilter(startDate, endDate);
+  const dateFilter = dateQ(startDate, endDate);
   
   const holidayTrips = await Trip.countDocuments({
-    createdAt: dateFilter,
+    ...dateFilter,
     isHoliday: true
   });
   
   const normalTrips = await Trip.countDocuments({
-    createdAt: dateFilter,
+    ...dateFilter,
     isHoliday: { $ne: true }
   });
   
@@ -4491,11 +4471,9 @@ exports.getHolidayImpact = asyncHandler(async (req, res) => {
 exports.getCommissionCollectionRate = asyncHandler(async (req, res) => {
   const { startDate, endDate } = req.query;
   
-  const dateFilter = buildDateFilter(startDate, endDate);
-  
   const payments = await Payment.find({
     status: 'completed',
-    createdAt: dateFilter
+    ...dateQ(startDate, endDate)
   });
   
   const totalCommission = payments.reduce((sum, p) => sum + (p.platformCommission || 0), 0);
@@ -4507,16 +4485,15 @@ exports.getCommissionCollectionRate = asyncHandler(async (req, res) => {
 
 exports.getRefundRate = asyncHandler(async (req, res) => {
   const { startDate, endDate } = req.query;
-  
-  const dateFilter = buildDateFilter(startDate, endDate);
+  const dateFilter = dateQ(startDate, endDate);
   
   const totalPayments = await Payment.countDocuments({
-    createdAt: dateFilter
+    ...dateFilter
   });
   
   const refundedPayments = await Payment.countDocuments({
     status: 'refunded',
-    createdAt: dateFilter
+    ...dateFilter
   });
   
   const refundRate = totalPayments > 0 ? ((refundedPayments / totalPayments) * 100).toFixed(2) : 0;
@@ -4527,11 +4504,9 @@ exports.getRefundRate = asyncHandler(async (req, res) => {
 exports.getAverageFare = asyncHandler(async (req, res) => {
   const { startDate, endDate, groupBy = 'route' } = req.query;
   
-  const dateFilter = buildDateFilter(startDate, endDate);
-  
   const trips = await Trip.find({
     status: 'completed',
-    createdAt: dateFilter
+    ...dateQ(startDate, endDate)
   }).populate('payment');
   
   const fares = trips.map(t => t.payment?.amount || t.fare?.totalFare || 0);
@@ -4562,11 +4537,9 @@ exports.getAverageFare = asyncHandler(async (req, res) => {
 exports.getPaymentMethodDistribution = asyncHandler(async (req, res) => {
   const { startDate, endDate } = req.query;
   
-  const dateFilter = buildDateFilter(startDate, endDate);
-  
   const payments = await Payment.find({
     status: 'completed',
-    createdAt: dateFilter
+    ...dateQ(startDate, endDate)
   });
   
   const distribution = {};
@@ -4589,16 +4562,18 @@ exports.getPaymentMethodDistribution = asyncHandler(async (req, res) => {
 exports.getDriverResponseTime = asyncHandler(async (req, res) => {
   const { startDate, endDate } = req.query;
   
-  const dateFilter = buildDateFilter(startDate, endDate);
-  
   const trips = await Trip.find({
     status: 'completed',
-    createdAt: dateFilter
-  });
+    ...dateQ(startDate, endDate)
+  }).populate('rideRequest', 'createdAt');
   
   const responseTimes = trips
-    .filter(t => t.createdAt && t.driverAssignedAt)
-    .map(t => (t.driverAssignedAt - t.createdAt) / 1000 / 60);
+    .map(trip => Number(trip.responseTime) || (
+      trip.rideRequest?.createdAt && trip.createdAt
+        ? (trip.createdAt - trip.rideRequest.createdAt) / 1000 / 60
+        : 0
+    ))
+    .filter(responseTime => Number.isFinite(responseTime) && responseTime > 0);
   
   const avgResponseTime = responseTimes.length > 0 ? responseTimes.reduce((sum, t) => sum + t, 0) / responseTimes.length : 0;
   
@@ -4608,16 +4583,15 @@ exports.getDriverResponseTime = asyncHandler(async (req, res) => {
 exports.getAverageWaitTime = asyncHandler(async (req, res) => {
   const { startDate, endDate } = req.query;
   
-  const dateFilter = buildDateFilter(startDate, endDate);
-  
   const trips = await Trip.find({
     status: 'completed',
-    createdAt: dateFilter
+    ...dateQ(startDate, endDate)
   });
   
   const waitTimes = trips
-    .filter(t => t.driverAssignedAt && t.driverArrivedAt)
-    .map(t => (t.driverArrivedAt - t.driverAssignedAt) / 1000 / 60);
+    .filter(trip => trip.createdAt && trip.startTime)
+    .map(trip => (trip.startTime - trip.createdAt) / 1000 / 60)
+    .filter(waitTime => Number.isFinite(waitTime) && waitTime >= 0);
   
   const avgWaitTime = waitTimes.length > 0 ? waitTimes.reduce((sum, t) => sum + t, 0) / waitTimes.length : 0;
   
@@ -4741,13 +4715,12 @@ exports.generateMonthlyReport = asyncHandler(async (req, res) => {
 
 exports.generateCustomReport = asyncHandler(async (req, res) => {
   const { startDate, endDate, format = 'json' } = req.query;
-  
-  const dateFilter = buildDateFilter(startDate, endDate);
+  const dateFilter = dateQ(startDate, endDate);
   
   const [trips, payments, users] = await Promise.all([
-    Trip.find({ createdAt: dateFilter }),
-    Payment.find({ createdAt: dateFilter }),
-    User.find({ createdAt: dateFilter })
+    Trip.find(dateFilter),
+    Payment.find(dateFilter),
+    User.find(dateFilter)
   ]);
   
   const reportData = {
@@ -4777,17 +4750,16 @@ exports.generateCustomReport = asyncHandler(async (req, res) => {
 
 exports.exportReport = asyncHandler(async (req, res) => {
   const { type, startDate, endDate, format = 'csv' } = req.query;
-  
-  const dateFilter = buildDateFilter(startDate, endDate);
+  const dateFilter = dateQ(startDate, endDate);
   
   let data = [];
   
   if (type === 'trips') {
-    data = await Trip.find({ createdAt: dateFilter }).populate('passenger').populate('driver');
+    data = await Trip.find(dateFilter).populate('passenger').populate('driver');
   } else if (type === 'payments') {
-    data = await Payment.find({ createdAt: dateFilter });
+    data = await Payment.find(dateFilter);
   } else if (type === 'users') {
-    data = await User.find({ createdAt: dateFilter });
+    data = await User.find(dateFilter);
   }
   
   if (format === 'csv') {
@@ -4811,26 +4783,36 @@ exports.scheduleReport = asyncHandler(async (req, res) => {
 // Forecasting
 exports.getDemandPrediction = asyncHandler(async (req, res) => {
   const { days = 7 } = req.query;
-  
-  const historicalData = await Trip.find({
-    createdAt: { $gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) }
+  const dayCount = 30;
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const startDate = new Date(today);
+  startDate.setUTCDate(startDate.getUTCDate() - dayCount + 1);
+  const history = await Trip.aggregate([
+    { $match: { createdAt: { $gte: startDate, $lt: new Date(today.getTime() + 24 * 60 * 60 * 1000) } } },
+    {
+      $group: {
+        _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
+        count: { $sum: 1 }
+      }
+    }
+  ]);
+  const tripsByDate = new Map(history.map(day => [day._id, day.count]));
+  const dailyTrips = Array.from({ length: dayCount }, (_, index) => {
+    const date = new Date(startDate);
+    date.setUTCDate(startDate.getUTCDate() + index);
+    return tripsByDate.get(date.toISOString().slice(0, 10)) || 0;
   });
-  
-  const dailyTrips = {};
-  historicalData.forEach(trip => {
-    const date = trip.createdAt.toISOString().split('T')[0];
-    dailyTrips[date] = (dailyTrips[date] || 0) + 1;
-  });
-  
-  const avgDailyTrips = Object.values(dailyTrips).reduce((sum, count) => sum + count, 0) / Object.keys(dailyTrips).length;
+  const avgDailyTrips = dailyTrips.reduce((sum, count) => sum + count, 0) / dayCount;
+  const forecastDays = Math.min(30, Math.max(1, Number.parseInt(days, 10) || 7));
   
   const predictions = [];
-  for (let i = 1; i <= parseInt(days); i++) {
-    const futureDate = new Date();
-    futureDate.setDate(futureDate.getDate() + i);
+  for (let i = 1; i <= forecastDays; i++) {
+    const futureDate = new Date(today);
+    futureDate.setUTCDate(today.getUTCDate() + i);
     predictions.push({
       date: futureDate.toISOString().split('T')[0],
-      predictedTrips: Math.round(avgDailyTrips * (1 + (Math.random() * 0.2 - 0.1)))
+      predictedTrips: Math.round(avgDailyTrips)
     });
   }
   
@@ -4844,12 +4826,13 @@ exports.getDriverSupplyForecast = asyncHandler(async (req, res) => {
   const totalDrivers = await Driver.countDocuments();
   
   const predictions = [];
-  for (let i = 1; i <= parseInt(days); i++) {
+  const forecastDays = Math.min(30, Math.max(1, Number.parseInt(days, 10) || 7));
+  for (let i = 1; i <= forecastDays; i++) {
     const futureDate = new Date();
-    futureDate.setDate(futureDate.getDate() + i);
+    futureDate.setUTCDate(futureDate.getUTCDate() + i);
     predictions.push({
       date: futureDate.toISOString().split('T')[0],
-      predictedDrivers: Math.round(activeDrivers * (1 + (Math.random() * 0.15 - 0.075)))
+      predictedDrivers: activeDrivers
     });
   }
   
@@ -4858,27 +4841,41 @@ exports.getDriverSupplyForecast = asyncHandler(async (req, res) => {
 
 exports.getRevenueProjection = asyncHandler(async (req, res) => {
   const { days = 7 } = req.query;
-  
-  const recentPayments = await Payment.find({
-    status: 'completed',
-    createdAt: { $gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) }
+  const dayCount = 30;
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const startDate = new Date(today);
+  startDate.setUTCDate(startDate.getUTCDate() - dayCount + 1);
+  const history = await Payment.aggregate([
+    {
+      $match: {
+        status: 'completed',
+        createdAt: { $gte: startDate, $lt: new Date(today.getTime() + 24 * 60 * 60 * 1000) }
+      }
+    },
+    {
+      $group: {
+        _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
+        revenue: { $sum: '$amount' }
+      }
+    }
+  ]);
+  const revenueByDate = new Map(history.map(day => [day._id, day.revenue]));
+  const dailyRevenue = Array.from({ length: dayCount }, (_, index) => {
+    const date = new Date(startDate);
+    date.setUTCDate(startDate.getUTCDate() + index);
+    return revenueByDate.get(date.toISOString().slice(0, 10)) || 0;
   });
-  
-  const dailyRevenue = {};
-  recentPayments.forEach(payment => {
-    const date = payment.createdAt.toISOString().split('T')[0];
-    dailyRevenue[date] = (dailyRevenue[date] || 0) + (payment.amount || 0);
-  });
-  
-  const avgDailyRevenue = Object.values(dailyRevenue).reduce((sum, rev) => sum + rev, 0) / Object.keys(dailyRevenue).length;
+  const avgDailyRevenue = dailyRevenue.reduce((sum, revenue) => sum + revenue, 0) / dayCount;
+  const forecastDays = Math.min(30, Math.max(1, Number.parseInt(days, 10) || 7));
   
   const projections = [];
-  for (let i = 1; i <= parseInt(days); i++) {
-    const futureDate = new Date();
-    futureDate.setDate(futureDate.getDate() + i);
+  for (let i = 1; i <= forecastDays; i++) {
+    const futureDate = new Date(today);
+    futureDate.setUTCDate(today.getUTCDate() + i);
     projections.push({
       date: futureDate.toISOString().split('T')[0],
-      projectedRevenue: Math.round(avgDailyRevenue * (1 + (Math.random() * 0.2 - 0.1)))
+      projectedRevenue: Math.round(avgDailyRevenue)
     });
   }
   

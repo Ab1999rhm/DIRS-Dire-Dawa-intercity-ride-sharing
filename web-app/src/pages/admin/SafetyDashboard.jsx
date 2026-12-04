@@ -15,7 +15,7 @@ import './Admin.css';
 
 const SafetyDashboard = () => {
   const { t } = useLanguage();
-  const { user } = useAuth();
+  const { user, socket } = useAuth();
   const toast = useToast();
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('overview');
@@ -60,27 +60,34 @@ const SafetyDashboard = () => {
   }, []);
 
   useEffect(() => {
-    let socket;
-    try {
-      const { io } = require('socket.io-client');
-      const url = process.env.REACT_APP_API_URL?.replace('/api', '') || 'https://dirs-dire-dawa-intercity-ride-sharing.onrender.com';
-      socket = io(url, { transports: ['polling', 'websocket'] });
-      socket.on('sos_alert', (alert) => {
-        setSOSAlerts(prev => {
-          if (prev.some(a => a._id === alert._id)) return prev;
-          return [alert, ...prev];
-        });
-        toast.error(`🚨 SOS Alert: ${alert.user?.firstName || 'User'} — ${alert.message || 'Emergency'}`);
+    if (!socket) return undefined;
+
+    const handleSosAlert = (alert) => {
+      setSOSAlerts(prev => {
+        if (prev.some(item => item._id === alert._id)) return prev;
+        return [alert, ...prev];
       });
-      socket.on('incident_created', (incident) => {
-        setIncidents(prev => {
-          if (prev.some(i => i._id === incident._id)) return prev;
-          return [incident, ...prev];
-        });
-      });
-    } catch (e) { /* socket not critical */ }
-    return () => { if (socket) socket.disconnect(); };
-  }, []);
+      toast.error(`🚨 SOS Alert: ${alert.user?.firstName || 'User'} — ${alert.message || 'Emergency'}`);
+    };
+
+    const handleIncidentReported = async () => {
+      try {
+        const response = await adminAPI.getIncidents({});
+        const data = response.data;
+        setIncidents(Array.isArray(data) ? data : (data?.incidents || data?.data || []));
+      } catch (error) {
+        console.error('Failed to refresh safety incidents:', error);
+        toast.error('Failed to refresh safety incidents');
+      }
+    };
+
+    socket.on('sos_alert', handleSosAlert);
+    socket.on('incident_reported', handleIncidentReported);
+    return () => {
+      socket.off('sos_alert', handleSosAlert);
+      socket.off('incident_reported', handleIncidentReported);
+    };
+  }, [socket, toast]);
 
   const fetchSafetyData = async () => {
     try {

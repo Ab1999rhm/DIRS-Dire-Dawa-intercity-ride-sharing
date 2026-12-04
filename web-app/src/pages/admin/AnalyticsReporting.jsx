@@ -22,8 +22,6 @@ const AnalyticsReporting = () => {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('revenue');
   const [filterPeriod, setFilterPeriod] = useState('week');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
   const [revenueTrends, setRevenueTrends] = useState(null);
   const [revenueByRoute, setRevenueByRoute] = useState(null);
   const [revenueByVehicle, setRevenueByVehicle] = useState(null);
@@ -60,130 +58,163 @@ const AnalyticsReporting = () => {
 
   useEffect(() => { fetchAnalyticsData(); }, [filterPeriod, activeTab]);
 
+  const getPeriodRange = (period) => {
+    const end = new Date();
+    const start = new Date(end);
+
+    if (period === 'day') {
+      start.setHours(0, 0, 0, 0);
+    } else if (period === 'week') {
+      const daysSinceMonday = (start.getDay() + 6) % 7;
+      start.setDate(start.getDate() - daysSinceMonday);
+      start.setHours(0, 0, 0, 0);
+    } else if (period === 'month') {
+      start.setDate(1);
+      start.setHours(0, 0, 0, 0);
+    } else if (period === 'year') {
+      start.setMonth(0, 1);
+      start.setHours(0, 0, 0, 0);
+    }
+
+    return { startDate: start.toISOString(), endDate: end.toISOString() };
+  };
+
   const fetchAnalyticsData = async () => {
     setLoading(true);
     try {
-      const params = { period: filterPeriod, startDate, endDate };
+      const params = { period: filterPeriod, ...getPeriodRange(filterPeriod) };
 
       const ok = (res, key) => {
         const d = res?.data;
         if (!d || (Array.isArray(d) && d.length === 0) || (typeof d === 'object' && !Array.isArray(d) && Object.keys(d).length === 0)) return null;
-        if (key && !d[key]) return null;
+        if (key && !Object.prototype.hasOwnProperty.call(d, key)) return null;
         return d;
       };
+      const failures = [];
+      const load = (promise, key) => promise
+        .then(response => ok(response, key))
+        .catch(error => {
+          failures.push(key);
+          console.error(`Failed to load analytics ${key}:`, error);
+          return null;
+        });
 
       switch (activeTab) {
         case 'revenue': {
           const [trends, route, vehicle, surge] = await Promise.all([
-            adminAPI.getRevenueTrends(params).then(r => ok(r, 'totalRevenue')).catch(() => null),
-            adminAPI.getRevenueByRoute(params).then(r => ok(r, 'revenueByRoute')).catch(() => null),
-            adminAPI.getRevenueByVehicleType(params).then(r => ok(r, 'revenueByVehicle')).catch(() => null),
-            adminAPI.getSurgePricingImpact(params).then(r => ok(r, 'surgeImpact')).catch(() => null)
+            load(adminAPI.getRevenueTrends(params), 'revenue trends'),
+            load(adminAPI.getRevenueByRoute(params), 'route revenue'),
+            load(adminAPI.getRevenueByVehicleType(params), 'vehicle revenue'),
+            load(adminAPI.getSurgePricingImpact(params), 'surge impact')
           ]);
           setRevenueTrends(trends); setRevenueByRoute(route); setRevenueByVehicle(vehicle); setSurgeImpact(surge);
           break;
         }
         case 'trips': {
           const [completion, reasons, duration, volume] = await Promise.all([
-            adminAPI.getTripCompletionRate(params).then(r => ok(r, 'completionRate')).catch(() => null),
-            adminAPI.getCancellationReasons(params).then(r => ok(r, 'cancellationReasons')).catch(() => null),
-            adminAPI.getAverageTripDuration(params).then(r => ok(r, 'avgDuration')).catch(() => null),
-            adminAPI.getTripVolumeTrends(params).then(r => ok(r)).catch(() => null)
+            load(adminAPI.getTripCompletionRate(params), 'trip completion'),
+            load(adminAPI.getCancellationReasons(params), 'cancellation reasons'),
+            load(adminAPI.getAverageTripDuration(params), 'trip duration'),
+            load(adminAPI.getTripVolumeTrends(params), 'trip volume')
           ]);
           setTripCompletionRate(completion); setCancellationReasons(reasons); setAvgTripDuration(duration); setTripVolumeTrends(volume);
           break;
         }
         case 'users': {
           const [growth, activity, demographics, ltv] = await Promise.all([
-            adminAPI.getUserGrowth(params).then(r => ok(r, 'totalNewUsers')).catch(() => null),
-            adminAPI.getUserActivity(params).then(r => ok(r, 'activityRate')).catch(() => null),
-            adminAPI.getUserDemographics(params).then(r => ok(r, 'totalUsers')).catch(() => null),
-            adminAPI.getUserLifetimeValue(params).then(r => ok(r, 'userLifetimeValues')).catch(() => null)
+            load(adminAPI.getUserGrowth(params), 'user growth'),
+            load(adminAPI.getUserActivity(params), 'user activity'),
+            load(adminAPI.getUserDemographics(params), 'user demographics'),
+            load(adminAPI.getUserLifetimeValue(params), 'user lifetime value')
           ]);
           setUserGrowth(growth); setUserActivity(activity); setUserDemographics(demographics); setUserLifetimeValue(ltv);
           break;
         }
         case 'drivers': {
           const [availability, performance, earnings, churn] = await Promise.all([
-            adminAPI.getDriverAvailability(params).then(r => ok(r, 'onlineCount')).catch(() => null),
-            adminAPI.getDriverPerformance(params).then(r => ok(r, 'performanceData')).catch(() => null),
-            adminAPI.getDriverEarnings(params).then(r => ok(r, 'driverEarnings')).catch(() => null),
-            adminAPI.getDriverChurn(params).then(r => ok(r, 'churnRate')).catch(() => null)
+            load(adminAPI.getDriverAvailability(params), 'driver availability'),
+            load(adminAPI.getDriverPerformance(params), 'driver performance'),
+            load(adminAPI.getDriverEarnings(params), 'driver earnings'),
+            load(adminAPI.getDriverChurn(params), 'driver churn')
           ]);
           setDriverAvailability(availability); setDriverPerformance(performance); setDriverEarnings(earnings); setDriverChurn(churn);
           break;
         }
         case 'geo': {
           const [routes, areas] = await Promise.all([
-            adminAPI.getRoutePopularity(params).then(r => ok(r, 'popularRoutes')).catch(() => null),
-            adminAPI.getAreaPerformance(params).then(r => ok(r, 'areaPerformance')).catch(() => null)
+            load(adminAPI.getRoutePopularity(params), 'route popularity'),
+            load(adminAPI.getAreaPerformance(params), 'area performance')
           ]);
           setRoutePopularity(routes); setAreaPerformance(areas);
           break;
         }
         case 'time': {
           const [hours, days, seasonal] = await Promise.all([
-            adminAPI.getPeakHoursNew(params).then(r => ok(r, 'peakHours')).catch(() => null),
-            adminAPI.getPeakDays(params).then(r => ok(r, 'peakDays')).catch(() => null),
-            adminAPI.getSeasonalTrends(params).then(r => ok(r, 'monthlyData')).catch(() => null)
+            load(adminAPI.getPeakHoursNew(params), 'peak hours'),
+            load(adminAPI.getPeakDays(params), 'peak days'),
+            load(adminAPI.getSeasonalTrends(params), 'seasonal trends')
           ]);
           setPeakHours(hours); setPeakDays(days); setSeasonalTrends(seasonal);
           break;
         }
         case 'financial': {
           const [commission, refund, fare, payment] = await Promise.all([
-            adminAPI.getCommissionCollectionRate(params).then(r => ok(r, 'collectionRate')).catch(() => null),
-            adminAPI.getRefundRate(params).then(r => ok(r, 'refundRate')).catch(() => null),
-            adminAPI.getAverageFare(params).then(r => ok(r, 'avgFare')).catch(() => null),
-            adminAPI.getPaymentMethodDistribution(params).then(r => ok(r, 'distribution')).catch(() => null)
+            load(adminAPI.getCommissionCollectionRate(params), 'commission rate'),
+            load(adminAPI.getRefundRate(params), 'refund rate'),
+            load(adminAPI.getAverageFare(params), 'average fare'),
+            load(adminAPI.getPaymentMethodDistribution(params), 'payment distribution')
           ]);
           setCommissionRate(commission); setRefundRate(refund); setAvgFare(fare); setPaymentDistribution(payment);
           break;
         }
         case 'performance': {
           const [response, wait] = await Promise.all([
-            adminAPI.getDriverResponseTime(params).then(r => ok(r, 'avgResponseTime')).catch(() => null),
-            adminAPI.getAverageWaitTime(params).then(r => ok(r, 'avgWaitTime')).catch(() => null)
+            load(adminAPI.getDriverResponseTime(params), 'driver response time'),
+            load(adminAPI.getAverageWaitTime(params), 'average wait time')
           ]);
           setDriverResponseTime(response); setAvgWaitTime(wait);
           break;
         }
         case 'reports': {
           const [daily, weekly] = await Promise.all([
-            adminAPI.generateDailyReport(params).then(r => ok(r, 'summary')).catch(() => null),
-            adminAPI.generateWeeklyReport(params).then(r => ok(r, 'summary')).catch(() => null)
+            load(adminAPI.generateDailyReport(params), 'daily report'),
+            load(adminAPI.generateWeeklyReport(params), 'weekly report')
           ]);
           setDailyReport(daily); setWeeklyReport(weekly);
           break;
         }
         case 'forecast': {
           const [demand, revenue] = await Promise.all([
-            adminAPI.getDemandPrediction(params).then(r => ok(r, 'predictions')).catch(() => null),
-            adminAPI.getRevenueProjection(params).then(r => ok(r, 'projections')).catch(() => null)
+            load(adminAPI.getDemandPrediction(params), 'demand prediction'),
+            load(adminAPI.getRevenueProjection(params), 'revenue projection')
           ]);
           setDemandPrediction(demand); setRevenueProjection(revenue);
           break;
         }
         case 'comparative': {
           const [yoy, competitor] = await Promise.all([
-            adminAPI.getYearOverYear(params).then(r => ok(r, 'comparison')).catch(() => null),
-            adminAPI.getCompetitorAnalysis(params).then(r => ok(r, 'marketShare')).catch(() => null)
+            load(adminAPI.getYearOverYear(params), 'year-over-year comparison'),
+            load(adminAPI.getCompetitorAnalysis(params), 'market analysis')
           ]);
           setYearOverYear(yoy); setCompetitorAnalysis(competitor);
           break;
         }
       }
-    } catch (err) { console.error('Failed to fetch analytics data:', err); }
+      if (failures.length) toast.error(`Unable to load some analytics: ${failures.join(', ')}`);
+    } catch (err) {
+      console.error('Failed to fetch analytics data:', err);
+      toast.error('Failed to load analytics data');
+    }
     setLoading(false);
   };
 
   const handleExport = async (type) => {
-    try { await adminAPI.exportReport({ type, startDate, endDate, format: 'csv' }); toast.success('Report exported'); }
+    try { await adminAPI.exportReport({ type, ...getPeriodRange(filterPeriod), format: 'csv' }); toast.success('Report exported'); }
     catch (err) { toast.error('Failed to export'); }
   };
 
   if (loading) {
-    return (<div className="admin-page"><div className="admin-skeleton" style={{ height: 80 }}></div><div className="admin-skeleton" style={{ height: 200 }}></div><div className="admin-skeleton" style={{ height: 300 }}></div></div>);
+    return (<div className="admin-page analytics-reporting-page"><div className="admin-skeleton" style={{ height: 80 }}></div><div className="admin-skeleton" style={{ height: 200 }}></div><div className="admin-skeleton" style={{ height: 300 }}></div></div>);
   }
 
   const periodButtons = [
@@ -221,8 +252,8 @@ const AnalyticsReporting = () => {
   const marketList = Object.entries(competitorAnalysis?.marketShare || {});
 
   return (
-    <div className="admin-page">
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 16px', background: 'linear-gradient(135deg, #1e3a5f, #059669)', borderRadius: 12, marginBottom: 16, color: 'white' }}>
+    <div className="admin-page analytics-reporting-page">
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '14px 16px', background: 'linear-gradient(135deg, #1e3a5f, #059669)', borderRadius: 12, marginBottom: 16, color: 'white' }}>
         <FaChartLine style={{ fontSize: 20 }} />
         <span style={{ fontWeight: 700, fontSize: 15 }}>{t('admin.analyticsReporting') || 'Analytics & Reporting'}</span>
         <button className="analytics-export-btn" onClick={() => handleExport(activeTab)}>
@@ -261,7 +292,7 @@ const AnalyticsReporting = () => {
               </div>
             ))}
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 16 }}>
             <div style={{ background: 'var(--card)', borderRadius: 12, border: '1px solid var(--border-light)', overflow: 'hidden' }}>
               <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-light)', display: 'flex', alignItems: 'center', gap: 8 }}><FaChartLine style={{ color: '#3b82f6', fontSize: 14 }} /><span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)' }}>Revenue by Route</span></div>
               <div>{routeList.length === 0 ? <EmptyRow /> : routeList.slice(0, 5).map((item, idx) => (
@@ -331,7 +362,7 @@ const AnalyticsReporting = () => {
               </div>
             ))}
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 16 }}>
             <div style={{ background: 'var(--card)', borderRadius: 12, border: '1px solid var(--border-light)', overflow: 'hidden' }}>
               <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-light)', display: 'flex', alignItems: 'center', gap: 8 }}><FaChartBar style={{ color: '#7c3aed', fontSize: 14 }} /><span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)' }}>User Demographics</span></div>
               <div style={{ padding: '10px 16px' }}><span style={{ fontWeight: 600, fontSize: 13, color: 'var(--text)' }}>Total Users: {userDemographics?.totalUsers ?? 0}</span></div>
@@ -390,7 +421,7 @@ const AnalyticsReporting = () => {
       {/* ===== GEOGRAPHIC TAB ===== */}
       {activeTab === 'geo' && (
         <div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 16 }}>
             <div style={{ background: 'var(--card)', borderRadius: 12, border: '1px solid var(--border-light)', overflow: 'hidden' }}>
               <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-light)', display: 'flex', alignItems: 'center', gap: 8 }}><FaRoute style={{ color: '#3b82f6', fontSize: 14 }} /><span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)' }}>Popular Routes</span></div>
               <div>{popularRoutes.length === 0 ? <EmptyRow /> : popularRoutes.slice(0, 5).map((route, idx, arr) => (
@@ -416,7 +447,7 @@ const AnalyticsReporting = () => {
       {/* ===== TIME TAB ===== */}
       {activeTab === 'time' && (
         <div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: 16 }}>
             <div style={{ background: 'var(--card)', borderRadius: 12, border: '1px solid var(--border-light)', overflow: 'hidden' }}>
               <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-light)', display: 'flex', alignItems: 'center', gap: 8 }}><FaClock style={{ color: '#f59e0b', fontSize: 14 }} /><span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)' }}>Peak Hours</span></div>
               <div>{peakHoursList.length === 0 ? <EmptyRow /> : peakHoursList.map((hour, idx, arr) => {
@@ -504,7 +535,7 @@ const AnalyticsReporting = () => {
       {/* ===== REPORTS TAB ===== */}
       {activeTab === 'reports' && (
         <div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 16 }}>
             <div style={{ background: 'var(--card)', borderRadius: 12, border: '1px solid var(--border-light)', overflow: 'hidden' }}>
               <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-light)', display: 'flex', alignItems: 'center', gap: 8 }}><FaCalendar style={{ color: '#3b82f6', fontSize: 14 }} /><span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)' }}>Daily Report</span></div>
               {[
@@ -539,7 +570,7 @@ const AnalyticsReporting = () => {
       {/* ===== FORECAST TAB ===== */}
       {activeTab === 'forecast' && (
         <div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 16 }}>
             <div style={{ background: 'var(--card)', borderRadius: 12, border: '1px solid var(--border-light)', overflow: 'hidden' }}>
               <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-light)', display: 'flex', alignItems: 'center', gap: 8 }}><FaRobot style={{ color: '#3b82f6', fontSize: 14 }} /><span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)' }}>Demand Prediction</span></div>
               <div>{predictionList.length === 0 ? <EmptyRow /> : predictionList.map((pred, idx, arr) => (
