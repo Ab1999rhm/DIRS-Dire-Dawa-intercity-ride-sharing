@@ -312,6 +312,16 @@ const DriverProfile = () => {
         <h2>{user?.firstName} {user?.lastName}</h2>
         <p>{user?.email || user?.phoneNumber}</p>
         <span className={`status-badge ${user?.status}`}>{user?.status}</span>
+        <div style={{ maxWidth: 240, margin: '16px auto 0' }}>
+          <Button
+            variant="danger"
+            fullWidth
+            onClick={() => setShowLogoutModal(true)}
+            icon={<FaSignOutAlt />}
+          >
+            {t('auth.logout')}
+          </Button>
+        </div>
       </Card>
 
       <div className="tabs">
@@ -831,16 +841,6 @@ const DriverProfile = () => {
             </Button>
           </Card>
 
-          <Card padding="lg" className="logout-card">
-            <Button
-              variant="danger"
-              fullWidth
-              onClick={() => setShowLogoutModal(true)}
-              icon={<FaSignOutAlt />}
-            >
-              {t('auth.logout')}
-            </Button>
-          </Card>
         </div>
       )}
 
