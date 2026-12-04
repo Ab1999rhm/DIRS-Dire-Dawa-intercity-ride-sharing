@@ -184,6 +184,8 @@ const PassengerHome = () => {
   const [pickupCoords, setPickupCoords] = useState(null);
   const [dropoffCoords, setDropoffCoords] = useState(null);
   const [roadRoute, setRoadRoute] = useState(null);
+  const [liveRoute, setLiveRoute] = useState(null);
+  const liveRouteRequestRef = useRef(0);
   const [pickupPlaceId, setPickupPlaceId] = useState(null);
   const [dropoffPlaceId, setDropoffPlaceId] = useState(null);
   const [pickupSuggestions, setPickupSuggestions] = useState([]);
@@ -639,6 +641,7 @@ const PassengerHome = () => {
       return;
     }
     let cancelled = false;
+    setRoadRoute(null);
     ridesAPI.estimate({
       pickup: { coordinates: pickupCoords },
       dropoff: { coordinates: dropoffCoords },
@@ -646,7 +649,12 @@ const PassengerHome = () => {
     })
       .then((res) => {
         if (!cancelled && res.data?.distance) {
-          setRoadRoute({ distKm: res.data.distance, durationMin: res.data.duration, geometry: res.data.geometry || null });
+          setRoadRoute({
+            distKm: res.data.distance,
+            durationMin: res.data.duration,
+            geometry: res.data.geometry || null,
+            source: res.data.routeSource || 'haversine'
+          });
         }
       })
       .catch(() => {
@@ -654,6 +662,52 @@ const PassengerHome = () => {
       });
     return () => { cancelled = true; };
   }, [pickupCoords, dropoffCoords, rideType]);
+
+  useEffect(() => {
+    const driverCoords = driverLocationState?.coordinates;
+    if (rideState !== 'in_trip' || !Array.isArray(driverCoords) || !dropoffCoords) {
+      setLiveRoute(null);
+      return undefined;
+    }
+
+    let cancelled = false;
+    const requestId = ++liveRouteRequestRef.current;
+    const timerId = setTimeout(async () => {
+      try {
+        const isIntercityTrip = ['intercity', 'inter_city'].includes(activeRide?.rideType) || rideType === 'intercity';
+        const res = await ridesAPI.estimate({
+          pickup: { coordinates: driverCoords },
+          dropoff: { coordinates: dropoffCoords },
+          vehicleType: isIntercityTrip ? 'intercity' : 'intra_city'
+        });
+        if (!cancelled && requestId === liveRouteRequestRef.current && res.data?.distance) {
+          setLiveRoute({
+            distKm: res.data.distance,
+            durationMin: res.data.duration,
+            geometry: res.data.geometry || null,
+            source: res.data.routeSource || 'haversine'
+          });
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setLiveRoute(null);
+          console.error('Failed to update live route:', error);
+        }
+      }
+    }, 750);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timerId);
+    };
+  }, [
+    rideState,
+    driverLocationState?.coordinates?.[0],
+    driverLocationState?.coordinates?.[1],
+    dropoffCoords,
+    activeRide?.rideType,
+    rideType
+  ]);
 
   const calcFare = (vehicle) => {
     if (!vehicle) return { base: 0, distance: 0, time: 0, platform: 0, total: 0, promoDiscount: 0, distKm: 5 };
@@ -903,8 +957,7 @@ const PassengerHome = () => {
         const data = res.data;
         if (data.checkoutUrl) {
           setPaymentStatus('processing');
-          window.open(data.checkoutUrl, '_blank');
-          toast.success('Redirecting to Chapa payment page...');
+          window.location.assign(data.checkoutUrl);
         } else {
           toast.error(data.error || 'Payment failed. Please try again.');
           setPaymentStatus('failed');
@@ -1227,7 +1280,7 @@ const PassengerHome = () => {
                 popup: m.props?.children?.props?.children || '',
               })),
             ]}
-            polylinePoints={activeRide ? (roadRoute?.geometry || [pickupCoords, dropoffCoords].filter(Boolean)) : null}
+            polylinePoints={activeRide ? (liveRoute?.geometry || roadRoute?.geometry || [pickupCoords, dropoffCoords].filter(Boolean)) : null}
           />
 
           <div className={`driver-arriving-badge ${rideState === 'driver_arriving' ? 'arriving' : ''}`}>
@@ -1339,12 +1392,13 @@ const PassengerHome = () => {
           <h2 className="passenger-section-title">
             <FaCar /> {t('passenger.rideActive') || 'Ride in Progress'}
             {driverLocationState?.coordinates && dropoffCoords && (() => {
-              const remKm = haversineDistance(driverLocationState.coordinates[0], driverLocationState.coordinates[1], dropoffCoords[0], dropoffCoords[1]);
-              const isIntercityTrip = ['intercity', 'inter_city'].includes(activeRide?.rideType) || rideType === 'intercity';
-              const remMin = Math.max(1, Math.round((remKm / (isIntercityTrip ? 60 : 25)) * 60));
+              const remKm = liveRoute?.distKm;
+              const remMin = liveRoute?.durationMin;
               return (
                 <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--primary)', marginLeft: 8 }}>
-                  • {remKm < 1 ? `${Math.round(remKm * 1000)} m` : `${remKm.toFixed(1)} km`} to destination (~{remMin} min)
+                  {remKm === undefined
+                    ? '• Updating road distance…'
+                    : `• ${remKm < 1 ? `${Math.round(remKm * 1000)} m` : `${remKm.toFixed(1)} km`} to destination (~${remMin} min)${liveRoute.source === 'haversine' ? ' · straight-line estimate' : ''}`}
                 </span>
               );
             })()}
@@ -1495,7 +1549,7 @@ const PassengerHome = () => {
                 ? '✓ Payment request sent! Check your phone for the Telebirr USSD prompt.'
                 : paymentMethod === 'wallet'
                   ? '✓ Payment successful from your wallet balance.'
-                  : '✓ Redirected to Chapa. Complete payment in the new tab.'}
+                  : 'Waiting for Chapa to confirm your payment.'}
             </div>
           )}
 
@@ -2133,13 +2187,24 @@ const PassengerHome = () => {
                 <span>{selectedVehicle?.label || '--'}</span>
               </div>
               <div className="confirm-detail-row">
-                <span>Distance</span>
-                <span>{hasBothLocations ? `${haversineDistance(pickupCoords[0], pickupCoords[1], dropoffCoords[0], dropoffCoords[1]).toFixed(1)} km` : '~5 km'}</span>
+                <span>{roadRoute?.source === 'osrm' ? 'Road distance' : 'Approx. straight-line distance'}</span>
+                <span>{hasBothLocations
+                  ? `${(roadRoute?.distKm ?? haversineDistance(pickupCoords[0], pickupCoords[1], dropoffCoords[0], dropoffCoords[1])).toFixed(1)} km`
+                  : '~5 km'}</span>
+              </div>
+              <div className="confirm-detail-row">
+                <span>Estimated travel time</span>
+                <span>{roadRoute?.durationMin ? `${roadRoute.durationMin} min` : 'Approximate'}</span>
               </div>
               <div className="confirm-detail-row">
                 <span>Payment</span>
                 <span style={{ textTransform: 'capitalize' }}>{paymentMethod}</span>
               </div>
+              {paymentMethod === 'chapa' && (
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                  Secure Chapa checkout is available after the trip is completed.
+                </div>
+              )}
               <div className="confirm-detail-row total">
                 <span>Estimated Fare</span>
                 <span>ETB {fare.total}</span>

@@ -19,7 +19,9 @@ router.get('/withdrawals', protect, authorize('admin'), paymentController.getAdm
 router.post('/withdrawals/:id/approve', protect, authorize('admin'), paymentController.approveWithdrawal);
 router.post('/withdrawals/:id/reject', protect, authorize('admin'), paymentController.rejectWithdrawal);
 router.post('/chapa/approval', paymentController.chapaApproval);
+router.get('/chapa/callback', paymentController.chapaCallback);
 router.post('/chapa/webhook', paymentController.chapaWebhook);
+router.get('/trip/:tripId/chapa/status', protect, validatePaymentRoute, paymentController.verifyTripPayment);
 router.delete('/wallet/:paymentId', protect, validatePaymentDetailRoute, paymentController.deleteTransaction);
 router.get('/:paymentId', protect, validatePaymentDetailRoute, paymentController.getPaymentDetails);
 

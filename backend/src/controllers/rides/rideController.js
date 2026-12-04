@@ -68,26 +68,22 @@ exports.estimateFare = asyncHandler(async (req, res) => {
 exports.createRideRequest = asyncHandler(async (req, res) => {
   const {
     rideType, pickupLocation, dropoffLocation,
-    route: routeInput, estimatedFare, passengersCount,
+    estimatedFare, passengersCount,
     scheduledTime, isScheduled, promoCode, notes,
     vehicleType, paymentMethod, selectedSeats: inputSeats
   } = req.body;
 
-  let route = routeInput;
-  if (!route || !route.distance) {
-    const distKm = haversineDistance(
-      pickupLocation.coordinates,
-      dropoffLocation.coordinates
-    );
-    const avgSpeedKmh = rideType === 'intercity' ? 60 : 30;
-    const durationMin = Math.max((distKm / avgSpeedKmh) * 60, 5);
-    route = {
-      distance: Math.round(distKm * 1000),
-      duration: Math.round(durationMin * 60)
-    };
-  }
-
   const normalizedRideType = rideType === 'intraCity' ? 'intra_city' : (rideType || 'intra_city');
+  const roadRoute = await getRoadRoute(
+    pickupLocation.coordinates,
+    dropoffLocation.coordinates,
+    normalizedRideType
+  );
+  const route = {
+    distance: Math.round(roadRoute.distanceKm * 1000),
+    duration: Math.round(roadRoute.durationMinutes * 60),
+    source: roadRoute.source
+  };
 
   // Frontend sends [lat, lon], MongoDB GeoJSON needs [lng, lat]
   const toLngLat = (coords) => coords && coords.length === 2 ? [coords[1], coords[0]] : coords;

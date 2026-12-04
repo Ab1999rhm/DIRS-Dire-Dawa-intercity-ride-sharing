@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import L from 'leaflet';
 import {
@@ -11,7 +11,7 @@ import {
 } from 'react-icons/fa';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
-import { ridesAPI, sosAPI, reportAPI, ratingsAPI } from '../../services/api';
+import { ridesAPI, sosAPI, reportAPI, ratingsAPI, paymentsAPI } from '../../services/api';
 import { useToast } from '../../components/common/Toast';
 import { Button } from '../../components/common';
 import Modal from '../../components/common/Modal';
@@ -39,16 +39,14 @@ const STATUS_STEPS = [
   { key: 'completed', labelKey: 'passenger.completedStatus', icon: <FaFlag /> },
 ];
 
-const getTripDistanceKm = (from, to) => {
-  if (!from || !to) return null;
-  const toRadians = (degrees) => degrees * Math.PI / 180;
-  const [lat1, lon1] = from;
-  const [lat2, lon2] = to;
-  const dLat = toRadians(lat2 - lat1);
-  const dLon = toRadians(lon2 - lon1);
-  const a = Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRadians(lat1)) * Math.cos(toRadians(lat2)) * Math.sin(dLon / 2) ** 2;
-  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+const parseTripCoordinates = (input) => {
+  if (!input) return null;
+  const coordinates = input.coordinates || input;
+  if (!Array.isArray(coordinates) || coordinates.length < 2) return null;
+  let [first, second] = coordinates.map(Number);
+  if (!Number.isFinite(first) || !Number.isFinite(second)) return null;
+  if (first > 30 && second < 20) [first, second] = [second, first];
+  return [first, second];
 };
 
 const getVehicleIcon = (type) => {
@@ -70,8 +68,12 @@ const PassengerTripDetail = () => {
 
   const [searchParams] = useSearchParams();
   const isHelpMode = searchParams.get('help') === 'true';
+  const isChapaReturn = searchParams.get('payment') === 'chapa';
 
   const [trip, setTrip] = useState(null);
+  const [liveRoute, setLiveRoute] = useState(null);
+  const [chapaPaymentStatus, setChapaPaymentStatus] = useState(null);
+  const [paymentRetrying, setPaymentRetrying] = useState(false);
   const [clockNow, setClockNow] = useState(Date.now());
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('trips');
@@ -130,6 +132,58 @@ const PassengerTripDetail = () => {
   }, [tripStatusUpdate, tripId]);
 
   useEffect(() => {
+    const activeStatus = ['driver_arriving', 'driver_arrived', 'in_progress'].includes(trip?.status);
+    const driverCoords = String(driverLocation?.tripId) === String(tripId)
+      ? parseTripCoordinates(driverLocation.coordinates)
+      : null;
+    const targetLocation = trip?.status === 'in_progress' ? trip?.dropoffLocation : trip?.pickupLocation;
+    const targetCoords = parseTripCoordinates(targetLocation);
+    if (!activeStatus || !driverCoords || !targetCoords) {
+      setLiveRoute(null);
+      return undefined;
+    }
+
+    let cancelled = false;
+    const timerId = setTimeout(async () => {
+      try {
+        const isIntercity = ['intercity', 'inter_city'].includes(trip.rideType);
+        const res = await ridesAPI.estimate({
+          pickup: { coordinates: driverCoords },
+          dropoff: { coordinates: targetCoords },
+          vehicleType: isIntercity ? 'intercity' : 'intra_city'
+        });
+        if (!cancelled && res.data?.distance) {
+          setLiveRoute({
+            distKm: res.data.distance,
+            durationMin: res.data.duration,
+            geometry: res.data.geometry || null,
+            source: res.data.routeSource || 'haversine'
+          });
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setLiveRoute(null);
+          console.error('Failed to update live trip route:', error);
+        }
+      }
+    }, 750);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timerId);
+    };
+  }, [
+    trip?.status,
+    trip?.rideType,
+    trip?.pickupLocation,
+    trip?.dropoffLocation,
+    tripId,
+    driverLocation?.tripId,
+    driverLocation?.coordinates?.[0],
+    driverLocation?.coordinates?.[1]
+  ]);
+
+  useEffect(() => {
     if (!['driver_arriving', 'driver_arrived', 'in_progress'].includes(trip?.status)) return undefined;
     const intervalId = setInterval(() => setClockNow(Date.now()), 1000);
     return () => clearInterval(intervalId);
@@ -145,6 +199,62 @@ const PassengerTripDetail = () => {
       console.error(err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const fetchChapaPaymentStatus = useCallback(async () => {
+    const res = await paymentsAPI.verifyTrip(tripId);
+    return res.data?.status || 'pending';
+  }, [tripId]);
+
+  useEffect(() => {
+    if (!isChapaReturn) return undefined;
+
+    let active = true;
+    let attempts = 0;
+    let timerId;
+    setChapaPaymentStatus('checking');
+
+    const pollStatus = async () => {
+      try {
+        const status = await fetchChapaPaymentStatus();
+        if (!active) return;
+        setChapaPaymentStatus(status);
+        if (status === 'completed') {
+          return;
+        }
+        if (status === 'failed') return;
+      } catch (error) {
+        if (active) {
+          console.error('Unable to verify Chapa payment:', error);
+          setChapaPaymentStatus('checking');
+        }
+      }
+
+      attempts += 1;
+      if (active && attempts < 12) {
+        timerId = setTimeout(pollStatus, 5000);
+      } else if (active) {
+        setChapaPaymentStatus('pending');
+      }
+    };
+
+    pollStatus();
+    return () => {
+      active = false;
+      clearTimeout(timerId);
+    };
+  }, [fetchChapaPaymentStatus, isChapaReturn]);
+
+  const handleCheckChapaPayment = async () => {
+    setPaymentRetrying(true);
+    try {
+      const status = await fetchChapaPaymentStatus();
+      setChapaPaymentStatus(status);
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Unable to verify payment right now.');
+    } finally {
+      setPaymentRetrying(false);
     }
   };
 
@@ -369,34 +479,17 @@ Rating: ${trip.rating?.rating || 'N/A'}/5
   const driver = trip.driver || {};
   const pickup = trip.pickupLocation?.address || 'Pickup location';
   const dropoff = trip.dropoffLocation?.address || 'Drop-off location';
-  // Smart coordinate parser to ensure [lat, lng] is always in Dire Dawa/Ethiopia bounds
-  const parseCoords = (input) => {
-    if (!input) return null;
-    const coords = input.coordinates || input;
-    if (!Array.isArray(coords) || coords.length < 2) return null;
-    let [v1, v2] = [parseFloat(coords[0]), parseFloat(coords[1])];
-    if (isNaN(v1) || isNaN(v2)) return null;
-    // In Ethiopia: Lat is ~3..15, Lng is ~33..48
-    if (v1 > 30 && v2 < 20) return [v2, v1];
-    return [v1, v2];
-  };
-
-  const pickupCoords = parseCoords(trip.pickupLocation);
-  const dropoffCoords = parseCoords(trip.dropoffLocation);
+  const pickupCoords = parseTripCoordinates(trip.pickupLocation);
+  const dropoffCoords = parseTripCoordinates(trip.dropoffLocation);
   const liveDriverCoords = String(driverLocation?.tripId) === String(tripId)
-    ? parseCoords(driverLocation.coordinates)
+    ? parseTripCoordinates(driverLocation.coordinates)
     : null;
   const isActiveTrip = ['driver_arriving', 'driver_arrived', 'in_progress'].includes(trip.status);
-  const targetCoords = trip.status === 'in_progress' ? dropoffCoords : pickupCoords;
-  const distanceToTargetKm = liveDriverCoords && targetCoords
-    ? getTripDistanceKm(liveDriverCoords, targetCoords)
-    : null;
+  const distanceToTargetKm = liveRoute?.distKm ?? null;
   const distanceTraveledKm = String(driverLocation?.tripId) === String(tripId)
     ? driverLocation.actualDistance
     : trip.actualDistance;
-  const etaMinutes = distanceToTargetKm === null
-    ? null
-    : Math.max(1, Math.ceil(distanceToTargetKm / (trip.rideType === 'intercity' ? 60 : 25) * 60));
+  const etaMinutes = liveRoute?.durationMin ?? null;
   const elapsedMinutes = trip.startTime
     ? Math.max(0, Math.floor((clockNow - new Date(trip.startTime).getTime()) / 60000))
     : 0;
@@ -452,9 +545,7 @@ Rating: ${trip.rating?.rating || 'N/A'}/5
               popup: 'Driver location',
             }] : []),
           ]}
-          polylinePoints={
-            pickupCoords && dropoffCoords ? [pickupCoords, dropoffCoords] : []
-          }
+          polylinePoints={liveRoute?.geometry || (pickupCoords && dropoffCoords ? [pickupCoords, dropoffCoords] : [])}
           showRecenter={true}
           showFullscreen={true}
           showZoomButtons={true}
@@ -467,10 +558,11 @@ Rating: ${trip.rating?.rating || 'N/A'}/5
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <FaRoute />
               <span>
-                Approx. {distanceToTargetKm < 1
+                {liveRoute?.source === 'haversine' ? 'Approx. straight-line distance: ' : ''}
+                {distanceToTargetKm < 1
                   ? `${Math.round(distanceToTargetKm * 1000)} m`
                   : `${distanceToTargetKm.toFixed(1)} km`} to {trip.status === 'in_progress' ? 'drop-off' : 'pickup'}
-                {etaMinutes !== null && ` · about ${etaMinutes} min`}
+                {etaMinutes !== null && ` · ${liveRoute?.source === 'haversine' ? 'approx. ' : ''}${etaMinutes} min`}
               </span>
             </div>
           )}
@@ -580,6 +672,31 @@ Rating: ${trip.rating?.rating || 'N/A'}/5
           </div>
         </div>
       </div>
+
+      {isChapaReturn && (
+        <div className="passenger-booking-card" style={{
+          marginTop: 12,
+          border: `1px solid ${chapaPaymentStatus === 'completed' ? '#86efac' : 'var(--border-light)'}`,
+          color: chapaPaymentStatus === 'completed' ? '#15803d' : 'var(--text-secondary)'
+        }}>
+          <strong>
+            {chapaPaymentStatus === 'completed'
+              ? 'Chapa payment confirmed.'
+              : chapaPaymentStatus === 'failed'
+                ? 'Chapa did not confirm this payment.'
+                : chapaPaymentStatus === 'checking'
+                  ? 'Verifying your Chapa payment…'
+                  : 'Payment is not confirmed yet.'}
+          </strong>
+          {chapaPaymentStatus !== 'completed' && (
+            <div style={{ marginTop: 10 }}>
+              <Button variant="outline" loading={paymentRetrying} onClick={handleCheckChapaPayment}>
+                Check payment status
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Rating Display */}
       {trip.rating && (

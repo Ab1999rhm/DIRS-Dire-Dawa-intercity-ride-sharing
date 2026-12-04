@@ -168,7 +168,11 @@ exports.processPayment = asyncHandler(async (req, res) => {
     transactionId = result.transactionId;
     gatewayResponse = result;
   } else if (method === 'chapa') {
-    const result = await processChapaPayment(trip.fare.totalFare, req.user.email);
+    const result = await processChapaPayment(
+      trip.fare.totalFare,
+      req.user.email,
+      `${process.env.FRONTEND_URL}/passenger/trip/${tripId}?payment=chapa`
+    );
     paymentStatus = result.success ? 'pending' : 'failed';
     transactionId = result.transactionId;
     gatewayResponse = result;
@@ -804,7 +808,7 @@ const processTelebirrPayment = async (amount, phoneNumber) => {
   }
 };
 
-const processChapaPayment = async (amount, email) => {
+const processChapaPayment = async (amount, email, returnUrl = `${process.env.FRONTEND_URL}/passenger/wallet`) => {
   const tx_ref = `DIRS-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
   try {
     const response = await axios.post(
@@ -814,8 +818,8 @@ const processChapaPayment = async (amount, email) => {
         currency: 'ETB',
         email,
         tx_ref,
-        callback_url: `${process.env.BACKEND_URL}/api/payments/chapa/webhook`,
-        return_url: `${process.env.FRONTEND_URL}/passenger/wallet`
+        callback_url: `${process.env.BACKEND_URL}/api/payments/chapa/callback`,
+        return_url: returnUrl
       },
       {
         headers: {
@@ -835,6 +839,134 @@ const processChapaPayment = async (amount, email) => {
     return { success: false, error: error.message };
   }
 };
+
+const verifyChapaTransaction = async (transactionId) => {
+  if (!process.env.CHAPA_SECRET_KEY) {
+    const error = new Error('Chapa verification is not configured');
+    error.statusCode = 503;
+    throw error;
+  }
+  const response = await axios.get(
+    `https://api.chapa.co/v1/transaction/verify/${encodeURIComponent(transactionId)}`,
+    { headers: { Authorization: `Bearer ${process.env.CHAPA_SECRET_KEY}` } }
+  );
+  return response.data?.data;
+};
+
+const settleChapaPayment = async (payment, verification) => {
+  const verifiedReference = verification?.tx_ref;
+  const verifiedAmount = Number(verification?.amount);
+  if (
+    verification?.status !== 'success' ||
+    (verifiedReference && verifiedReference !== payment.transactionId) ||
+    !Number.isFinite(verifiedAmount) ||
+    Math.abs(verifiedAmount - payment.amount) > 0.01 ||
+    (verification?.currency && verification.currency !== payment.currency)
+  ) {
+    return false;
+  }
+
+  const completedPayment = await Payment.findOneAndUpdate(
+    { _id: payment._id, status: { $ne: 'completed' } },
+    { $set: { status: 'completed', paidAt: new Date() } },
+    { new: true }
+  );
+  if (!completedPayment) return payment.status === 'completed';
+
+  if (payment.type === 'top_up' && payment.passenger) {
+    await User.findByIdAndUpdate(payment.passenger, {
+      $inc: { walletBalance: payment.amount }
+    });
+    await notifyRideUpdate(payment.passenger, 'wallet_topup_confirmed', {
+      amount: payment.amount,
+      transactionId: payment.transactionId
+    });
+  }
+
+  if (payment.type === 'trip_payment' && payment.trip) {
+    const trip = await Trip.findOneAndUpdate(
+      {
+        _id: payment.trip,
+        $or: [{ payment: null }, { payment: { $exists: false } }]
+      },
+      { $set: { payment: payment._id } },
+      { new: true }
+    );
+    if (trip) {
+      const driver = await Driver.findById(payment.driver);
+      if (driver) {
+        driver.totalEarnings += payment.driverEarnings;
+        driver.availableBalance += payment.driverEarnings;
+        await driver.save();
+      }
+    }
+  }
+
+  dispatchWebhooks('payment_processed', {
+    paymentId: payment._id,
+    transactionId: payment.transactionId,
+    amount: payment.amount,
+    currency: payment.currency || 'ETB',
+    status: 'completed',
+    type: payment.type,
+    passengerId: payment.passenger,
+    driverId: payment.driver,
+    tripId: payment.trip,
+    processedAt: new Date()
+  });
+  return true;
+};
+
+exports.chapaCallback = asyncHandler(async (req, res) => {
+  const transactionId = req.query.trx_ref || req.query.tx_ref;
+  const payment = transactionId
+    ? await Payment.findOne({ transactionId, method: 'chapa' })
+    : null;
+
+  if (!payment) {
+    const frontendUrl = (process.env.FRONTEND_URL || '').replace(/\/$/, '');
+    return res.redirect(`${frontendUrl}/passenger/trips?payment=chapa&status=not_found`);
+  }
+
+  try {
+    const verification = await verifyChapaTransaction(payment.transactionId);
+    await settleChapaPayment(payment, verification);
+  } catch (error) {
+    logger.error('Chapa callback verification failed', {
+      transactionId: payment.transactionId,
+      error: error.message
+    });
+  }
+
+  const frontendUrl = (process.env.FRONTEND_URL || '').replace(/\/$/, '');
+  return res.redirect(`${frontendUrl}/passenger/trip/${payment.trip}?payment=chapa`);
+});
+
+exports.verifyTripPayment = asyncHandler(async (req, res) => {
+  const { tripId } = req.params;
+  const trip = await Trip.findById(tripId);
+  if (!trip) return res.status(404).json({ error: 'Trip not found' });
+  if (trip.passenger?.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Not authorized to verify this payment' });
+  }
+
+  const payment = await Payment.findOne({
+    trip: tripId,
+    passenger: trip.passenger,
+    type: 'trip_payment',
+    method: 'chapa'
+  }).sort({ createdAt: -1 });
+  if (!payment) return res.status(404).json({ error: 'No Chapa payment found for this trip' });
+
+  if (payment.status !== 'completed') {
+    const verification = await verifyChapaTransaction(payment.transactionId);
+    await settleChapaPayment(payment, verification);
+    const refreshedPayment = await Payment.findById(payment._id).select('status paidAt');
+    return res.json({ status: refreshedPayment?.status || payment.status, paidAt: refreshedPayment?.paidAt || null });
+  }
+
+  return res.json({ status: payment.status, paidAt: payment.paidAt || null });
+});
 
 exports.chapaApproval = asyncHandler(async (req, res) => {
   const approvalSecret = process.env.CHAPA_APPROVAL_SECRET;
@@ -901,77 +1033,19 @@ exports.chapaWebhook = asyncHandler(async (req, res) => {
   }
 
   const { tx_ref, status } = req.body;
-
   if (status === 'success') {
-    const payment = await Payment.findOne({ transactionId: tx_ref });
+    const payment = await Payment.findOne({ transactionId: tx_ref, method: 'chapa' });
     if (!payment) {
       logger.warn('Chapa webhook: payment not found for tx_ref', { tx_ref });
+      return res.json({ status: 'ok' });
     }
-    if (payment && payment.status !== 'completed') {
-      let trusted = true;
-      if (process.env.CHAPA_SECRET_KEY) {
-        try {
-          const verifyRes = await axios.get(
-            `https://api.chapa.co/v1/transaction/verify/${tx_ref}`,
-            { headers: { Authorization: `Bearer ${process.env.CHAPA_SECRET_KEY}` } }
-          );
-          const vStatus = verifyRes.data?.data?.status;
-          if (vStatus !== 'success') {
-            logger.warn('Chapa webhook status success but verify API disagrees', { tx_ref, vStatus });
-            trusted = false;
-          }
-        } catch (error) {
-          logger.error('Chapa webhook re-verify failed', { tx_ref, error: error.message });
-          trusted = false;
-        }
-      }
 
-      if (!trusted) {
-        return res.json({ status: 'ok', note: 'webhook received but verification failed, not credited' });
-      }
-
-      payment.status = 'completed';
-      payment.paidAt = new Date();
-      await payment.save();
-
-      if (payment.type === 'top_up' && payment.passenger) {
-        await User.findByIdAndUpdate(payment.passenger, {
-          $inc: { walletBalance: payment.amount }
-        });
-        await notifyRideUpdate(payment.passenger, 'wallet_topup_confirmed', {
-          amount: payment.amount,
-          transactionId: payment.transactionId
-        });
-        logger.info('Wallet top-up confirmed via Chapa', { tx_ref, paymentId: payment._id });
-      }
-
-      const trip = await Trip.findById(payment.trip);
-      if (trip) {
-        trip.payment = payment._id;
-        await trip.save();
-
-        const driver = await Driver.findById(payment.driver);
-        if (driver) {
-          driver.totalEarnings += payment.driverEarnings;
-          driver.availableBalance += payment.driverEarnings;
-          await driver.save();
-        }
-      }
-
+    const verification = await verifyChapaTransaction(tx_ref);
+    const settled = await settleChapaPayment(payment, verification);
+    if (!settled) {
+      logger.warn('Chapa webhook verification did not match payment', { tx_ref, paymentId: payment._id });
+    } else {
       logger.info('Chapa webhook payment confirmed', { tx_ref, paymentId: payment._id });
-
-      dispatchWebhooks('payment_processed', {
-        paymentId: payment._id,
-        transactionId: payment.transactionId,
-        amount: payment.amount,
-        currency: payment.currency || 'ETB',
-        status: 'completed',
-        type: payment.type,
-        passengerId: payment.passenger,
-        driverId: payment.driver,
-        tripId: payment.trip,
-        processedAt: new Date()
-      });
     }
   }
 
