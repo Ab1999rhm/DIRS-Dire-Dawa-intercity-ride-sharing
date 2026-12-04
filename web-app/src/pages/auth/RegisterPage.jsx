@@ -12,7 +12,7 @@ import './Auth.css';
 
 const RegisterPage = () => {
   const { t } = useLanguage();
-  const { completeRegistration } = useAuth();
+  const { completeRegistration, user, driverProfile } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
 
@@ -58,6 +58,32 @@ const RegisterPage = () => {
       handleVerifyOTP();
     }
   }, [otpDigits]);
+
+  useEffect(() => {
+    if (user?.role !== 'driver') return;
+
+    setStep(3);
+    setFormData(prev => ({
+      ...prev,
+      role: 'driver',
+      nationalId: driverProfile?.nationalId || user.nationalId || prev.nationalId,
+    }));
+    setDriverDocs(prev => ({
+      ...prev,
+      licensePhoto: driverProfile?.licensePhoto && driverProfile.licensePhoto !== 'pending'
+        ? driverProfile.licensePhoto
+        : prev.licensePhoto,
+      nationalIdPhoto: driverProfile?.nationalIdPhoto && driverProfile.nationalIdPhoto !== 'pending'
+        ? driverProfile.nationalIdPhoto
+        : prev.nationalIdPhoto,
+      licenseNumber: driverProfile?.licenseNumber && !driverProfile.licenseNumber.startsWith('PENDING-')
+        ? driverProfile.licenseNumber
+        : prev.licenseNumber,
+      licenseExpiry: driverProfile?.licenseExpiry
+        ? new Date(driverProfile.licenseExpiry).toISOString().slice(0, 10)
+        : prev.licenseExpiry,
+    }));
+  }, [user, driverProfile]);
 
   useEffect(() => {
     return () => {

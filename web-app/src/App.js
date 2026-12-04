@@ -131,10 +131,21 @@ const RoleRoute = React.memo(({ children, allowedRole }) => {
   return children;
 });
 
-const PublicRoute = React.memo(({ children }) => {
-  const { user, loading } = useAuth();
+export const PublicRoute = React.memo(({ children, allowDriverOnboarding = false }) => {
+  const { user, driverProfile, loading } = useAuth();
   if (loading) return <LoadingSpinner />;
   if (user) {
+    const hasDriverDocuments = Boolean(
+      driverProfile?.licensePhoto &&
+      driverProfile.licensePhoto !== 'pending' &&
+      driverProfile?.nationalIdPhoto &&
+      driverProfile.nationalIdPhoto !== 'pending' &&
+      driverProfile?.licenseNumber &&
+      !driverProfile.licenseNumber.startsWith('PENDING-')
+    );
+    if (allowDriverOnboarding && user.role === 'driver' && !hasDriverDocuments) {
+      return children;
+    }
     if (user.role === 'driver') return <Navigate to="/driver" />;
     if (user.role === 'admin') return <Navigate to="/admin" />;
     return <Navigate to="/passenger" />;
@@ -310,7 +321,7 @@ function App() {
                 <Routes>
                   <Route path="/" element={<PublicRoute><LazyErrorBoundary><Suspense fallback={<LoadingSpinner />}>{publicLanding}</Suspense></LazyErrorBoundary></PublicRoute>} />
                   <Route path="/login" element={<PublicRoute><LazyErrorBoundary><Suspense fallback={<LoadingSpinner />}>{loginPage}</Suspense></LazyErrorBoundary></PublicRoute>} />
-                  <Route path="/register" element={<PublicRoute><LazyErrorBoundary><Suspense fallback={<LoadingSpinner />}>{registerPage}</Suspense></LazyErrorBoundary></PublicRoute>} />
+                  <Route path="/register" element={<PublicRoute allowDriverOnboarding><LazyErrorBoundary><Suspense fallback={<LoadingSpinner />}>{registerPage}</Suspense></LazyErrorBoundary></PublicRoute>} />
                   <Route path="/forgot-password" element={<PublicRoute><LazyErrorBoundary><Suspense fallback={<LoadingSpinner />}>{forgotPasswordPage}</Suspense></LazyErrorBoundary></PublicRoute>} />
                   <Route path="/faq" element={<LazyErrorBoundary><Suspense fallback={<LoadingSpinner />}><PublicFAQ /></Suspense></LazyErrorBoundary>} />
                   <Route path="/download" element={<LazyErrorBoundary><Suspense fallback={<LoadingSpinner />}><DownloadPage /></Suspense></LazyErrorBoundary>} />
