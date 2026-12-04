@@ -143,6 +143,17 @@ const initializeSocket = (server) => {
     socket.on('driver_location_update', async (data) => {
       try {
         const { tripId, coordinates, speed, heading } = data;
+        if (
+          socket.userRole !== 'driver' ||
+          !Array.isArray(coordinates) ||
+          coordinates.length < 2 ||
+          !Number.isFinite(coordinates[0]) ||
+          !Number.isFinite(coordinates[1]) ||
+          Math.abs(coordinates[0]) > 180 ||
+          Math.abs(coordinates[1]) > 90
+        ) {
+          return;
+        }
         // Driver frontend sends [longitude, latitude] from Geolocation API — already correct for MongoDB
 
         await User.findByIdAndUpdate(socket.userId, {
@@ -212,18 +223,64 @@ const initializeSocket = (server) => {
           }
         }
 
-        if (tripId) {
-          io.to(`trip_${tripId}`).emit('driver_location', {
-            driverId: socket.userId,
-            coordinates,
-            speed,
-            heading,
-            timestamp: new Date()
-          });
+        if (tripId && socket.userRole === 'driver') {
+          const trip = await Trip.findById(tripId).populate('driver', 'user').select('_id driver status').lean();
+          const isActiveTrip = trip && ['driver_arriving', 'driver_arrived', 'in_progress'].includes(trip.status);
+          if (!isActiveTrip || trip.driver?.user?.toString() !== socket.userId) return;
+
+          const activeTrips = await Trip.find({
+            driver: trip.driver._id,
+            status: { $in: ['driver_arriving', 'driver_arrived', 'in_progress'] }
+          }).select('_id status startTime actualDistance actualRoute').lean();
+          const timestamp = new Date();
+          for (const activeTrip of activeTrips) {
+            const activeTripId = activeTrip._id.toString();
+            let actualDistance = activeTrip.actualDistance || 0;
+            if (activeTrip.status === 'in_progress') {
+              const previousPoint = activeTrip.actualRoute?.[activeTrip.actualRoute.length - 1];
+              let distanceDelta = 0;
+              if (previousPoint?.coordinates?.length >= 2) {
+                const [previousLongitude, previousLatitude] = previousPoint.coordinates;
+                const toRadians = (degrees) => degrees * Math.PI / 180;
+                const dLat = toRadians(coordinates[1] - previousLatitude);
+                const dLon = toRadians(coordinates[0] - previousLongitude);
+                const a = Math.sin(dLat / 2) ** 2 +
+                  Math.cos(toRadians(previousLatitude)) *
+                  Math.cos(toRadians(coordinates[1])) *
+                  Math.sin(dLon / 2) ** 2;
+                distanceDelta = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+                if (distanceDelta < 0.01) distanceDelta = 0;
+              }
+              actualDistance += distanceDelta;
+              await Trip.updateOne(
+                { _id: activeTrip._id, status: 'in_progress' },
+                {
+                  $push: {
+                    actualRoute: {
+                      $each: [{ coordinates, timestamp, speed: Number.isFinite(speed) ? speed : 0 }],
+                      $slice: -500
+                    }
+                  },
+                  ...(distanceDelta > 0 ? { $inc: { actualDistance: distanceDelta } } : {}),
+                  $set: { updatedAt: timestamp }
+                }
+              );
+            }
+            io.to(`trip_${activeTripId}`).emit('driver_location', {
+              driverId: socket.userId,
+              tripId: activeTripId,
+              coordinates,
+              speed,
+              heading,
+              actualDistance,
+              startTime: activeTrip.startTime,
+              timestamp
+            });
+          }
           // Also emit to admins for live tracking
           io.to('admins').emit('driver_location_update', {
             driverId: socket.userId,
-            tripId,
+            tripId: trip._id.toString(),
             coordinates,
             speed,
             heading,

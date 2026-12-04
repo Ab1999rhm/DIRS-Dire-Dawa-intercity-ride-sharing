@@ -240,11 +240,11 @@ export const AuthProvider = ({ children }) => {
   const clearRideAccepted = () => setRideAccepted(null);
   const clearSosAlert = () => setSosAlert(null);
 
-  const emitLocationUpdate = (coordinates) => {
+  const emitLocationUpdate = useCallback((coordinates, tripId = null) => {
     if (socket?.connected) {
-      socket.emit('driver_location_update', { coordinates });
+      socket.emit('driver_location_update', { coordinates, tripId });
     }
-  };
+  }, [socket]);
 
   const markTripRead = useCallback((tripId) => {
     if (!tripId) return;

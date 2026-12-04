@@ -379,6 +379,17 @@ const PassengerHome = () => {
     }
   }, [rideAccepted, activeRide, rideState, socket]);
 
+  useEffect(() => {
+    if (!activeRide?._id || !socket) return undefined;
+    const joinTrip = () => socket.emit('join_trip', activeRide._id);
+    if (socket.connected) joinTrip();
+    socket.on('connect', joinTrip);
+    return () => {
+      socket.off('connect', joinTrip);
+      if (socket.connected) socket.emit('leave_trip', activeRide._id);
+    };
+  }, [activeRide?._id, socket]);
+
   // Restore an existing active trip on mount so the passenger always sees
   // the live ride card (with Call / Chat / Share / SOS) after a reload.
   useEffect(() => {
@@ -408,11 +419,19 @@ const PassengerHome = () => {
           }
         });
 
+        if (socket?.connected) socket.emit('join_trip', active._id);
         if (active.status === 'driver_arriving') {
           setRideState('driver_arriving');
         } else {
-          if (active.status === 'driver_arrived') setDriverArrived(true);
-          setRideState('in_trip');
+          if (active.status === 'driver_arrived') {
+            setDriverArrived(true);
+            setRideState('driver_arrived');
+          } else {
+            setRideState('in_trip');
+          }
+        }
+        if (active.startTime && active.status === 'in_progress') {
+          setTripTimer(Math.max(0, Math.floor((Date.now() - new Date(active.startTime).getTime()) / 1000)));
         }
         const fareVal = Number(active.fare?.totalFare) || Number(active.fare?.total) || Number(active.estimatedFare) || 0;
         if (fareVal) setLiveFare(fareVal);
@@ -422,25 +441,42 @@ const PassengerHome = () => {
     };
     restoreActiveRide();
     return () => { cancelled = true; };
-  }, []);
+  }, [socket]);
 
   useEffect(() => {
-    if (driverLocation && ['driver_found', 'driver_arriving', 'in_trip'].includes(rideState)) {
-      setDriverLocationState(driverLocation);
+    if (
+      driverLocation?.tripId === activeRide?._id &&
+      Array.isArray(driverLocation.coordinates) &&
+      driverLocation.coordinates.length >= 2 &&
+      ['driver_found', 'driver_arriving', 'driver_arrived', 'in_trip'].includes(rideState)
+    ) {
+      const [longitude, latitude] = driverLocation.coordinates;
+      setDriverLocationState({
+        ...driverLocation,
+        coordinates: [latitude, longitude]
+      });
     }
-  }, [driverLocation, rideState]);
+  }, [driverLocation, activeRide?._id, rideState]);
 
   useEffect(() => {
-    if (tripStatusUpdate && activeRide) {
+    if (tripStatusUpdate && activeRide && (tripStatusUpdate.tripId || tripStatusUpdate._id) === activeRide._id) {
       const status = tripStatusUpdate.status;
+      setActiveRide(prev => prev ? {
+        ...prev,
+        ...tripStatusUpdate,
+        status
+      } : prev);
       if (status === 'driver_arriving') {
         setRideState('driver_arriving');
       } else if (status === 'driver_arrived') {
         setDriverArrived(true);
+        setRideState('driver_arrived');
         toast.success('Your driver has arrived!');
       } else if (status === 'in_progress') {
         setRideState('in_trip');
-        setTripTimer(0);
+        setTripTimer(tripStatusUpdate.startTime
+          ? Math.max(0, Math.floor((Date.now() - new Date(tripStatusUpdate.startTime).getTime()) / 1000))
+          : 0);
         if (activeRide?.estimatedFare) setLiveFare(activeRide.estimatedFare);
       } else if (status === 'completed') {
         setCompletedRide(tripStatusUpdate.ride || activeRide);
@@ -451,7 +487,7 @@ const PassengerHome = () => {
         resetBookingState();
       }
     }
-  }, [tripStatusUpdate, activeRide, toast]);
+  }, [tripStatusUpdate, activeRide?._id, toast]);
 
   useEffect(() => {
     if (rideState === 'in_trip') {
@@ -1169,7 +1205,7 @@ const PassengerHome = () => {
   }
 
   // ─── STATE: DRIVER FOUND / ARRIVING ─────────────────────────────────
-  if (rideState === 'driver_found' || rideState === 'driver_arriving') {
+  if (rideState === 'driver_found' || rideState === 'driver_arriving' || rideState === 'driver_arrived') {
     const driver = foundDriverInfo || {};
     const vehicleInfo = driver.vehicle || {};
     const liveDistKm = driverLocationState?.coordinates && pickupCoords ? haversineDistance(driverLocationState.coordinates[0], driverLocationState.coordinates[1], pickupCoords[0], pickupCoords[1]) : null;
@@ -1195,7 +1231,9 @@ const PassengerHome = () => {
           <div className={`driver-arriving-badge ${rideState === 'driver_arriving' ? 'arriving' : ''}`}>
             <FaCar />
             <span>
-              {rideState === 'driver_arriving'
+              {rideState === 'driver_arrived'
+                ? 'Your driver has arrived at pickup'
+                : rideState === 'driver_arriving'
                 ? `Driver is on the way${liveDistKm !== null ? ` — ${liveDistKm < 1 ? `${Math.round(liveDistKm * 1000)} m` : `${liveDistKm.toFixed(1)} km`} away` : ''} (~${etaMin} min)`
                 : `Driver found!${liveDistKm !== null ? ` ${liveDistKm < 1 ? `${Math.round(liveDistKm * 1000)} m` : `${liveDistKm.toFixed(1)} km`} away ·` : ''} ETA ~${etaMin} min`}
             </span>
@@ -1300,7 +1338,8 @@ const PassengerHome = () => {
             <FaCar /> {t('passenger.rideActive') || 'Ride in Progress'}
             {driverLocationState?.coordinates && dropoffCoords && (() => {
               const remKm = haversineDistance(driverLocationState.coordinates[0], driverLocationState.coordinates[1], dropoffCoords[0], dropoffCoords[1]);
-              const remMin = Math.max(1, Math.round((remKm / (rideType === 'intercity' ? 60 : 25)) * 60));
+              const isIntercityTrip = ['intercity', 'inter_city'].includes(activeRide?.rideType) || rideType === 'intercity';
+              const remMin = Math.max(1, Math.round((remKm / (isIntercityTrip ? 60 : 25)) * 60));
               return (
                 <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--primary)', marginLeft: 8 }}>
                   • {remKm < 1 ? `${Math.round(remKm * 1000)} m` : `${remKm.toFixed(1)} km`} to destination (~{remMin} min)
@@ -1336,6 +1375,11 @@ const PassengerHome = () => {
             <FaClock />
             <span>{formatTimer(tripTimer)}</span>
           </div>
+          {Number.isFinite(Number(driverLocationState?.actualDistance)) && (
+            <div style={{ textAlign: 'center', fontSize: 13, color: 'var(--text-secondary)', margin: '6px 0' }}>
+              Distance traveled: {Number(driverLocationState.actualDistance).toFixed(1)} km
+            </div>
+          )}
 
           <div className="trip-fare-live">
             <span>Current Fare</span>

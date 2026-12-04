@@ -113,6 +113,8 @@ const DriverDashboard = () => {
   const [showNotifDropdown, setShowNotifDropdown] = useState(false);
   const notifRef = useRef(null);
   const [watchId, setWatchId] = useState(null);
+  const watchIdRef = useRef(null);
+  const activeTripIdRef = useRef(null);
   const [mapCenter, setMapCenter] = useState([9.6009, 41.8508]);
   const [currentLocation, setCurrentLocation] = useState(null);
   const [vehicleType, setVehicleType] = useState(null);
@@ -121,6 +123,8 @@ const DriverDashboard = () => {
   const [intendedDestination, setIntendedDestination] = useState(user?.intendedDestination?.city || null);
   const [currentArea, setCurrentArea] = useState(user?.currentArea?.name || null);
   const [showReportSection, setShowReportSection] = useState(false);
+
+  activeTripIdRef.current = activeTrip?._id || null;
   const [reportCategory, setReportCategory] = useState('');
   const [reportDescription, setReportDescription] = useState('');
   const [submittingReport, setSubmittingReport] = useState(false);
@@ -177,12 +181,13 @@ const DriverDashboard = () => {
         const id = navigator.geolocation.watchPosition(
           (pos) => {
             setCurrentLocation([pos.coords.latitude, pos.coords.longitude]);
-            emitLocationUpdate([pos.coords.longitude, pos.coords.latitude]);
+            emitLocationUpdate([pos.coords.longitude, pos.coords.latitude], activeTripIdRef.current);
           },
           (err) => console.error('Geolocation error:', err),
           { enableHighAccuracy: true, maximumAge: 10000 }
         );
         setWatchId(id);
+        watchIdRef.current = id;
       }
     }
   }, [user]);
@@ -235,7 +240,12 @@ const DriverDashboard = () => {
         { enableHighAccuracy: true, timeout: 5000 }
       );
     }
-    return () => { if (watchId) navigator.geolocation.clearWatch(watchId); };
+    return () => {
+      if (watchIdRef.current !== null) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -266,12 +276,13 @@ const DriverDashboard = () => {
   }, [newPassengerJoined]);
 
   useEffect(() => {
-    if (tripStatusUpdate && activeTrip?._id === tripStatusUpdate._id) {
+    const updatedTripId = tripStatusUpdate?.tripId || tripStatusUpdate?._id;
+    if (tripStatusUpdate && activeTrip?._id === updatedTripId) {
       if (tripStatusUpdate.status === 'completed') {
         setActiveTrip(null);
         fetchData();
       } else {
-        setActiveTrip(tripStatusUpdate);
+        setActiveTrip(prev => ({ ...prev, ...tripStatusUpdate, _id: updatedTripId }));
       }
     }
   }, [tripStatusUpdate]);
@@ -279,8 +290,9 @@ const DriverDashboard = () => {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [activeTripsRes, completedTripsRes, earningsRes, vehicleRes] = await Promise.all([
+      const [arrivingTripsRes, arrivedTripsRes, inProgressTripsRes, earningsRes, vehicleRes] = await Promise.all([
         ridesAPI.driverTrips({ status: 'driver_arriving' }).catch(() => ({ data: { trips: [] } })),
+        ridesAPI.driverTrips({ status: 'driver_arrived' }).catch(() => ({ data: { trips: [] } })),
         ridesAPI.driverTrips({ status: 'in_progress' }).catch(() => ({ data: { trips: [] } })),
         paymentsAPI.earnings().catch(() => ({ data: {} })),
         vehiclesAPI.getMy().catch(() => ({ data: {} }))
@@ -291,7 +303,11 @@ const DriverDashboard = () => {
         setVehicleType(vehicleRes.data.vehicle.serviceType || vehicleRes.data.vehicle.type);
       }
 
-      const activeTrips = [...(activeTripsRes.data?.trips || []), ...(completedTripsRes.data?.trips || [])];
+      const activeTrips = [
+        ...(arrivingTripsRes.data?.trips || []),
+        ...(arrivedTripsRes.data?.trips || []),
+        ...(inProgressTripsRes.data?.trips || [])
+      ];
       const backendTrip = activeTrips.find(t => ['driver_arriving', 'driver_arrived', 'in_progress'].includes(t.status)) || null;
       const backendRides = activeTrips.filter(t => t.status === 'pending');
 
@@ -356,16 +372,21 @@ const DriverDashboard = () => {
         const id = navigator.geolocation.watchPosition(
           (pos) => {
             setCurrentLocation([pos.coords.latitude, pos.coords.longitude]);
-            emitLocationUpdate([pos.coords.longitude, pos.coords.latitude]);
+            emitLocationUpdate([pos.coords.longitude, pos.coords.latitude], activeTripIdRef.current);
           },
           (err) => console.error('Geolocation error:', err),
           { enableHighAccuracy: true, maximumAge: 10000 }
         );
         setWatchId(id);
+        watchIdRef.current = id;
       }
     } else {
       toast.info('You are now OFFLINE');
-      if (watchId) { navigator.geolocation.clearWatch(watchId); setWatchId(null); }
+      if (watchIdRef.current !== null) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+        setWatchId(null);
+      }
     }
   }, [isOnline, watchId, emitLocationUpdate, toast, mapCenter, serviceType, intendedDestination, currentArea, setUser]);
 

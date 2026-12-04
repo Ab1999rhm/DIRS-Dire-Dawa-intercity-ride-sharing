@@ -756,14 +756,16 @@ exports.startTrip = asyncHandler(async (req, res) => {
     const io = getIO();
     io.to(`trip_${tripId}`).emit('trip_status', {
       tripId: trip._id,
-      status: 'in_progress'
+      status: 'in_progress',
+      startTime: trip.startTime
     });
     for (const rr of allPassengers) {
       const passengerTripId = tripByRr.get(rr._id.toString()) || trip._id;
       io.to(`user_${rr.passenger}`).emit('trip_status', {
         tripId: passengerTripId,
         vehicleTripId: rideRequest.vehicleTrip,
-        status: 'in_progress'
+        status: 'in_progress',
+        startTime: trip.startTime
       });
       await notifyRideUpdate(rr.passenger, 'trip_started', {
         tripId: passengerTripId,
@@ -778,11 +780,13 @@ exports.startTrip = asyncHandler(async (req, res) => {
     const io = getIO();
     io.to(`trip_${tripId}`).emit('trip_status', {
       tripId: trip._id,
-      status: 'in_progress'
+      status: 'in_progress',
+      startTime: trip.startTime
     });
     io.to(`user_${trip.passenger}`).emit('trip_status', {
       tripId: trip._id,
-      status: 'in_progress'
+      status: 'in_progress',
+      startTime: trip.startTime
     });
   }
 
@@ -877,12 +881,20 @@ exports.completeTrip = asyncHandler(async (req, res) => {
   io.to(`trip_${tripId}`).emit('trip_status', {
     tripId: trip._id,
     status: 'completed',
-    fare: trip.fare
+    fare: trip.fare,
+    startTime: trip.startTime,
+    endTime: trip.endTime,
+    actualDistance: trip.actualDistance,
+    actualDuration: trip.actualDuration
   });
   io.to(`user_${trip.passenger}`).emit('trip_status', {
     tripId: trip._id,
     status: 'completed',
     fare: trip.fare,
+    startTime: trip.startTime,
+    endTime: trip.endTime,
+    actualDistance: trip.actualDistance,
+    actualDuration: trip.actualDuration,
     ride: trip
   });
 

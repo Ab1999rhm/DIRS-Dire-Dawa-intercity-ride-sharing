@@ -33,11 +33,23 @@ const dropoffIcon = L.divIcon({
 
 const STATUS_STEPS = [
   { key: 'pending', labelKey: 'passenger.requested', icon: <FaClock /> },
-  { key: 'accepted', labelKey: 'passenger.accepted', icon: <FaCheckCircle /> },
-  { key: 'arrived', labelKey: 'passenger.arrived', icon: <FaMapMarkerAlt /> },
+  { key: 'driver_arriving', labelKey: 'passenger.accepted', icon: <FaCheckCircle /> },
+  { key: 'driver_arrived', labelKey: 'passenger.arrived', icon: <FaMapMarkerAlt /> },
   { key: 'in_progress', labelKey: 'passenger.inProgress', icon: <FaCar /> },
   { key: 'completed', labelKey: 'passenger.completedStatus', icon: <FaFlag /> },
 ];
+
+const getTripDistanceKm = (from, to) => {
+  if (!from || !to) return null;
+  const toRadians = (degrees) => degrees * Math.PI / 180;
+  const [lat1, lon1] = from;
+  const [lat2, lon2] = to;
+  const dLat = toRadians(lat2 - lat1);
+  const dLon = toRadians(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRadians(lat1)) * Math.cos(toRadians(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+};
 
 const getVehicleIcon = (type) => {
   switch (type) {
@@ -52,7 +64,7 @@ const getVehicleIcon = (type) => {
 const PassengerTripDetail = () => {
   const { tripId } = useParams();
   const { t } = useLanguage();
-  const { user, socket } = useAuth();
+  const { user, socket, driverLocation, tripStatusUpdate } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
 
@@ -60,6 +72,7 @@ const PassengerTripDetail = () => {
   const isHelpMode = searchParams.get('help') === 'true';
 
   const [trip, setTrip] = useState(null);
+  const [clockNow, setClockNow] = useState(Date.now());
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('trips');
   const [mapLoaded, setMapLoaded] = useState(false);
@@ -94,6 +107,33 @@ const PassengerTripDetail = () => {
   useEffect(() => {
     fetchTripDetail();
   }, [tripId]);
+
+  useEffect(() => {
+    if (!socket || !tripId) return undefined;
+    const joinTrip = () => socket.emit('join_trip', tripId);
+    if (socket.connected) joinTrip();
+    socket.on('connect', joinTrip);
+    return () => {
+      socket.off('connect', joinTrip);
+      if (socket.connected) socket.emit('leave_trip', tripId);
+    };
+  }, [socket, tripId]);
+
+  useEffect(() => {
+    if (!tripStatusUpdate || String(tripStatusUpdate.tripId || tripStatusUpdate._id) !== String(tripId)) return;
+    setTrip(prev => prev ? {
+      ...prev,
+      ...(tripStatusUpdate.ride || {}),
+      ...tripStatusUpdate,
+      status: tripStatusUpdate.status || prev.status
+    } : prev);
+  }, [tripStatusUpdate, tripId]);
+
+  useEffect(() => {
+    if (!['driver_arriving', 'driver_arrived', 'in_progress'].includes(trip?.status)) return undefined;
+    const intervalId = setInterval(() => setClockNow(Date.now()), 1000);
+    return () => clearInterval(intervalId);
+  }, [trip?.status]);
 
   const fetchTripDetail = async () => {
     setLoading(true);
@@ -281,7 +321,9 @@ Rating: ${trip.rating?.rating || 'N/A'}/5
   };
 
   const getStatusIndex = (status) => {
-    const idx = STATUS_STEPS.findIndex(s => s.key === status);
+    const statusAliases = { accepted: 'driver_arriving', arrived: 'driver_arrived' };
+    const normalizedStatus = statusAliases[status] || status;
+    const idx = STATUS_STEPS.findIndex(s => s.key === normalizedStatus);
     return idx >= 0 ? idx : 0;
   };
 
@@ -341,7 +383,24 @@ Rating: ${trip.rating?.rating || 'N/A'}/5
 
   const pickupCoords = parseCoords(trip.pickupLocation);
   const dropoffCoords = parseCoords(trip.dropoffLocation);
-  const mapCenter = pickupCoords || dropoffCoords || [9.6009, 41.8508];
+  const liveDriverCoords = String(driverLocation?.tripId) === String(tripId)
+    ? parseCoords(driverLocation.coordinates)
+    : null;
+  const isActiveTrip = ['driver_arriving', 'driver_arrived', 'in_progress'].includes(trip.status);
+  const targetCoords = trip.status === 'in_progress' ? dropoffCoords : pickupCoords;
+  const distanceToTargetKm = liveDriverCoords && targetCoords
+    ? getTripDistanceKm(liveDriverCoords, targetCoords)
+    : null;
+  const distanceTraveledKm = String(driverLocation?.tripId) === String(tripId)
+    ? driverLocation.actualDistance
+    : trip.actualDistance;
+  const etaMinutes = distanceToTargetKm === null
+    ? null
+    : Math.max(1, Math.ceil(distanceToTargetKm / (trip.rideType === 'intercity' ? 60 : 25) * 60));
+  const elapsedMinutes = trip.startTime
+    ? Math.max(0, Math.floor((clockNow - new Date(trip.startTime).getTime()) / 60000))
+    : 0;
+  const mapCenter = liveDriverCoords || pickupCoords || dropoffCoords || [9.6009, 41.8508];
 
   return (
     <div className="passenger-page">
@@ -382,6 +441,16 @@ Rating: ${trip.rating?.rating || 'N/A'}/5
           markers={[
             ...(pickupCoords ? [{ position: pickupCoords, icon: pickupIcon, popup: `🟢 Pickup: ${pickup}` }] : []),
             ...(dropoffCoords ? [{ position: dropoffCoords, icon: dropoffIcon, popup: `🔴 Dropoff: ${dropoff}` }] : []),
+            ...(liveDriverCoords ? [{
+              position: liveDriverCoords,
+              icon: L.divIcon({
+                className: 'custom-marker',
+                html: '<div style="background:#2563eb;color:#fff;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);">D</div>',
+                iconSize: [28, 28],
+                iconAnchor: [14, 14],
+              }),
+              popup: 'Driver location',
+            }] : []),
           ]}
           polylinePoints={
             pickupCoords && dropoffCoords ? [pickupCoords, dropoffCoords] : []
@@ -391,6 +460,35 @@ Rating: ${trip.rating?.rating || 'N/A'}/5
           showZoomButtons={true}
         />
       </div>
+
+      {isActiveTrip && (
+        <div className="passenger-booking-card" style={{ marginTop: 12, display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+          {distanceToTargetKm !== null && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <FaRoute />
+              <span>
+                Approx. {distanceToTargetKm < 1
+                  ? `${Math.round(distanceToTargetKm * 1000)} m`
+                  : `${distanceToTargetKm.toFixed(1)} km`} to {trip.status === 'in_progress' ? 'drop-off' : 'pickup'}
+                {etaMinutes !== null && ` · about ${etaMinutes} min`}
+              </span>
+            </div>
+          )}
+          {trip.status === 'in_progress' && trip.startTime && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <FaClock />
+              <span>Trip time: {elapsedMinutes} min</span>
+            </div>
+          )}
+          {trip.status === 'in_progress' && Number.isFinite(Number(distanceTraveledKm)) && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <FaRoute />
+              <span>Distance traveled: {Number(distanceTraveledKm).toFixed(1)} km</span>
+            </div>
+          )}
+          {trip.status === 'driver_arrived' && <strong>Your driver has arrived. The trip will start after pickup.</strong>}
+        </div>
+      )}
 
       {/* Status Timeline */}
       <div className="passenger-booking-card" style={{ marginTop: 12 }}>

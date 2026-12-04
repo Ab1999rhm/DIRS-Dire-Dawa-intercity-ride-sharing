@@ -1,21 +1,75 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { ridesAPI } from '../../services/api';
 import { Card } from '../../components/common';
 import Modal from '../../components/common/Modal';
-import Badge, { StatusBadge } from '../../components/common/Badge';
+import Badge from '../../components/common/Badge';
 import { EmptyStateIllustration } from '../../components/common/Backgrounds';
 import EmptyState from '../../components/common/EmptyState';
 import InAppChat from '../../components/passenger/InAppChat';
-import { FaCar, FaStar, FaMapMarkerAlt, FaCalendar, FaFilter, FaComment, FaEye } from 'react-icons/fa';
+import { FaCar, FaStar, FaMapMarkerAlt, FaCalendar, FaComment, FaEye, FaUser, FaMoneyBillWave, FaUsers } from 'react-icons/fa';
 import './Driver.css';
+
+const formatTripStatus = (status) => {
+  if (typeof status !== 'string' || !status) return 'Unknown';
+  return status
+    .split('_')
+    .filter(Boolean)
+    .map(word => `${word.charAt(0).toUpperCase()}${word.slice(1)}`)
+    .join(' ');
+};
+
+const getTripStatusVariant = (status) => {
+  if (status === 'completed') return 'success';
+  if (status === 'cancelled') return 'danger';
+  if (status === 'driver_arriving' || status === 'driver_arrived') return 'warning';
+  if (status === 'in_progress' || status === 'accepted') return 'primary';
+  return 'muted';
+};
+
+const formatFare = (value) => {
+  const amount = Number(value);
+  return (Number.isFinite(amount) ? amount : 0).toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+};
+
+const ACTIVE_STATUSES = ['driver_arriving', 'driver_arrived', 'in_progress'];
+
+const getNextStep = (status) => {
+  if (status === 'driver_arriving') return 'Next: Confirm arrival at pickup';
+  if (status === 'driver_arrived') return 'Next: Start the trip';
+  if (status === 'in_progress') return 'Next: Complete the trip at drop-off';
+  return '';
+};
+
+const getLocationCoordinates = (location) =>
+  location?.coordinates?.coordinates || location?.coordinates || null;
+
+const getDistanceKm = (from, to) => {
+  if (!Array.isArray(from) || !Array.isArray(to) || from.length < 2 || to.length < 2) return null;
+  const normalize = ([first, second]) => first > 30 && second < 20 ? [second, first] : [first, second];
+  const [lat1, lon1] = normalize(from);
+  const [lat2, lon2] = normalize(to);
+  const radians = (degrees) => degrees * Math.PI / 180;
+  const dLat = radians(lat2 - lat1);
+  const dLon = radians(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 +
+    Math.cos(radians(lat1)) * Math.cos(radians(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+};
 
 const DriverTrips = () => {
   const { t } = useLanguage();
-  const { user, socket, chatUnread } = useAuth();
+  const { socket, chatUnread, emitLocationUpdate } = useAuth();
+  const navigate = useNavigate();
 
   const [trips, setTrips] = useState([]);
+  const [currentLocation, setCurrentLocation] = useState(null);
+  const [clockNow, setClockNow] = useState(Date.now());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [activeTab, setActiveTab] = useState('all');
@@ -34,11 +88,13 @@ const DriverTrips = () => {
   useEffect(() => {
     setPage(1);
     fetchTrips();
+    const refreshTimer = setInterval(() => fetchTrips(true), 15000);
+    return () => clearInterval(refreshTimer);
   }, [activeTab]);
 
-  const fetchTrips = async () => {
+  const fetchTrips = async (backgroundRefresh = false) => {
     try {
-      setLoading(true);
+      if (!backgroundRefresh) setLoading(true);
       const params = activeTab !== 'all' ? { status: activeTab } : {};
       const res = await ridesAPI.driverTrips(params);
       const regularTrips = res.data?.trips || [];
@@ -63,7 +119,7 @@ const DriverTrips = () => {
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load trips');
     } finally {
-      setLoading(false);
+      if (!backgroundRefresh) setLoading(false);
     }
   };
 
@@ -77,7 +133,42 @@ const DriverTrips = () => {
     });
   };
 
-  const ACTIVE_STATUSES = ['driver_arriving', 'driver_arrived', 'in_progress'];
+  const activeTrip = trips.find(trip => ACTIVE_STATUSES.includes(trip.status));
+  const activeTripId = activeTrip?._id;
+
+  useEffect(() => {
+    if (!activeTripId || !navigator.geolocation) return undefined;
+    const watchId = navigator.geolocation.watchPosition(
+      position => {
+        const coordinates = [position.coords.longitude, position.coords.latitude];
+        setCurrentLocation([position.coords.latitude, position.coords.longitude]);
+        emitLocationUpdate(coordinates, activeTripId);
+      },
+      error => console.error('Geolocation error:', error),
+      { enableHighAccuracy: true, maximumAge: 10000 }
+    );
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [activeTripId, emitLocationUpdate]);
+
+  useEffect(() => {
+    if (activeTrip?.status !== 'in_progress') return undefined;
+    const timerId = setInterval(() => setClockNow(Date.now()), 1000);
+    return () => clearInterval(timerId);
+  }, [activeTrip?._id, activeTrip?.status]);
+
+  const activeTarget = activeTrip
+    ? getLocationCoordinates(activeTrip.status === 'in_progress' ? activeTrip.dropoffLocation : activeTrip.pickupLocation)
+    : null;
+  const activeDistanceKm = currentLocation && activeTarget
+    ? getDistanceKm(currentLocation, activeTarget)
+    : null;
+  const activeEtaMinutes = activeDistanceKm === null
+    ? null
+    : Math.max(1, Math.ceil(activeDistanceKm / (activeTrip?.rideType === 'intercity' ? 60 : 25) * 60));
+  const activeDurationMinutes = activeTrip?.startTime
+    ? Math.max(0, Math.floor((clockNow - new Date(activeTrip.startTime).getTime()) / 60000))
+    : null;
+
   const sortedTrips = [...trips].sort((a, b) => {
     const aActive = ACTIVE_STATUSES.includes(a.status) ? 0 : 1;
     const bActive = ACTIVE_STATUSES.includes(b.status) ? 0 : 1;
@@ -130,11 +221,11 @@ const DriverTrips = () => {
               <div className="driver-trip-route">
                 <div className="trip-point">
                   <div className="loc-dot pickup" />
-                  <span>{trip.pickup?.address || 'Pickup'}</span>
+                  <span>{trip.pickup?.address || trip.pickupLocation?.address || 'Pickup'}</span>
                 </div>
                 <div className="trip-point">
                   <div className="loc-dot dropoff" />
-                  <span>{trip.dropoff?.address || 'Dropoff'}</span>
+                  <span>{trip.dropoff?.address || trip.dropoffLocation?.address || 'Dropoff'}</span>
                 </div>
                 <div className="driver-trip-date">
                   <FaCalendar /> {formatDate(trip.createdAt)}
@@ -156,7 +247,7 @@ const DriverTrips = () => {
                   <span className="status-badge ongoing-badge">ONGOING</span>
                 )}
                 <span className={`status-badge ${trip.status}`}>
-                  {trip.status}
+                  {formatTripStatus(trip.status)}
                 </span>
                 <button
                   className="driver-chat-btn"
@@ -175,6 +266,33 @@ const DriverTrips = () => {
                   )}
                 </button>
               </div>
+              {ACTIVE_STATUSES.includes(trip.status) && (
+                <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 10, background: 'var(--bg-secondary)', color: 'var(--text-secondary)', fontSize: 13 }}>
+                  <strong style={{ color: 'var(--primary)' }}>{getNextStep(trip.status)}</strong>
+                  {trip._id === activeTripId && activeDistanceKm !== null && (
+                    <div style={{ marginTop: 5 }}>
+                      Approx. {activeDistanceKm < 1
+                        ? `${Math.round(activeDistanceKm * 1000)} m`
+                        : `${activeDistanceKm.toFixed(1)} km`} to {trip.status === 'in_progress' ? 'drop-off' : 'pickup'}
+                      {activeEtaMinutes !== null && ` · about ${activeEtaMinutes} min`}
+                    </div>
+                  )}
+                  {trip._id === activeTripId && trip.status === 'in_progress' && activeDurationMinutes !== null && (
+                    <div style={{ marginTop: 4 }}>Trip time: {activeDurationMinutes} min</div>
+                  )}
+                  {trip._id === activeTripId && trip.status === 'in_progress' && Number.isFinite(Number(trip.actualDistance)) && (
+                    <div style={{ marginTop: 4 }}>Distance traveled: {Number(trip.actualDistance).toFixed(1)} km</div>
+                  )}
+                  <button
+                    type="button"
+                    className="driver-chat-btn"
+                    onClick={() => navigate('/driver')}
+                    style={{ marginTop: 8 }}
+                  >
+                    Continue trip
+                  </button>
+                </div>
+              )}
             </Card>
           ))}
         </div>
@@ -209,30 +327,103 @@ const DriverTrips = () => {
           socket={socket}
           role="driver"
           tripStatus={chatTrip.status}
-          route={chatTrip.pickup?.address && chatTrip.dropoff?.address ? `${chatTrip.pickup.address} → ${chatTrip.dropoff.address}` : ''}
+          route={
+            (chatTrip.pickup?.address || chatTrip.pickupLocation?.address) &&
+            (chatTrip.dropoff?.address || chatTrip.dropoffLocation?.address)
+              ? `${chatTrip.pickup?.address || chatTrip.pickupLocation.address} → ${chatTrip.dropoff?.address || chatTrip.dropoffLocation.address}`
+              : ''
+          }
         />
       )}
 
       <Modal isOpen={showDetailModal} onClose={() => setShowDetailModal(false)} title={t('driver.tripDetails') || 'Trip Details'}>
         {selectedTrip && (
-          <div className="detail-modal-content">
-            <div className="detail-row"><span className="detail-key">{t('admin.status') || 'Status'}</span><span className="detail-val"><StatusBadge status={selectedTrip.status} /></span></div>
-            {selectedTrip.isVehicleTrip && (
-              <div className="detail-row"><span className="detail-key">Ride Type</span><span className="detail-val" style={{ fontWeight: 600, color: 'var(--primary)' }}>Shared Ride</span></div>
-            )}
-            <div className="detail-row"><span className="detail-key">{t('admin.pickup') || 'Pickup'}</span><span className="detail-val">{selectedTrip.pickup?.address || selectedTrip.pickupLocation?.address || 'N/A'}</span></div>
-            <div className="detail-row"><span className="detail-key">{t('admin.dropoff') || 'Dropoff'}</span><span className="detail-val">{selectedTrip.dropoff?.address || selectedTrip.dropoffLocation?.address || 'N/A'}</span></div>
-            <div className="detail-row"><span className="detail-key">{t('admin.passenger') || 'Passenger'}</span><span className="detail-val">{selectedTrip.passenger?.firstName} {selectedTrip.passenger?.lastName}</span></div>
-            <div className="detail-row"><span className="detail-key">{t('admin.fare') || 'Fare'}</span><span className="detail-val">ETB {(selectedTrip.fare?.totalFare || selectedTrip.fare?.total || 0).toLocaleString()}</span></div>
+          <div className="driver-trip-detail">
+            <div className="driver-trip-detail__status">
+              <div>
+                <span className="driver-trip-detail__eyebrow">{t('admin.status') || 'Trip status'}</span>
+                <strong>{formatTripStatus(selectedTrip.status)}</strong>
+              </div>
+              <Badge variant={getTripStatusVariant(selectedTrip.status)} dot>
+                {formatTripStatus(selectedTrip.status)}
+              </Badge>
+            </div>
+
+            <div className="driver-trip-detail__route">
+              <div className="driver-trip-detail__stop driver-trip-detail__stop--pickup">
+                <span className="driver-trip-detail__stop-icon"><FaMapMarkerAlt /></span>
+                <div className="driver-trip-detail__stop-copy">
+                  <span>{t('admin.pickup') || 'Pickup'}</span>
+                  <strong>{selectedTrip.pickup?.address || selectedTrip.pickupLocation?.address || 'N/A'}</strong>
+                </div>
+              </div>
+              <div className="driver-trip-detail__route-line" />
+              <div className="driver-trip-detail__stop driver-trip-detail__stop--dropoff">
+                <span className="driver-trip-detail__stop-icon"><FaMapMarkerAlt /></span>
+                <div className="driver-trip-detail__stop-copy">
+                  <span>{t('admin.dropoff') || 'Dropoff'}</span>
+                  <strong>{selectedTrip.dropoff?.address || selectedTrip.dropoffLocation?.address || 'N/A'}</strong>
+                </div>
+              </div>
+            </div>
+
+            <div className="driver-trip-detail__summary">
+              <div className="driver-trip-detail__info">
+                <span className="driver-trip-detail__info-icon"><FaUser /></span>
+                <div>
+                  <span className="driver-trip-detail__eyebrow">{t('admin.passenger') || 'Passenger'}</span>
+                  <strong>
+                    {`${selectedTrip.passenger?.firstName || ''} ${selectedTrip.passenger?.lastName || ''}`.trim() || 'Passenger'}
+                  </strong>
+                </div>
+              </div>
+              <div className="driver-trip-detail__info driver-trip-detail__info--fare">
+                <span className="driver-trip-detail__info-icon"><FaMoneyBillWave /></span>
+                <div>
+                  <span className="driver-trip-detail__eyebrow">{t('admin.fare') || 'Fare'}</span>
+                  <strong>ETB {formatFare(selectedTrip.fare?.totalFare ?? selectedTrip.fare?.total ?? 0)}</strong>
+                </div>
+              </div>
+            </div>
+
+            <div className="driver-trip-detail__date">
+              <FaCalendar />
+              <div>
+                <span className="driver-trip-detail__eyebrow">{t('admin.date') || 'Trip date'}</span>
+                <strong>
+                  {selectedTrip.createdAt && !Number.isNaN(new Date(selectedTrip.createdAt).getTime())
+                    ? new Date(selectedTrip.createdAt).toLocaleString()
+                    : 'N/A'}
+                </strong>
+              </div>
+            </div>
+
             {selectedTrip.isVehicleTrip && selectedTrip.vehicleTrip && (
-              <>
-                <div className="detail-row"><span className="detail-key">Vehicle</span><span className="detail-val">{selectedTrip.vehicleTrip.vehicle?.plateNumber || 'N/A'} ({selectedTrip.vehicleTrip.vehicle?.vehicleType || 'N/A'})</span></div>
-                <div className="detail-row"><span className="detail-key">Seats Occupied</span><span className="detail-val">{selectedTrip.vehicleTrip.seats?.filter(s => s.status === 'occupied' || s.status === 'reserved').length || 0} of {selectedTrip.vehicleTrip.seats?.length || 0}</span></div>
-              </>
+              <div className="driver-trip-detail__extras">
+                <div>
+                  <FaCar />
+                  <span>
+                    {selectedTrip.vehicleTrip.vehicle?.plateNumber || 'N/A'}
+                    {' · '}
+                    {selectedTrip.vehicleTrip.vehicle?.vehicleType || 'Shared Ride'}
+                  </span>
+                </div>
+                <div>
+                  <FaUsers />
+                  <span>
+                    {selectedTrip.vehicleTrip.seats?.filter(seat => seat.status === 'occupied' || seat.status === 'reserved').length || 0}
+                    {' of '}
+                    {selectedTrip.vehicleTrip.seats?.length || 0} seats
+                  </span>
+                </div>
+              </div>
             )}
-            <div className="detail-row"><span className="detail-key">{t('admin.date') || 'Date'}</span><span className="detail-val">{new Date(selectedTrip.createdAt).toLocaleString()}</span></div>
+
             {selectedTrip.rating?.driver && (
-              <div className="detail-row"><span className="detail-key">{t('admin.rating') || 'Rating'}</span><span className="detail-val"><FaStar style={{ color: '#f59e0b' }} /> {selectedTrip.rating.driver}</span></div>
+              <div className="driver-trip-detail__rating">
+                <FaStar />
+                <span>{t('admin.rating') || 'Rating'}: {selectedTrip.rating.driver}</span>
+              </div>
             )}
           </div>
         )}
