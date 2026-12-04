@@ -1,9 +1,9 @@
-const CACHE_NAME = 'dirs-v10';
-const STATIC_CACHE = 'dirs-static-v10';
-const API_CACHE = 'dirs-api-v10';
-const IMAGE_CACHE = 'dirs-images-v10';
+const STATIC_CACHE = 'dirs-static-v11';
+const API_CACHE = 'dirs-api-v11';
+const IMAGE_CACHE = 'dirs-images-v11';
 
 const STATIC_ASSETS = [
+  '/index.html',
   '/leaflet.css',
   '/manifest.json',
   '/icon-192.png',
@@ -18,6 +18,8 @@ self.addEventListener('install', (event) => {
           cache.add(url).catch(err => console.warn('SW cache skip:', url, err))
         )
       );
+    }).catch((error) => {
+      console.warn('SW install cache unavailable:', error);
     })
   );
   self.skipWaiting();
@@ -25,17 +27,19 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
+    Promise.all([
+      caches.keys().then((cacheNames) => Promise.all(
         cacheNames.map((name) => {
           if (name !== STATIC_CACHE && name !== API_CACHE && name !== IMAGE_CACHE) {
             return caches.delete(name);
           }
         })
-      );
+      )),
+      self.clients.claim()
+    ]).catch((error) => {
+      console.warn('SW activation cleanup failed:', error);
     })
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
@@ -72,11 +76,10 @@ self.addEventListener('fetch', (event) => {
 });
 
 async function staleWhileRevalidate(request, cacheName) {
-  const cache = await caches.open(cacheName);
-  const cached = await cache.match(request);
-  const networkPromise = fetch(request).then((response) => {
+  const cached = await matchCached(request, cacheName);
+  const networkPromise = fetch(request).then(async (response) => {
     if (response.ok) {
-      cache.put(request, response.clone());
+      await storeCached(request, response.clone(), cacheName);
     }
     return response;
   }).catch(() => cached || new Response('', { status: 408 }));
@@ -86,17 +89,39 @@ async function staleWhileRevalidate(request, cacheName) {
 }
 
 async function networkFirst(request, cacheName) {
-  const cache = await caches.open(cacheName);
   try {
     const response = await fetch(request);
     if (response.ok) {
-      cache.put(request, response.clone());
+      await storeCached(request, response.clone(), cacheName);
     }
     return response;
   } catch {
-    const cached = await cache.match(request);
+    const cached = await matchCached(request, cacheName);
     if (cached) return cached;
+    if (request.mode === 'navigate') {
+      const appShell = await matchCached('/index.html', STATIC_CACHE);
+      if (appShell) return appShell;
+    }
     return new Response('', { status: 408 });
+  }
+}
+
+async function matchCached(request, cacheName) {
+  try {
+    const cache = await caches.open(cacheName);
+    return await cache.match(request);
+  } catch (error) {
+    console.warn('SW cache read failed:', cacheName, error);
+    return undefined;
+  }
+}
+
+async function storeCached(request, response, cacheName) {
+  try {
+    const cache = await caches.open(cacheName);
+    await cache.put(request, response);
+  } catch (error) {
+    console.warn('SW cache write failed:', cacheName, error);
   }
 }
 
@@ -127,12 +152,11 @@ async function networkFirstWithCache(request) {
   try {
     const response = await fetch(request);
     if (response.ok && request.method === 'GET') {
-      const cache = await caches.open(API_CACHE);
-      cache.put(request, response.clone());
+      await storeCached(request, response.clone(), API_CACHE);
     }
     return response;
   } catch {
-    const cached = await caches.match(request);
+    const cached = await matchCached(request, API_CACHE);
     if (cached) return cached;
     return new Response(JSON.stringify({
       error: 'Offline',
