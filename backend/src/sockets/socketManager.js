@@ -8,6 +8,7 @@ const SuspiciousActivity = require('../models/SuspiciousActivity');
 const logger = require('../config/logger');
 
 let io;
+const DRIVER_DISCONNECT_GRACE_MS = 30000;
 
 const initializeSocket = (server) => {
   io = socketIo(server, {
@@ -364,15 +365,20 @@ const initializeSocket = (server) => {
       });
     });
 
-    socket.on('disconnect', async () => {
+    socket.on('disconnect', () => {
       logger.info(`Socket disconnected: ${socket.userId}`);
-      try {
-        await User.findByIdAndUpdate(socket.userId, {
-          isOnline: false,
-          'currentLocation.updatedAt': new Date()
-        });
-        if (socket.userRole === 'driver') {
-          const driver = await Driver.findOne({ user: socket.userId });
+      const disconnectedUserId = socket.userId;
+      const disconnectedRole = socket.userRole;
+
+      setTimeout(async () => {
+        try {
+          const connectedSockets = await io.in(`user_${disconnectedUserId}`).fetchSockets();
+          if (connectedSockets.length > 0) return;
+
+          await User.findByIdAndUpdate(disconnectedUserId, { isOnline: false });
+          if (disconnectedRole !== 'driver') return;
+
+          const driver = await Driver.findOne({ user: disconnectedUserId });
           const activeTrip = driver?.currentTrip
             ? await Trip.findOne({
                 _id: driver.currentTrip,
@@ -381,11 +387,11 @@ const initializeSocket = (server) => {
             : null;
           const update = { isOnline: false, isAvailable: false };
           if (!activeTrip) update.currentTrip = null;
-          await Driver.updateOne({ user: socket.userId }, update);
+          await Driver.updateOne({ user: disconnectedUserId }, update);
+        } catch (error) {
+          logger.error('Disconnect update error', { error: error.message, socketId: socket.id });
         }
-      } catch (error) {
-        logger.error('Disconnect update error', { error: error.message, socketId: socket.id });
-      }
+      }, DRIVER_DISCONNECT_GRACE_MS);
     });
   });
 

@@ -123,6 +123,33 @@ const DriverDashboard = () => {
   const [intendedDestination, setIntendedDestination] = useState(user?.intendedDestination?.city || null);
   const [currentArea, setCurrentArea] = useState(user?.currentArea?.name || null);
   const [showReportSection, setShowReportSection] = useState(false);
+  const availabilityRef = useRef(null);
+
+  availabilityRef.current = {
+    isOnline,
+    currentLocation,
+    serviceType,
+    intendedDestination,
+    currentArea
+  };
+
+  const syncOnlineAvailability = useCallback((coordinates) => {
+    const availability = availabilityRef.current;
+    if (!availability?.isOnline) return;
+
+    const location = coordinates || availability.currentLocation;
+    if (!Array.isArray(location) || location.length < 2) return;
+
+    authAPI.updateDriverStatus(
+      true,
+      [location[1], location[0]],
+      availability.serviceType,
+      availability.intendedDestination,
+      availability.currentArea ? { name: availability.currentArea } : null
+    ).catch(error => {
+      console.error('Failed to restore driver availability after reconnect:', error);
+    });
+  }, []);
 
   activeTripIdRef.current = activeTrip?._id || null;
   const [reportCategory, setReportCategory] = useState('');
@@ -192,6 +219,13 @@ const DriverDashboard = () => {
     }
   }, [user]);
 
+  useEffect(() => {
+    if (!socket) return undefined;
+    socket.on('connect', syncOnlineAvailability);
+    if (socket.connected) syncOnlineAvailability();
+    return () => socket.off('connect', syncOnlineAvailability);
+  }, [socket, syncOnlineAvailability]);
+
   const loadNotifications = useCallback(() => {
     notificationsAPI.get({ limit: 20 }).then((res) => {
       const d = res.data || {};
@@ -235,6 +269,7 @@ const DriverDashboard = () => {
           const coords = [pos.coords.latitude, pos.coords.longitude];
           setMapCenter(coords);
           setCurrentLocation(coords);
+          syncOnlineAvailability(coords);
         },
         () => {},
         { enableHighAccuracy: true, timeout: 5000 }
@@ -246,7 +281,7 @@ const DriverDashboard = () => {
         watchIdRef.current = null;
       }
     };
-  }, []);
+  }, [syncOnlineAvailability]);
 
   useEffect(() => {
     if (newRideRequest) {
@@ -355,16 +390,28 @@ const DriverDashboard = () => {
     } catch { toast.error('Failed to update area'); }
   }, [toast]);
 
-  const toggleOnline = useCallback(() => {
+  const toggleOnline = useCallback(async () => {
     const newStatus = !isOnline;
     if (newStatus && serviceType === 'intercity' && !intendedDestination) {
       toast.error('Please select a destination city before going online for intercity');
       return;
     }
+    const coords = currentLocation || mapCenter;
+    try {
+      await authAPI.updateDriverStatus(
+        newStatus,
+        [coords[1], coords[0]],
+        serviceType,
+        intendedDestination,
+        currentArea ? { name: currentArea } : null
+      );
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Could not update your online status');
+      return;
+    }
+
     setIsOnline(newStatus);
     setUser(prev => prev ? { ...prev, isOnline: newStatus } : prev);
-    const coords = mapCenter;
-    authAPI.updateDriverStatus(newStatus, [coords[1], coords[0]], serviceType, intendedDestination, currentArea ? { name: currentArea } : null).catch(() => {});
     if (newStatus) {
       toast.success(`You are now ONLINE for ${serviceType === 'intra_city' ? 'Intra-City' : 'Intercity'} rides!`);
       fetchData();
@@ -388,7 +435,7 @@ const DriverDashboard = () => {
         setWatchId(null);
       }
     }
-  }, [isOnline, watchId, emitLocationUpdate, toast, mapCenter, serviceType, intendedDestination, currentArea, setUser]);
+  }, [isOnline, watchId, emitLocationUpdate, toast, mapCenter, currentLocation, serviceType, intendedDestination, currentArea, setUser]);
 
   const handleAcceptRide = async (rideId) => {
     try {
