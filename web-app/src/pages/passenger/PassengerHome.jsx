@@ -13,6 +13,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import FlexibleMap from '../../components/common/FlexibleMap';
 import INTERCITY_DESTINATIONS_RAW from '../../constants/intercityDestinations';
+import { isWithinDireDawa } from '../../utils/rideLocation';
 import { placesAPI } from '../../services/api';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
@@ -159,14 +160,7 @@ const INTERCITY_PLACES = INTERCITY_DESTINATIONS_RAW.map(d => ({
   key: d.key,
 }));
 
-const isWithinDireDawa = (label, coords) => {
-  if (label && label.toLowerCase().includes('dire dawa')) return true;
-  if (coords && coords.length === 2) {
-    const [lat, lon] = coords;
-    return lat >= 9.55 && lat <= 9.66 && lon >= 41.80 && lon <= 41.92;
-  }
-  return false;
-};
+const DIRE_DAWA_PLACE_LABELS = DIRE_DAWA_PLACES.map(place => place.label);
 
 const PassengerHome = () => {
   const { t } = useLanguage();
@@ -244,7 +238,7 @@ const PassengerHome = () => {
 
   useEffect(() => {
     if (dropoff) {
-      setRideType(isWithinDireDawa(dropoff, dropoffCoords) ? 'intraCity' : 'intercity');
+      setRideType(isWithinDireDawa(dropoff, dropoffCoords, DIRE_DAWA_PLACE_LABELS) ? 'intraCity' : 'intercity');
       setBookingStep(prev => Math.max(prev, 2));
     }
   }, [dropoff, dropoffCoords]);
