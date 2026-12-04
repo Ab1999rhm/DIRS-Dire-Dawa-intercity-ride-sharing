@@ -135,6 +135,89 @@ describe('Admin safety endpoints', () => {
   });
 });
 
+describe('Admin system configuration endpoints', () => {
+  it('creates a Polygon service zone and saves pricing for it', async () => {
+    const zoneResponse = await request(app)
+      .post('/api/admin/config/zones')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'E2E pricing zone',
+        zoneType: 'city',
+        boundaries: {
+          type: 'Polygon',
+          coordinates: [[[42.09, 9.58], [42.12, 9.58], [42.12, 9.61], [42.09, 9.61], [42.09, 9.58]]]
+        },
+        centerPoint: { type: 'Point', coordinates: [42.105, 9.595] }
+      });
+
+    expect(zoneResponse.statusCode).toBe(200);
+    expect(zoneResponse.body.zone.boundaries.coordinates).toHaveLength(1);
+    expect(zoneResponse.body.zone.boundaries.coordinates[0][0]).toEqual([42.09, 9.58]);
+
+    const createResponse = await request(app)
+      .post('/api/admin/config/pricing')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        zoneId: zoneResponse.body.zone._id,
+        vehicleType: 'car',
+        baseFare: 60,
+        perKmRate: 16,
+        minimumFare: 60
+      });
+
+    expect(createResponse.statusCode).toBe(200);
+    expect(createResponse.body.config.zoneId.toString()).toBe(zoneResponse.body.zone._id);
+
+    const updateResponse = await request(app)
+      .put(`/api/admin/config/pricing/${createResponse.body.config._id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ baseFare: 75 });
+
+    expect(updateResponse.statusCode).toBe(200);
+    expect(updateResponse.body.config.baseFare).toBe(75);
+    const AuditLog = require('../src/models/AuditLog');
+    expect(await AuditLog.countDocuments({
+      entityType: 'pricing',
+      entityId: createResponse.body.config._id,
+      action: 'update'
+    })).toBe(1);
+
+    const missingResponse = await request(app)
+      .put('/api/admin/config/pricing/64b000000000000000000000')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ baseFare: 80 });
+    expect(missingResponse.statusCode).toBe(404);
+  });
+
+  it('reads and updates localization settings with a numeric version', async () => {
+    const initialResponse = await request(app)
+      .get('/api/admin/config/localization')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(initialResponse.statusCode).toBe(200);
+    expect(initialResponse.body.config).toBeNull();
+
+    const createResponse = await request(app)
+      .put('/api/admin/config/localization')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ languages: [{ code: 'en', name: 'English' }] });
+    expect(createResponse.statusCode).toBe(200);
+    expect(createResponse.body.config.version).toBe(1);
+
+    const updateResponse = await request(app)
+      .put('/api/admin/config/localization')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ languages: [{ code: 'en', name: 'English', nativeName: 'English' }] });
+    expect(updateResponse.statusCode).toBe(200);
+    expect(updateResponse.body.config.version).toBe(2);
+
+    const getResponse = await request(app)
+      .get('/api/admin/config/localization')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(getResponse.statusCode).toBe(200);
+    expect(getResponse.body.config.languages[0].name).toBe('English');
+  });
+});
+
 describe('End-to-End Ride Lifecycle', () => {
   let rideRequestId;
   let tripId;
@@ -300,6 +383,86 @@ describe('End-to-End Ride Lifecycle', () => {
     expect(durationResponse.body.avgDuration).toBe(30);
     expect(distanceResponse.statusCode).toBe(200);
     expect(distanceResponse.body.avgDistance).toBe(12);
+  });
+
+  it('uses saved trip and payment records for analytics and selected report dates', async () => {
+    const Trip = require('../src/models/Trip');
+    const Payment = require('../src/models/Payment');
+    const driver = await Driver.findOne({ user: driverUser._id });
+    const vehicle = await Vehicle.findOne({ driver: driver._id });
+    const createdAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+    const trips = await Promise.all([
+      Trip.create({
+        rideRequest: rideRequestId,
+        passenger: passengerUser._id,
+        driver: driver._id,
+        vehicle: vehicle._id,
+        status: 'completed',
+        createdAt,
+        fare: { totalFare: 200, surgeMultiplier: 2 }
+      }),
+      Trip.create({
+        rideRequest: rideRequestId,
+        passenger: passengerUser._id,
+        driver: driver._id,
+        vehicle: vehicle._id,
+        status: 'completed',
+        createdAt,
+        fare: { totalFare: 100, surgeMultiplier: 1 }
+      })
+    ]);
+
+    const payments = await Promise.all(trips.map((trip, index) => Payment.create({
+      trip: trip._id,
+      passenger: passengerUser._id,
+      driver: driver._id,
+      amount: index === 0 ? 200 : 100,
+      method: 'cash',
+      status: 'completed',
+      createdAt
+    })));
+    await Promise.all(trips.map((trip, index) => Trip.updateOne({ _id: trip._id }, { payment: payments[index]._id })));
+    await Promise.all([
+      Payment.create({
+        passenger: passengerUser._id,
+        amount: 50,
+        method: 'cash',
+        status: 'pending',
+        type: 'trip_payment',
+        createdAt
+      }),
+      Payment.create({
+        passenger: passengerUser._id,
+        amount: 500,
+        method: 'wallet',
+        status: 'completed',
+        type: 'top_up',
+        createdAt
+      })
+    ]);
+
+    const range = {
+      startDate: new Date(createdAt.getTime() - 1000).toISOString(),
+      endDate: new Date(createdAt.getTime() + 1000).toISOString()
+    };
+    const auth = { Authorization: `Bearer ${adminToken}` };
+    const [revenueResponse, surgeResponse, dailyResponse, weeklyResponse, activityResponse] = await Promise.all([
+      request(app).get('/api/admin/analytics/revenue/trends').query(range).set(auth),
+      request(app).get('/api/admin/analytics/revenue/surge-impact').query(range).set(auth),
+      request(app).get('/api/admin/reports/daily').query(range).set(auth),
+      request(app).get('/api/admin/reports/weekly').query(range).set(auth),
+      request(app).get('/api/admin/analytics/users/activity').query(range).set(auth)
+    ]);
+
+    expect(revenueResponse.statusCode).toBe(200);
+    expect(revenueResponse.body.totalRevenue).toBe(300);
+    expect(surgeResponse.statusCode).toBe(200);
+    expect(surgeResponse.body.surge.count).toBe(1);
+    expect(surgeResponse.body.normal.count).toBe(1);
+    expect(surgeResponse.body.surgeImpact).toBe('100.00');
+    expect(dailyResponse.body.summary).toMatchObject({ totalTrips: 2, completedTrips: 2, totalRevenue: 300 });
+    expect(weeklyResponse.body.summary).toMatchObject({ totalTrips: 2, completedTrips: 2, totalRevenue: 300 });
+    expect(activityResponse.body.activeUsers).toBe(1);
   });
 
   it('credits the driver wallet for an explicitly enabled local Chapa demo and excludes pending payments from earnings history', async () => {

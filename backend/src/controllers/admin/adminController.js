@@ -3705,6 +3705,7 @@ exports.getRevenueTrends = asyncHandler(async (req, res) => {
   
   const payments = await Payment.find({
     status: 'completed',
+    type: 'trip_payment',
     ...(Object.keys(dateFilter).length > 0 ? { createdAt: dateFilter } : {})
   });
   
@@ -3838,7 +3839,7 @@ exports.getSurgePricingImpact = asyncHandler(async (req, res) => {
   
   trips.forEach(trip => {
     const fare = trip.payment?.amount || trip.fare?.totalFare || 0;
-    if (trip.surgeMultiplier && trip.surgeMultiplier > 1) {
+    if (trip.fare?.surgeMultiplier > 1) {
       surgeRevenue += fare;
       surgeCount += 1;
     } else {
@@ -3850,7 +3851,9 @@ exports.getSurgePricingImpact = asyncHandler(async (req, res) => {
   res.json({
     surge: { revenue: surgeRevenue, count: surgeCount, avgFare: surgeCount > 0 ? surgeRevenue / surgeCount : 0 },
     normal: { revenue: normalRevenue, count: normalCount, avgFare: normalCount > 0 ? normalRevenue / normalCount : 0 },
-    surgeImpact: surgeCount > 0 ? ((surgeRevenue / normalRevenue) * 100).toFixed(2) : 0
+    surgeImpact: surgeCount > 0 && normalCount > 0 && normalRevenue > 0
+      ? (((surgeRevenue / surgeCount) / (normalRevenue / normalCount) - 1) * 100).toFixed(2)
+      : 0
   });
 });
 
@@ -4009,11 +4012,11 @@ exports.getUserActivity = asyncHandler(async (req, res) => {
   if (period === 'month') startDate.setMonth(startDate.getMonth() - 1);
   const dateFilter = buildDateFilter(requestedStart, endDate) || { $gte: startDate };
   
-  const activeUsers = await User.countDocuments({
-    lastSeen: dateFilter
-  });
-  
-  const totalUsers = await User.countDocuments();
+  const [activePassengers, totalUsers] = await Promise.all([
+    Trip.distinct('passenger', { createdAt: dateFilter }),
+    User.countDocuments({ role: 'passenger' })
+  ]);
+  const activeUsers = activePassengers.length;
   const activityRate = totalUsers > 0 ? ((activeUsers / totalUsers) * 100).toFixed(2) : 0;
   
   res.json({ activeUsers, totalUsers, activityRate });
@@ -4041,8 +4044,8 @@ exports.getUserDemographics = asyncHandler(async (req, res) => {
       demographics.ageGroups[ageGroup] = (demographics.ageGroups[ageGroup] || 0) + 1;
     }
     
-    if (user.currentLocation?.coordinates) {
-      const area = 'Dire Dawa';
+    const area = user.currentArea?.name?.trim();
+    if (area) {
       demographics.locations[area] = (demographics.locations[area] || 0) + 1;
     }
     
@@ -4251,17 +4254,23 @@ exports.getDriverChurn = asyncHandler(async (req, res) => {
   if (period === 'month') startDate.setMonth(startDate.getMonth() - 1);
   if (period === 'year') startDate.setFullYear(startDate.getFullYear() - 1);
   
-  const inactiveDrivers = await Driver.find({
-    lastActive: { $lt: startDate }
-  }).populate('user');
-  
-  const totalDrivers = await Driver.countDocuments();
+  const [drivers, activeDriverIds, lastActivities] = await Promise.all([
+    Driver.find({}).populate('user'),
+    Trip.distinct('driver', { createdAt: { $gte: startDate } }),
+    Trip.aggregate([
+      { $group: { _id: '$driver', lastActive: { $max: '$createdAt' } } }
+    ])
+  ]);
+  const activeDriverIdSet = new Set(activeDriverIds.map(id => id.toString()));
+  const lastActivityByDriver = new Map(lastActivities.map(activity => [activity._id.toString(), activity.lastActive]));
+  const inactiveDrivers = drivers.filter(driver => !activeDriverIdSet.has(driver._id.toString()));
+  const totalDrivers = drivers.length;
   const churnRate = totalDrivers > 0 ? ((inactiveDrivers.length / totalDrivers) * 100).toFixed(2) : 0;
   
   const churnedDrivers = inactiveDrivers.map(driver => ({
     driverId: driver._id,
     driverName: driver.user ? `${driver.user.firstName} ${driver.user.lastName}` : 'Unknown',
-    lastActive: driver.lastActive,
+    lastActive: lastActivityByDriver.get(driver._id.toString()) || null,
     totalTrips: driver.totalTrips
   }));
   
@@ -4473,6 +4482,7 @@ exports.getCommissionCollectionRate = asyncHandler(async (req, res) => {
   
   const payments = await Payment.find({
     status: 'completed',
+    type: 'trip_payment',
     ...dateQ(startDate, endDate)
   });
   
@@ -4539,6 +4549,7 @@ exports.getPaymentMethodDistribution = asyncHandler(async (req, res) => {
   
   const payments = await Payment.find({
     status: 'completed',
+    type: 'trip_payment',
     ...dateQ(startDate, endDate)
   });
   
@@ -4629,17 +4640,20 @@ exports.getAPIResponseTime = asyncHandler(async (req, res) => {
 
 // Reports
 exports.generateDailyReport = asyncHandler(async (req, res) => {
-  const { date } = req.query;
-  const targetDate = date ? new Date(date) : new Date();
-  targetDate.setHours(0, 0, 0, 0);
-  const nextDay = new Date(targetDate);
-  nextDay.setDate(nextDay.getDate() + 1);
+  const { date, startDate: requestedStart, endDate: requestedEnd } = req.query;
+  const targetDate = requestedStart ? new Date(requestedStart) : date ? new Date(date) : new Date();
+  if (!requestedStart) targetDate.setHours(0, 0, 0, 0);
+  const endDate = requestedEnd ? new Date(requestedEnd) : new Date(targetDate.getTime() + 24 * 60 * 60 * 1000);
+  const dateFilter = {
+    ...(Number.isNaN(targetDate.getTime()) ? {} : { $gte: targetDate }),
+    ...(Number.isNaN(endDate.getTime()) ? {} : { $lte: endDate })
+  };
   
   const [trips, payments, users, drivers] = await Promise.all([
-    Trip.find({ createdAt: { $gte: targetDate, $lt: nextDay } }),
-    Payment.find({ createdAt: { $gte: targetDate, $lt: nextDay } }),
-    User.countDocuments({ createdAt: { $gte: targetDate, $lt: nextDay } }),
-    Driver.countDocuments({ createdAt: { $gte: targetDate, $lt: nextDay } })
+    Trip.find({ createdAt: dateFilter }),
+    Payment.find({ createdAt: dateFilter, status: 'completed', type: 'trip_payment' }),
+    User.countDocuments({ createdAt: dateFilter }),
+    Driver.countDocuments({ createdAt: dateFilter })
   ]);
   
   const completedTrips = trips.filter(t => t.status === 'completed').length;
@@ -4648,6 +4662,7 @@ exports.generateDailyReport = asyncHandler(async (req, res) => {
   
   res.json({
     date: targetDate,
+    period: { startDate: targetDate, endDate },
     summary: {
       totalTrips: trips.length,
       completedTrips,
@@ -4660,15 +4675,22 @@ exports.generateDailyReport = asyncHandler(async (req, res) => {
 });
 
 exports.generateWeeklyReport = asyncHandler(async (req, res) => {
-  const { weekStart } = req.query;
-  const startDate = weekStart ? new Date(weekStart) : new Date();
-  startDate.setDate(startDate.getDate() - 7);
-  const endDate = new Date();
+  const { weekStart, startDate: requestedStart, endDate: requestedEnd } = req.query;
+  const startDate = requestedStart
+    ? new Date(requestedStart)
+    : weekStart
+      ? new Date(weekStart)
+      : new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  const endDate = requestedEnd ? new Date(requestedEnd) : new Date();
+  const dateFilter = {
+    ...(Number.isNaN(startDate.getTime()) ? {} : { $gte: startDate }),
+    ...(Number.isNaN(endDate.getTime()) ? {} : { $lte: endDate })
+  };
   
   const [trips, payments, users] = await Promise.all([
-    Trip.find({ createdAt: { $gte: startDate, $lte: endDate } }),
-    Payment.find({ createdAt: { $gte: startDate, $lte: endDate } }),
-    User.countDocuments({ createdAt: { $gte: startDate, $lte: endDate } })
+    Trip.find({ createdAt: dateFilter }),
+    Payment.find({ createdAt: dateFilter, status: 'completed', type: 'trip_payment' }),
+    User.countDocuments({ createdAt: dateFilter })
   ]);
   
   const completedTrips = trips.filter(t => t.status === 'completed').length;
@@ -4691,12 +4713,12 @@ exports.generateMonthlyReport = asyncHandler(async (req, res) => {
   const targetYear = year || new Date().getFullYear();
   
   const startDate = new Date(targetYear, targetMonth, 1);
-  const endDate = new Date(targetYear, targetMonth + 1, 0);
+  const endDate = new Date(targetYear, targetMonth + 1, 1);
   
   const [trips, payments, users] = await Promise.all([
-    Trip.find({ createdAt: { $gte: startDate, $lte: endDate } }),
-    Payment.find({ createdAt: { $gte: startDate, $lte: endDate } }),
-    User.countDocuments({ createdAt: { $gte: startDate, $lte: endDate } })
+    Trip.find({ createdAt: { $gte: startDate, $lt: endDate } }),
+    Payment.find({ createdAt: { $gte: startDate, $lt: endDate }, status: 'completed', type: 'trip_payment' }),
+    User.countDocuments({ createdAt: { $gte: startDate, $lt: endDate } })
   ]);
   
   const completedTrips = trips.filter(t => t.status === 'completed').length;
@@ -4719,7 +4741,7 @@ exports.generateCustomReport = asyncHandler(async (req, res) => {
   
   const [trips, payments, users] = await Promise.all([
     Trip.find(dateFilter),
-    Payment.find(dateFilter),
+    Payment.find({ ...dateFilter, status: 'completed', type: 'trip_payment' }),
     User.find(dateFilter)
   ]);
   
@@ -4850,6 +4872,7 @@ exports.getRevenueProjection = asyncHandler(async (req, res) => {
     {
       $match: {
         status: 'completed',
+        type: 'trip_payment',
         createdAt: { $gte: startDate, $lt: new Date(today.getTime() + 24 * 60 * 60 * 1000) }
       }
     },
@@ -4888,9 +4911,9 @@ exports.getPeriodComparison = asyncHandler(async (req, res) => {
   
   const [trips1, payments1, trips2, payments2] = await Promise.all([
     Trip.find({ createdAt: { $gte: new Date(period1Start), $lte: new Date(period1End) } }),
-    Payment.find({ createdAt: { $gte: new Date(period1Start), $lte: new Date(period1End) } }),
+    Payment.find({ status: 'completed', type: 'trip_payment', createdAt: { $gte: new Date(period1Start), $lte: new Date(period1End) } }),
     Trip.find({ createdAt: { $gte: new Date(period2Start), $lte: new Date(period2End) } }),
-    Payment.find({ createdAt: { $gte: new Date(period2Start), $lte: new Date(period2End) } })
+    Payment.find({ status: 'completed', type: 'trip_payment', createdAt: { $gte: new Date(period2Start), $lte: new Date(period2End) } })
   ]);
   
   const revenue1 = payments1.reduce((sum, p) => sum + (p.amount || 0), 0);
@@ -4913,16 +4936,20 @@ exports.getYearOverYear = asyncHandler(async (req, res) => {
   
   const [trips1, payments1, trips2, payments2] = await Promise.all([
     Trip.find({
-      createdAt: { $gte: new Date(currentYear, 0, 1), $lte: new Date(currentYear, 11, 31) }
+      createdAt: { $gte: new Date(currentYear, 0, 1), $lt: new Date(Number(currentYear) + 1, 0, 1) }
     }),
     Payment.find({
-      createdAt: { $gte: new Date(currentYear, 0, 1), $lte: new Date(currentYear, 11, 31) }
+      status: 'completed',
+      type: 'trip_payment',
+      createdAt: { $gte: new Date(currentYear, 0, 1), $lt: new Date(Number(currentYear) + 1, 0, 1) }
     }),
     Trip.find({
-      createdAt: { $gte: new Date(previousYear, 0, 1), $lte: new Date(previousYear, 11, 31) }
+      createdAt: { $gte: new Date(previousYear, 0, 1), $lt: new Date(Number(previousYear) + 1, 0, 1) }
     }),
     Payment.find({
-      createdAt: { $gte: new Date(previousYear, 0, 1), $lte: new Date(previousYear, 11, 31) }
+      status: 'completed',
+      type: 'trip_payment',
+      createdAt: { $gte: new Date(previousYear, 0, 1), $lt: new Date(Number(previousYear) + 1, 0, 1) }
     })
   ]);
   
@@ -6206,6 +6233,9 @@ exports.getPricingConfigs = asyncHandler(async (req, res) => {
 
 exports.updatePricingConfig = asyncHandler(async (req, res) => {
   const oldConfig = await PricingConfig.findById(req.params.id);
+  if (!oldConfig) {
+    return res.status(404).json({ error: 'Pricing config not found' });
+  }
   const config = await PricingConfig.findByIdAndUpdate(
     req.params.id,
     { ...req.body, updatedBy: req.user._id, updatedAt: new Date() },
@@ -6217,6 +6247,9 @@ exports.updatePricingConfig = asyncHandler(async (req, res) => {
 
 exports.deletePricingConfig = asyncHandler(async (req, res) => {
   const config = await PricingConfig.findByIdAndDelete(req.params.id);
+  if (!config) {
+    return res.status(404).json({ error: 'Pricing config not found' });
+  }
   await createAuditLog('pricing', config._id, 'delete', req.user._id, config, null);
   res.json({ message: 'Pricing config deleted' });
 });
@@ -6475,7 +6508,7 @@ exports.updatePerformanceConfig = asyncHandler(async (req, res) => {
   const oldConfig = await PerformanceConfig.findOne({ isActive: true });
   const config = await PerformanceConfig.findOneAndUpdate(
     { isActive: true },
-    { ...req.body, updatedBy: req.user._id, updatedAt: new Date(), version: mongoose.Types.ObjectId() },
+    { ...req.body, updatedBy: req.user._id, updatedAt: new Date(), version: (oldConfig?.version || 0) + 1 },
     { new: true, upsert: true }
   );
   await createAuditLog('performance', config._id, 'update', req.user._id, oldConfig, config);
@@ -6492,7 +6525,7 @@ exports.updateLocalizationConfig = asyncHandler(async (req, res) => {
   const oldConfig = await LocalizationConfig.findOne({ isActive: true });
   const config = await LocalizationConfig.findOneAndUpdate(
     { isActive: true },
-    { ...req.body, updatedBy: req.user._id, updatedAt: new Date(), version: mongoose.Types.ObjectId() },
+    { ...req.body, updatedBy: req.user._id, updatedAt: new Date(), version: (oldConfig?.version || 0) + 1 },
     { new: true, upsert: true }
   );
   await createAuditLog('localization', config._id, 'update', req.user._id, oldConfig, config);
@@ -6637,10 +6670,12 @@ exports.testWebhook = asyncHandler(async (req, res) => {
 // Helper function for audit logging
 async function createAuditLog(entityType, entityId, action, performedBy, previousValues, newValues) {
   try {
+    const previousSnapshot = previousValues?.toObject ? previousValues.toObject() : previousValues;
+    const newSnapshot = newValues?.toObject ? newValues.toObject() : newValues;
     const changedFields = [];
-    if (previousValues && newValues) {
-      for (const key in newValues) {
-        if (JSON.stringify(previousValues[key]) !== JSON.stringify(newValues[key])) {
+    if (previousSnapshot && newSnapshot) {
+      for (const key of Object.keys(newSnapshot)) {
+        if (JSON.stringify(previousSnapshot[key]) !== JSON.stringify(newSnapshot[key])) {
           changedFields.push(key);
         }
       }
@@ -6651,8 +6686,8 @@ async function createAuditLog(entityType, entityId, action, performedBy, previou
       entityId,
       action,
       performedBy,
-      previousValues,
-      newValues,
+      previousValues: previousSnapshot,
+      newValues: newSnapshot,
       changedFields,
       ipAddress: null, // Would be set from request
       userAgent: null, // Would be set from request

@@ -98,7 +98,12 @@ const AdminTariffs = () => {
       }
       toast.success('Tariff configuration saved! Pricing engine updated for all vehicles.');
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Failed to save tariff configuration');
+      toast.error(
+        err.response?.data?.error
+        || err.response?.data?.message
+        || err.message
+        || 'Failed to save tariff configuration'
+      );
     } finally {
       setSaving(false);
     }

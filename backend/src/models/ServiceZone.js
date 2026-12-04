@@ -19,7 +19,7 @@ const serviceZoneSchema = new mongoose.Schema({
       default: 'Polygon'
     },
     coordinates: {
-      type: [[[[Number]]]], // GeoJSON Polygon
+      type: [[[Number]]],
       required: true
     }
   },
