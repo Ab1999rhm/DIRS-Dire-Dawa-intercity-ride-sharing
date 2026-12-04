@@ -112,6 +112,7 @@ const DriverDashboard = () => {
   const [notifications, setNotifications] = useState([]);
   const [showNotifDropdown, setShowNotifDropdown] = useState(false);
   const notifRef = useRef(null);
+  const closedRideRequestIdsRef = useRef(new Set());
   const [watchId, setWatchId] = useState(null);
   const watchIdRef = useRef(null);
   const activeTripIdRef = useRef(null);
@@ -286,15 +287,37 @@ const DriverDashboard = () => {
   useEffect(() => {
     if (newRideRequest) {
       const rr = newRideRequest.rideRequest || newRideRequest;
-      setRideRequests(prev => [rr, ...prev]);
+      const requestId = String(rr?._id || '');
+      if (requestId && !closedRideRequestIdsRef.current.has(requestId)) {
+        setRideRequests(prev => prev.some(item => String(item._id) === requestId) ? prev : [rr, ...prev]);
+      }
       clearNewRideRequest();
     }
   }, [newRideRequest]);
 
   useEffect(() => {
+    if (!socket) return undefined;
+    const handleRideRequestTaken = ({ rideRequestId, acceptedByUserId } = {}) => {
+      if (!rideRequestId) return;
+      const requestId = String(rideRequestId);
+      closedRideRequestIdsRef.current.add(requestId);
+      setRideRequests(prev => prev.filter(request => String(request._id) !== requestId));
+      if (String(acceptedByUserId) !== String(user?._id)) {
+        toast.info('Another driver accepted this ride request.');
+      }
+    };
+    socket.on('ride_request_taken', handleRideRequestTaken);
+    return () => socket.off('ride_request_taken', handleRideRequestTaken);
+  }, [socket, toast, user?._id]);
+
+  useEffect(() => {
     if (rideAccepted) {
       setActiveTrip(rideAccepted);
-      setRideRequests(prev => prev.filter(r => r._id !== rideAccepted._id));
+      const requestId = rideAccepted.rideRequestId || rideAccepted._id;
+      if (requestId) {
+        closedRideRequestIdsRef.current.add(String(requestId));
+        setRideRequests(prev => prev.filter(r => String(r._id) !== String(requestId)));
+      }
       clearRideAccepted();
     }
   }, [rideAccepted]);
@@ -347,7 +370,7 @@ const DriverDashboard = () => {
       const backendRides = activeTrips.filter(t => t.status === 'pending');
 
       setActiveTrip(backendTrip);
-      setRideRequests(backendRides);
+      setRideRequests(backendRides.filter(request => !closedRideRequestIdsRef.current.has(String(request._id))));
 
       if (earningsRes.data) {
         setEarnings({
@@ -439,16 +462,26 @@ const DriverDashboard = () => {
 
   const handleAcceptRide = async (rideId) => {
     try {
-      const res = await ridesAPI.accept(rideId).catch(() => null);
+      const res = await ridesAPI.accept(rideId);
       const trip = res?.data?.trip;
       if (trip) {
         setActiveTrip(trip);
       } else {
         setActiveTrip({ _id: rideId, status: 'driver_arriving', passenger: { firstName: 'Passenger' } });
       }
+      closedRideRequestIdsRef.current.add(String(rideId));
       setRideRequests(prev => prev.filter(r => r._id !== rideId));
       toast.success('Ride Request Accepted! Proceeding to pickup location.');
-    } catch (err) { setError(err.response?.data?.message || 'Failed to accept ride'); }
+    } catch (err) {
+      const message = err.response?.data?.error || err.response?.data?.message || 'Failed to accept ride';
+      if (err.response?.status === 400 && message.toLowerCase().includes('no longer available')) {
+        closedRideRequestIdsRef.current.add(String(rideId));
+        setRideRequests(prev => prev.filter(request => String(request._id) !== String(rideId)));
+        toast.info('Another driver already accepted this ride request.');
+        return;
+      }
+      setError(message);
+    }
   };
 
   const handleDeclineRide = async (rideId) => {

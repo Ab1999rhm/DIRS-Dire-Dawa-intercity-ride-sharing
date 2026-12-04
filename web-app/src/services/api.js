@@ -182,6 +182,7 @@ export const chatAPI = {
 export const paymentsAPI = {
   process: (tripId, data) => api.post(`/payments/trip/${tripId}`, data),
   verifyTrip: (tripId) => api.get(`/payments/trip/${tripId}/chapa/status`),
+  tripStatus: (tripId) => api.get(`/payments/trip/${tripId}/status`),
   history: (params) => offlineFirst(
     () => api.get('/payments/history', { params }),
     () => offlineService.getCachedPayments()

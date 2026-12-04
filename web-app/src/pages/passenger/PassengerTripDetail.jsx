@@ -71,6 +71,7 @@ const PassengerTripDetail = () => {
   const isChapaReturn = searchParams.get('payment') === 'chapa';
 
   const [trip, setTrip] = useState(null);
+  const [tripPayment, setTripPayment] = useState(null);
   const [liveRoute, setLiveRoute] = useState(null);
   const [chapaPaymentStatus, setChapaPaymentStatus] = useState(null);
   const [paymentRetrying, setPaymentRetrying] = useState(false);
@@ -207,6 +208,21 @@ const PassengerTripDetail = () => {
     return res.data?.status || 'pending';
   }, [tripId]);
 
+  const refreshTripPaymentStatus = useCallback(async () => {
+    const res = await paymentsAPI.tripStatus(tripId);
+    setTripPayment(res.data?.payment || null);
+    return res.data?.payment || null;
+  }, [tripId]);
+
+  useEffect(() => {
+    if (trip?.status !== 'completed') return undefined;
+    let active = true;
+    refreshTripPaymentStatus().catch(error => {
+      if (active) console.error('Unable to load trip payment status:', error);
+    });
+    return () => { active = false; };
+  }, [trip?.status, refreshTripPaymentStatus]);
+
   useEffect(() => {
     if (!isChapaReturn) return undefined;
 
@@ -221,6 +237,7 @@ const PassengerTripDetail = () => {
         if (!active) return;
         setChapaPaymentStatus(status);
         if (status === 'completed') {
+          await refreshTripPaymentStatus();
           return;
         }
         if (status === 'failed') return;
@@ -244,15 +261,66 @@ const PassengerTripDetail = () => {
       active = false;
       clearTimeout(timerId);
     };
-  }, [fetchChapaPaymentStatus, isChapaReturn]);
+  }, [fetchChapaPaymentStatus, isChapaReturn, refreshTripPaymentStatus]);
 
   const handleCheckChapaPayment = async () => {
     setPaymentRetrying(true);
     try {
       const status = await fetchChapaPaymentStatus();
       setChapaPaymentStatus(status);
+      await refreshTripPaymentStatus();
     } catch (error) {
       toast.error(error.response?.data?.error || 'Unable to verify payment right now.');
+    } finally {
+      setPaymentRetrying(false);
+    }
+  };
+
+  const handleTripPayment = async () => {
+    const method = tripPayment?.method || trip?.payment?.method || trip?.paymentMethod || 'cash';
+    const checkoutUrl = tripPayment?.checkoutUrl;
+    if (method === 'cash') {
+      toast.info('Pay the driver directly in cash.');
+      return;
+    }
+    if (method === 'chapa' && ['pending', 'processing'].includes(tripPayment?.status)) {
+      if (checkoutUrl) {
+        window.location.assign(checkoutUrl);
+      } else {
+        toast.info('This payment is still pending. Check its status before trying again.');
+      }
+      return;
+    }
+
+    setPaymentRetrying(true);
+    try {
+      const res = await paymentsAPI.process(tripId, {
+        method,
+        amount: Number(trip?.fare?.totalFare) || Number(trip?.estimatedFare) || 0,
+        email: user?.email || 'passenger@dirs.et'
+      });
+      const payment = res.data?.payment || null;
+      setTripPayment(payment ? {
+        ...payment,
+        checkoutUrl: res.data?.checkoutUrl || payment.paymentGatewayResponse?.checkoutUrl || null
+      } : null);
+
+      if (method === 'chapa' && res.data?.checkoutUrl) {
+        window.location.assign(res.data.checkoutUrl);
+        return;
+      }
+
+      if (payment?.status === 'completed') {
+        toast.success('Payment confirmed.');
+        await refreshTripPaymentStatus();
+      } else {
+        toast.error(payment?.status === 'failed' ? 'Payment failed. Your trip remains completed and unpaid; you can retry.' : 'Payment is still processing.');
+      }
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Payment failed. Your trip remains completed and unpaid; you can retry.');
+      await refreshTripPaymentStatus().catch(statusError => {
+        console.error('Unable to refresh payment status:', statusError);
+      });
     } finally {
       setPaymentRetrying(false);
     }
@@ -438,6 +506,10 @@ Rating: ${trip.rating?.rating || 'N/A'}/5
   };
 
   const currentStep = trip ? getStatusIndex(trip.status) : 0;
+  const selectedPaymentMethod = tripPayment?.method || trip?.payment?.method || trip?.paymentMethod || 'cash';
+  const currentPaymentStatus = tripPayment?.status || trip?.payment?.status || null;
+  const paymentIsComplete = currentPaymentStatus === 'completed';
+  const paymentCheckoutUrl = tripPayment?.checkoutUrl || trip?.payment?.paymentGatewayResponse?.checkoutUrl || null;
 
   if (loading) {
     return (
@@ -672,6 +744,49 @@ Rating: ${trip.rating?.rating || 'N/A'}/5
           </div>
         </div>
       </div>
+
+      {trip.status === 'completed' && (
+        <div className="passenger-booking-card" style={{
+          marginTop: 12,
+          border: `1px solid ${paymentIsComplete ? '#86efac' : 'var(--border-light)'}`,
+          color: paymentIsComplete ? '#15803d' : 'var(--text-secondary)'
+        }}>
+          <h3 className="passenger-subsection" style={{ marginTop: 0 }}>Trip payment</h3>
+          {paymentIsComplete ? (
+            <strong>Payment confirmed. Thank you.</strong>
+          ) : selectedPaymentMethod === 'cash' ? (
+            <p style={{ margin: 0 }}>Pay ETB {fare.totalFare || fare.total || trip.estimatedFare || 0} directly to the driver in cash.</p>
+          ) : (
+            <>
+              <p style={{ margin: '0 0 10px' }}>
+                {currentPaymentStatus === 'failed'
+                  ? 'The last payment attempt failed. Your trip is complete and remains unpaid.'
+                  : currentPaymentStatus === 'pending'
+                    ? 'Your payment is still pending. Continue checkout or check its status.'
+                    : `Pay ETB ${fare.totalFare || fare.total || trip.estimatedFare || 0} using ${selectedPaymentMethod}.`}
+              </p>
+              {selectedPaymentMethod === 'chapa' && currentPaymentStatus === 'pending' ? (
+                paymentCheckoutUrl && (
+                  <Button variant="primary" loading={paymentRetrying} onClick={handleTripPayment}>
+                    Continue Chapa checkout
+                  </Button>
+                )
+              ) : (
+                <Button variant="primary" loading={paymentRetrying} onClick={handleTripPayment}>
+                  {currentPaymentStatus === 'failed' ? 'Retry payment' : 'Pay now'}
+                </Button>
+              )}
+              {selectedPaymentMethod === 'chapa' && currentPaymentStatus === 'pending' && (
+                <div style={{ marginTop: 10 }}>
+                  <Button variant="outline" loading={paymentRetrying} onClick={handleCheckChapaPayment}>
+                    Check payment status
+                  </Button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
 
       {isChapaReturn && (
         <div className="passenger-booking-card" style={{

@@ -113,12 +113,29 @@ describe('Database Models', () => {
           distance: 5000,
           duration: 600
         },
-        estimatedFare: 125
+        estimatedFare: 125,
+        paymentMethod: 'chapa'
       });
 
       const savedRideRequest = await rideRequest.save();
       expect(savedRideRequest._id).toBeDefined();
       expect(savedRideRequest.status).toEqual('pending');
+      expect(savedRideRequest.paymentMethod).toEqual('chapa');
+    });
+  });
+
+  describe('Trip Model', () => {
+    it('should retain the payment method selected for the ride request', async () => {
+      const trip = await Trip.create({
+        rideRequest: new mongoose.Types.ObjectId(),
+        passenger: new mongoose.Types.ObjectId(),
+        driver: new mongoose.Types.ObjectId(),
+        vehicle: new mongoose.Types.ObjectId(),
+        status: 'completed',
+        paymentMethod: 'chapa'
+      });
+
+      expect(trip.paymentMethod).toEqual('chapa');
     });
   });
 

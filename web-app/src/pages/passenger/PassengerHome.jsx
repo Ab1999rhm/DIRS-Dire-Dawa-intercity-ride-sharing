@@ -375,11 +375,17 @@ const PassengerHome = () => {
       });
       setRideState('driver_found');
 
-      if (rideAccepted.tripId && socket) {
-        socket.emit('join_trip', rideAccepted.tripId);
+      if (rideAccepted.tripId) {
+        setActiveRide(prev => prev ? {
+          ...prev,
+          rideRequestId: rideAccepted.rideRequestId || prev.rideRequestId || prev._id,
+          _id: rideAccepted.tripId,
+          paymentMethod: prev.paymentMethod || paymentMethod
+        } : prev);
+        if (socket) socket.emit('join_trip', rideAccepted.tripId);
       }
     }
-  }, [rideAccepted, activeRide, rideState, socket]);
+  }, [rideAccepted, activeRide, rideState, socket, paymentMethod]);
 
   useEffect(() => {
     if (!activeRide?._id || !socket) return undefined;
@@ -407,6 +413,7 @@ const PassengerHome = () => {
         const rawDriver = active.driver || {};
         const du = rawDriver.user || {};
         setActiveRide(active);
+        setPaymentMethod(active.paymentMethod || 'cash');
         setFoundDriverInfo({
           id: rawDriver._id,
           name: (du.firstName ? `${du.firstName} ${du.lastName || ''}`.trim() : 'Driver'),
@@ -463,7 +470,8 @@ const PassengerHome = () => {
   }, [driverLocation, activeRide?._id, rideState]);
 
   useEffect(() => {
-    if (tripStatusUpdate && activeRide && (tripStatusUpdate.tripId || tripStatusUpdate._id) === activeRide._id) {
+    const updateTripId = tripStatusUpdate?.tripId || tripStatusUpdate?._id;
+    if (tripStatusUpdate && activeRide && String(updateTripId) === String(activeRide._id)) {
       const status = tripStatusUpdate.status;
       setActiveRide(prev => prev ? {
         ...prev,
@@ -483,7 +491,15 @@ const PassengerHome = () => {
           : 0);
         if (activeRide?.estimatedFare) setLiveFare(activeRide.estimatedFare);
       } else if (status === 'completed') {
-        setCompletedRide(tripStatusUpdate.ride || activeRide);
+        const method = tripStatusUpdate.ride?.paymentMethod || activeRide.paymentMethod || paymentMethod;
+        const completedTrip = {
+          ...(tripStatusUpdate.ride || activeRide),
+          _id: tripStatusUpdate.tripId || tripStatusUpdate.ride?._id || activeRide._id,
+          paymentMethod: method
+        };
+        setPaymentMethod(method);
+        setCompletedRide(completedTrip);
+        setPaymentStatus(null);
         setRideState('complete');
         clearInterval(timerIntervalRef.current);
       } else if (status === 'cancelled') {
@@ -491,7 +507,7 @@ const PassengerHome = () => {
         resetBookingState();
       }
     }
-  }, [tripStatusUpdate, activeRide?._id, toast]);
+  }, [tripStatusUpdate, activeRide?._id, activeRide?.paymentMethod, paymentMethod, toast]);
 
   useEffect(() => {
     if (rideState === 'in_trip') {
@@ -524,6 +540,7 @@ const PassengerHome = () => {
     setPickupPlaceId(null);
     setDropoffPlaceId(null);
     setPaymentMethod(user?.paymentMethod || 'cash');
+    setPaymentStatus(null);
     clearInterval(searchingIntervalRef.current);
     clearInterval(timerIntervalRef.current);
   };
@@ -802,6 +819,15 @@ const PassengerHome = () => {
       // Handle shared trip response — seats reserved immediately
       const vehicleTripInfo = rideResponse?.vehicleTrip;
       if (vehicleTripInfo) {
+        const acceptedTrip = rideResponse?.trip;
+        if (acceptedTrip?._id) {
+          setActiveRide({
+            ...acceptedTrip,
+            rideRequestId: rideRequest._id,
+            paymentMethod: acceptedTrip.paymentMethod || rideRequest.paymentMethod || paymentMethod
+          });
+          setPaymentMethod(acceptedTrip.paymentMethod || rideRequest.paymentMethod || paymentMethod);
+        }
         setRideState('driver_found');
         setFoundDriverInfo({
           name: vehicleTripInfo.driver,
@@ -913,7 +939,8 @@ const PassengerHome = () => {
   };
 
   const handleProcessPayment = async () => {
-    if (paymentMethod === 'cash') return;
+    const method = completedRide?.paymentMethod || activeRide?.paymentMethod || paymentMethod;
+    if (method === 'cash') return;
     const rideId = completedRide?._id || activeRide?._id;
     if (!rideId || rideId.startsWith('demo')) {
       toast.info('Cash payment — pay the driver directly');
@@ -921,36 +948,36 @@ const PassengerHome = () => {
     }
     setPaymentProcessing(true);
     try {
-      if (paymentMethod === 'wallet') {
+      if (method === 'wallet') {
         const res = await paymentsAPI.process(rideId, {
-          method: 'wallet',
+          method,
           amount: Number(completedRide.fare?.totalFare) || fare.total,
         });
         const data = res.data;
         if (data.payment?.status === 'completed' || data.success) {
-          setPaymentStatus('processing');
+          setPaymentStatus('completed');
           toast.success('Payment successful from wallet balance');
         } else {
           toast.error(data.error || 'Payment failed. Please try again.');
           setPaymentStatus('failed');
         }
-      } else if (paymentMethod === 'telebirr') {
+      } else if (method === 'telebirr') {
         const res = await paymentsAPI.process(rideId, {
-          method: 'telebirr',
+          method,
           amount: Number(completedRide.fare?.totalFare) || fare.total,
           phoneNumber: user?.phoneNumber,
         });
         const data = res.data;
-        if (data.success) {
+        if (data.payment?.status === 'completed' || data.success) {
           setPaymentStatus('processing');
           toast.success('Telebirr payment request sent! Check your phone for the USSD prompt.');
         } else {
           toast.error(data.error || 'Payment failed. Please try again.');
           setPaymentStatus('failed');
         }
-      } else if (paymentMethod === 'chapa') {
+      } else if (method === 'chapa') {
         const res = await paymentsAPI.process(rideId, {
-          method: 'chapa',
+          method,
           amount: Number(completedRide.fare?.totalFare) || fare.total,
           email: user?.email || 'passenger@dirs.et',
         });
@@ -1540,12 +1567,14 @@ const PassengerHome = () => {
             </button>
           )}
 
-          {paymentMethod !== 'cash' && paymentStatus === 'processing' && (
+          {paymentMethod !== 'cash' && ['processing', 'completed'].includes(paymentStatus) && (
             <div style={{
               background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 10,
               padding: '12px 16px', marginBottom: 12, fontSize: 13, color: '#15803d', textAlign: 'center'
             }}>
-              {paymentMethod === 'telebirr'
+              {paymentStatus === 'completed'
+                ? '✓ Payment confirmed.'
+                : paymentMethod === 'telebirr'
                 ? '✓ Payment request sent! Check your phone for the Telebirr USSD prompt.'
                 : paymentMethod === 'wallet'
                   ? '✓ Payment successful from your wallet balance.'

@@ -37,6 +37,11 @@ const rideRequestSchema = new mongoose.Schema({
     type: Number,
     required: true
   },
+  paymentMethod: {
+    type: String,
+    enum: ['cash', 'telebirr', 'chapa', 'wallet'],
+    default: 'cash'
+  },
   finalFare: {
     type: Number,
     default: null

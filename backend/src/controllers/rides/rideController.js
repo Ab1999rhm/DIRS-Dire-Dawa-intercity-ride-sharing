@@ -248,6 +248,7 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
           vehicle: trip.vehicle._id,
           status: 'driver_arriving',
           rideType: 'intercity',
+          paymentMethod: rideRequest.paymentMethod || 'cash',
           pickupLocation: {
             address: rideRequest.pickupLocation.address,
             coordinates: rideRequest.pickupLocation.coordinates.coordinates
@@ -482,6 +483,7 @@ exports.acceptRideRequest = asyncHandler(async (req, res) => {
     vehicle: vehicle._id,
     status: 'driver_arriving',
     rideType: rideRequest.rideType,
+    paymentMethod: rideRequest.paymentMethod || 'cash',
     pickupLocation: {
       address: rideRequest.pickupLocation.address,
       coordinates: rideRequest.pickupLocation.coordinates.coordinates
@@ -498,6 +500,12 @@ exports.acceptRideRequest = asyncHandler(async (req, res) => {
   });
 
   const io = getIO();
+
+  io.to('drivers').emit('ride_request_taken', {
+    rideRequestId: rideRequest._id,
+    tripId: trip._id,
+    acceptedByUserId: req.user._id
+  });
 
   io.to(`user_${rideRequest.passenger}`).emit('ride_accepted', {
     rideRequestId: rideRequest._id,

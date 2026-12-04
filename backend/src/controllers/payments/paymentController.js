@@ -41,6 +41,29 @@ async function claimPaymentKey(key) {
     const existing = await IdempotencyRecord.findOne({ key }).lean();
     if (!existing) continue;
 
+    if (
+      existing.status === 'completed' &&
+      existing.result?.payment?.status === 'failed'
+    ) {
+      const reclaimed = await IdempotencyRecord.findOneAndUpdate(
+        {
+          _id: existing._id,
+          status: 'completed',
+          'result.payment.status': 'failed'
+        },
+        {
+          $set: {
+            status: 'processing',
+            result: null,
+            expiresAt: lockExpiresAt
+          }
+        },
+        { new: true }
+      ).lean();
+      if (reclaimed) return { claimed: true };
+      continue;
+    }
+
     if (new Date(existing.expiresAt).getTime() > now.getTime()) {
       if (existing.status !== 'processing' && existing.result) {
         return { result: existing.result };
@@ -87,7 +110,7 @@ async function releasePaymentKey(key) {
 
 exports.processPayment = asyncHandler(async (req, res) => {
   const { tripId } = req.params;
-  const { method } = req.body;
+  const { method: requestedMethod } = req.body;
 
   const trip = await Trip.findById(tripId);
   if (!trip) {
@@ -97,6 +120,16 @@ exports.processPayment = asyncHandler(async (req, res) => {
   const isTripPassenger = trip.passenger && trip.passenger.toString() === req.user._id.toString();
   if (!isTripPassenger && req.user.role !== 'admin') {
     return res.status(403).json({ error: 'Not authorized to pay for this trip' });
+  }
+
+  if (trip.status !== 'completed') {
+    return res.status(409).json({ error: 'Payment is available after the trip is completed.' });
+  }
+
+  const method = trip.paymentMethod || requestedMethod;
+  const supportedMethods = ['cash', 'telebirr', 'chapa', 'wallet'];
+  if (!supportedMethods.includes(method)) {
+    return res.status(400).json({ error: 'Select a supported payment method for this trip.' });
   }
 
   const idempotencyKey = `payment_${tripId}`;
@@ -962,10 +995,37 @@ exports.verifyTripPayment = asyncHandler(async (req, res) => {
     const verification = await verifyChapaTransaction(payment.transactionId);
     await settleChapaPayment(payment, verification);
     const refreshedPayment = await Payment.findById(payment._id).select('status paidAt');
-    return res.json({ status: refreshedPayment?.status || payment.status, paidAt: refreshedPayment?.paidAt || null });
+    return res.json({
+      status: refreshedPayment?.status || payment.status,
+      paidAt: refreshedPayment?.paidAt || null
+    });
   }
 
   return res.json({ status: payment.status, paidAt: payment.paidAt || null });
+});
+
+exports.getTripPaymentStatus = asyncHandler(async (req, res) => {
+  const { tripId } = req.params;
+  const trip = await Trip.findById(tripId).select('passenger payment');
+  if (!trip) return res.status(404).json({ error: 'Trip not found' });
+  if (trip.passenger?.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Not authorized to view this payment' });
+  }
+
+  const payment = trip.payment
+    ? await Payment.findById(trip.payment)
+    : await Payment.findOne({ trip: tripId, type: 'trip_payment' }).sort({ createdAt: -1 });
+
+  if (!payment) return res.json({ payment: null });
+  res.json({
+    payment: {
+      _id: payment._id,
+      status: payment.status,
+      method: payment.method,
+      paidAt: payment.paidAt || null,
+      checkoutUrl: payment.paymentGatewayResponse?.checkoutUrl || null
+    }
+  });
 });
 
 exports.chapaApproval = asyncHandler(async (req, res) => {

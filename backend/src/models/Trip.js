@@ -26,6 +26,10 @@ const tripSchema = new mongoose.Schema({
     enum: ['driver_arriving', 'driver_arrived', 'in_progress', 'completed', 'cancelled'],
     default: 'driver_arriving'
   },
+  paymentMethod: {
+    type: String,
+    enum: ['cash', 'telebirr', 'chapa', 'wallet']
+  },
   pickupLocation: {
     address: String,
     coordinates: [Number]
