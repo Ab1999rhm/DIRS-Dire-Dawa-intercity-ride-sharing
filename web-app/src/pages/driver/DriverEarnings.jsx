@@ -147,8 +147,11 @@ const DriverEarnings = () => {
 
   if (loading) {
     return (
-      <div className="driver-page">
-        <h1 className="page-title">{t('driver.earnings')}</h1>
+      <div className="driver-page driver-earnings-page">
+        <div className="earnings-page-header">
+          <span className="earnings-page-kicker"><FaWallet /> Driver wallet</span>
+          <h1 className="page-title">{t('driver.earnings')}</h1>
+        </div>
         <div className="skeleton-card" />
         <div className="skeleton-card" />
       </div>
@@ -156,29 +159,39 @@ const DriverEarnings = () => {
   }
 
   return (
-    <div className="driver-page">
-      <h1 className="page-title">{t('driver.earnings')}</h1>
+    <div className="driver-page driver-earnings-page">
+      <div className="earnings-page-header">
+        <div>
+          <span className="earnings-page-kicker"><FaWallet /> Driver wallet</span>
+          <h1 className="page-title">{t('driver.earnings')}</h1>
+          <p>Track your available payout, completed trips, and withdrawals.</p>
+        </div>
+        <div className="earnings-page-header-icon"><FaMoneyBillWave /></div>
+      </div>
 
       {error && <div className="error-banner" onClick={() => setError(null)}>{error}</div>}
 
-      <Card className="balance-card" padding="lg" style={{ background: 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)', color: 'white' }}>
-        <div className="balance-header">
-          <FaWallet className="balance-icon" style={{ color: '#38bdf8' }} />
-          <span>Driver Net Payout Wallet</span>
+      <Card className="balance-card earnings-wallet-card" padding="lg">
+        <div className="earnings-wallet-top">
+          <div>
+            <span className="earnings-wallet-label">Available to withdraw</span>
+            <div className="earnings-wallet-amount">{availableBalance.toFixed(2)} <span>ETB</span></div>
+          </div>
+          <div className="earnings-wallet-icon"><FaWallet /></div>
         </div>
-        <div className="balance-amount" style={{ fontSize: '26px', fontWeight: '800', margin: '8px 0' }}>
-          {availableBalance?.toFixed(2)} ETB
-        </div>
-        <div style={{ fontSize: '12px', opacity: 0.9, marginTop: '8px', borderTop: '1px solid #334155', paddingTop: '8px' }}>
-          Lifetime net earnings: {earnings.total?.toFixed(2)} ETB
-        </div>
-        <div style={{ fontSize: '11px', opacity: 0.8, marginTop: 6 }}>
-          Tax and Chapa processing fees are added to the passenger total; platform commission is deducted from the trip fare.
+        <div className="earnings-wallet-footer">
+          <div><span>Lifetime net earnings</span><strong>{earnings.total.toFixed(2)} ETB</strong></div>
+          <p>Passenger tax and Chapa fees are added to the passenger total. Platform commission is deducted from the trip fare.</p>
         </div>
       </Card>
 
-      <Card className="earnings-section" padding="lg" style={{ marginTop: '16px' }}>
-        <h2 className="section-title">Withdraw Funds</h2>
+      <Card className="earnings-section earnings-withdraw-card" padding="lg">
+        <div className="earnings-section-heading">
+          <div>
+            <h2 className="section-title">Withdraw funds</h2>
+            <p>Available funds can be requested for payout.</p>
+          </div>
+        </div>
 
         <div className="input-group" style={{ marginBottom: 16 }}>
           <label>Amount (min 100 ETB)</label>
@@ -246,9 +259,14 @@ const DriverEarnings = () => {
         </button>
       </Card>
 
-      <div className="earnings-section">
-        <h2 className="section-title">{t('driver.earningsStats')}</h2>
-        <div className="earnings-cards">
+      <div className="earnings-section earnings-stat-section">
+        <div className="earnings-section-heading">
+          <div>
+            <h2 className="section-title">{t('driver.earningsStats')}</h2>
+            <p>Net trip payouts credited to your wallet.</p>
+          </div>
+        </div>
+        <div className="earnings-cards earnings-stat-cards">
           <Card className="earnings-card today" padding="md">
             <span className="earnings-period"><FaClock /> {t('driver.today')}</span>
             <span className="earnings-value">{earnings.today?.toFixed(2)} ETB</span>
@@ -264,8 +282,13 @@ const DriverEarnings = () => {
         </div>
       </div>
 
-      <div className="earnings-history">
-        <h2 className="section-title">{t('driver.earningsHistory')}</h2>
+      <div className="earnings-history earnings-history-panel">
+        <div className="earnings-section-heading">
+          <div>
+            <h2 className="section-title">{t('driver.earningsHistory')}</h2>
+            <p>Completed trip payouts and withdrawal activity.</p>
+          </div>
+        </div>
 
         {history.length === 0 ? (
           <EmptyState
@@ -276,14 +299,16 @@ const DriverEarnings = () => {
         ) : (
           <div className="history-list">
             {history.map(payment => (
-              <Card key={payment._id} className="history-item" padding="md">
-                <div className="history-info">
+              <Card key={payment._id} className="history-item earnings-history-item" padding="md">
+                <div className="earnings-history-main">
+                  <div className={`earnings-history-icon ${payment.type === 'withdrawal' ? 'withdrawal' : 'trip'}`}>
                   {payment.type === 'withdrawal' ? (
-                    <FaArrowUp className="history-icon" style={{ color: '#ef4444' }} />
+                    <FaArrowUp />
                   ) : (
-                    <FaCar className="history-icon" style={{ color: '#10b981' }} />
+                    <FaCar />
                   )}
-                  <div>
+                  </div>
+                  <div className="earnings-history-copy">
                     <h4>
                       {payment.type === 'withdrawal' 
                         ? `Withdrawal - ${payment.method || 'N/A'}`
@@ -293,21 +318,26 @@ const DriverEarnings = () => {
                       }
                     </h4>
                     <span className="history-date">{formatDate(payment.createdAt)}</span>
+                    {payment.type === 'trip_payment' && (
+                      <span className="earnings-history-breakdown">
+                        Fare ETB {Number(payment.fareAmount || payment.amount || 0).toFixed(2)}
+                        {' · '}Platform commission ETB {Number(payment.platformCommission || 0).toFixed(2)}
+                      </span>
+                    )}
                   </div>
                 </div>
-                <div className="history-amount">
-                  <span className="amount" style={{ color: payment.type === 'withdrawal' ? '#ef4444' : '#10b981' }}>
-                    {payment.type === 'withdrawal'
-                      ? `-${Number(payment.amount || 0).toFixed(2)}`
-                      : `+${Number(payment.driverEarnings ?? payment.amount ?? 0).toFixed(2)}`} ETB
-                  </span>
-                  {payment.type === 'trip_payment' && (
-                    <span style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)' }}>
-                      Fare ETB {Number(payment.fareAmount || payment.amount || 0).toFixed(2)}
-                      {' · '}Platform commission ETB {Number(payment.platformCommission || 0).toFixed(2)}
+                <div className="earnings-history-amount">
+                  <div className="earnings-history-amount-copy">
+                    <span className={payment.type === 'withdrawal' ? 'withdrawal-amount' : 'credited-amount'}>
+                      {payment.type === 'withdrawal'
+                        ? `-${Number(payment.amount || 0).toFixed(2)}`
+                        : `+${Number(payment.driverEarnings ?? payment.amount ?? 0).toFixed(2)}`} ETB
                     </span>
-                  )}
-                  <span className={`status-badge ${payment.status}`}>{payment.status}</span>
+                    {payment.type === 'trip_payment' && <small>Net payout</small>}
+                  </div>
+                  <span className={`earnings-status ${payment.status}`}>
+                    {payment.type === 'trip_payment' && payment.status === 'completed' ? 'Credited' : payment.status}
+                  </span>
                 </div>
               </Card>
             ))}

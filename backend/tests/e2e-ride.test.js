@@ -221,6 +221,67 @@ describe('End-to-End Ride Lifecycle', () => {
     expect([200, 201]).toContain(rateRes.statusCode);
   });
 
+  it('credits the driver wallet for an explicitly enabled local Chapa demo and excludes pending payments from earnings history', async () => {
+    const Trip = require('../src/models/Trip');
+    const Payment = require('../src/models/Payment');
+    const driver = await Driver.findOne({ user: driverUser._id });
+    const vehicle = await Vehicle.findOne({ driver: driver._id });
+    const demoTrip = await Trip.create({
+      rideRequest: rideRequestId,
+      passenger: passengerUser._id,
+      driver: driver._id,
+      vehicle: vehicle._id,
+      status: 'completed',
+      paymentMethod: 'chapa',
+      fare: { totalFare: 1000, currency: 'ETB' }
+    });
+    const previousBalance = driver.availableBalance;
+    const previousTotalEarnings = driver.totalEarnings;
+    const previousSimulationFlag = process.env.ALLOW_SIMULATED_PAYMENTS;
+    process.env.ALLOW_SIMULATED_PAYMENTS = 'true';
+
+    try {
+      const paymentResponse = await request(app)
+        .post(`/api/payments/trip/${demoTrip._id}`)
+        .set('Authorization', `Bearer ${passengerToken}`)
+        .send({ method: 'chapa' });
+
+      expect(paymentResponse.statusCode).toBe(200);
+      expect(paymentResponse.body.simulated).toBe(true);
+      expect(paymentResponse.body.payment.status).toBe('completed');
+      expect(paymentResponse.body.payment.amount).toBe(1127);
+      expect(paymentResponse.body.payment.driverEarnings).toBe(850);
+
+      const updatedDriver = await Driver.findById(driver._id);
+      expect(updatedDriver.availableBalance).toBe(previousBalance + 850);
+      expect(updatedDriver.totalEarnings).toBe(previousTotalEarnings + 850);
+
+      const pendingPayment = await Payment.create({
+        type: 'trip_payment',
+        trip: demoTrip._id,
+        passenger: passengerUser._id,
+        driver: driver._id,
+        amount: 1127,
+        method: 'chapa',
+        status: 'pending',
+        driverEarnings: 850
+      });
+      const historyResponse = await request(app)
+        .get('/api/payments/earnings/history')
+        .set('Authorization', `Bearer ${driverToken}`);
+
+      expect(historyResponse.statusCode).toBe(200);
+      expect(historyResponse.body.payments.some(payment => payment._id === paymentResponse.body.payment._id)).toBe(true);
+      expect(historyResponse.body.payments.some(payment => payment._id === pendingPayment._id.toString())).toBe(false);
+    } finally {
+      if (previousSimulationFlag === undefined) {
+        delete process.env.ALLOW_SIMULATED_PAYMENTS;
+      } else {
+        process.env.ALLOW_SIMULATED_PAYMENTS = previousSimulationFlag;
+      }
+    }
+  });
+
   it('completes intercity shared-ride pooling with multiple passengers and seats', async () => {
     const VehicleTrip = require('../src/models/VehicleTrip');
     const Trip = require('../src/models/Trip');

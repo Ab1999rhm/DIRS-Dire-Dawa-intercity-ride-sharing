@@ -313,7 +313,7 @@ const PassengerTripDetail = () => {
       }
 
       if (payment?.status === 'completed') {
-        toast.success('Payment confirmed.');
+        toast.success(res.data?.simulated ? 'Demo payment confirmed.' : 'Payment confirmed.');
         await refreshTripPaymentStatus();
       } else {
         toast.error(payment?.status === 'failed' ? 'Payment failed. Your trip remains completed and unpaid; you can retry.' : 'Payment is still processing.');

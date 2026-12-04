@@ -216,14 +216,26 @@ exports.processPayment = asyncHandler(async (req, res) => {
     transactionId = result.transactionId;
     gatewayResponse = result;
   } else if (method === 'chapa') {
-    const result = await processChapaPayment(
-      totalAmount,
-      req.user.email,
-      `${process.env.FRONTEND_URL}/passenger/trip/${tripId}?payment=chapa`
-    );
-    paymentStatus = result.success ? 'pending' : 'failed';
-    transactionId = result.transactionId;
-    gatewayResponse = result;
+    const allowDemoPayment = process.env.ALLOW_SIMULATED_PAYMENTS === 'true' &&
+      process.env.NODE_ENV !== 'production';
+    if (allowDemoPayment) {
+      paymentStatus = 'completed';
+      transactionId = `DEMO-CHAPA-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+      gatewayResponse = {
+        success: true,
+        simulated: true,
+        mode: process.env.PAYMENT_TEST_MODE || process.env.NODE_ENV
+      };
+    } else {
+      const result = await processChapaPayment(
+        totalAmount,
+        req.user.email,
+        `${process.env.FRONTEND_URL}/passenger/trip/${tripId}?payment=chapa`
+      );
+      paymentStatus = result.success ? 'pending' : 'failed';
+      transactionId = result.transactionId;
+      gatewayResponse = result;
+    }
   }
 
   if (paymentStatus === 'failed') {
@@ -314,7 +326,11 @@ exports.processPayment = asyncHandler(async (req, res) => {
     });
   }
 
-  const result = { payment, checkoutUrl: gatewayResponse?.checkoutUrl || null };
+  const result = {
+    payment,
+    checkoutUrl: gatewayResponse?.checkoutUrl || null,
+    simulated: gatewayResponse?.simulated === true
+  };
   await completePaymentKey(idempotencyKey, result);
 
   logger.info('Payment processed', {
@@ -596,7 +612,13 @@ exports.getDriverEarningsHistory = asyncHandler(async (req, res) => {
     return res.status(404).json({ error: 'Driver not found' });
   }
 
-  const query = { driver: driver._id };
+  const query = {
+    driver: driver._id,
+    $or: [
+      { type: { $ne: 'trip_payment' } },
+      { type: 'trip_payment', status: 'completed' }
+    ]
+  };
   if (type) {
     query.type = type;
   }
