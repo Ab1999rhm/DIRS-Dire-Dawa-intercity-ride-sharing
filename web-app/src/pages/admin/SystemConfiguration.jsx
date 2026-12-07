@@ -12,7 +12,7 @@ import {
 import { useLanguage } from '../../context/LanguageContext';
 import { adminAPI } from '../../services/api';
 import { useToast } from '../../components/common/Toast';
-import { getAuditPerformerLabel } from './auditLogUtils';
+import { getAuditChangeDetails, getAuditPerformerLabel } from './auditLogUtils';
 import './Admin.css';
 
 const opts = (arr) => arr.map(s => ({ v: s, l: s.replace(/_/g, ' ') }));
@@ -643,6 +643,7 @@ const SystemConfiguration = () => {
 
   const detailRows = (item) => {
     if (activeTab === 'audit') {
+      const changes = getAuditChangeDetails(item);
       const snapshotRow = (label, value) => ({
         label,
         val: value == null ? '—' : JSON.stringify(value, null, 2),
@@ -654,14 +655,18 @@ const SystemConfiguration = () => {
         { label: 'Entity ID', val: String(item.entityId || '—') },
         { label: 'Action', val: cap(item.action) || '—' },
         { label: 'Performed By', val: getAuditPerformerLabel(item.performedBy) },
-        snapshotRow('Previous Values', item.previousValues),
-        snapshotRow('New Values', item.newValues),
         {
           label: 'Changed Fields',
-          val: Array.isArray(item.changedFields) && item.changedFields.length
-            ? item.changedFields.map(cap).join(', ')
-            : '—',
+          val: changes.noConfigurationChanges
+            ? changes.metadataOnly
+              ? 'No configuration fields changed; only audit metadata was updated.'
+              : 'No configuration fields changed.'
+            : changes.changedFields.length
+              ? changes.changedFields.map(cap).join(', ')
+              : '—',
         },
+        ...(changes.previousValues != null ? [snapshotRow('Previous Values', changes.previousValues)] : []),
+        ...(changes.newValues != null ? [snapshotRow('New Values', changes.newValues)] : []),
         { label: 'IP Address', val: item.ipAddress || '—' },
         { label: 'User Agent', val: item.userAgent || '—' },
         { label: 'Timestamp', val: fmtDateTime(item.timestamp) },
