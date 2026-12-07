@@ -158,7 +158,7 @@ const matchDestinationCity = async (dropoffAddress, placeId) => {
   return null;
 };
 
-const findNearbyDrivers = async (pickupCoordinates, rideType, maxDistance = 15000, dropoffInfo = null, requestedVehicleType = null) => {
+const findNearbyDrivers = async (pickupCoordinates, rideType, dropoffInfo = null, requestedVehicleType = null, maxDistance = null) => {
   const logger = require('../config/logger');
   
   const query = {
@@ -190,17 +190,17 @@ const findNearbyDrivers = async (pickupCoordinates, rideType, maxDistance = 1500
 
   logger.info('Finding nearby drivers', { pickupCoordinates, rideType, maxDistance, requestedVehicleType, query });
 
-  const nearbyUsers = await User.aggregate([
-    {
-      $geoNear: {
-        near: { type: 'Point', coordinates: pickupCoordinates },
-        distanceField: 'distance',
-        maxDistance: maxDistance,
-        spherical: true,
-        query
-      }
-    }
-  ]);
+  const geoNear = {
+    near: { type: 'Point', coordinates: pickupCoordinates },
+    distanceField: 'distance',
+    spherical: true,
+    query
+  };
+  if (Number.isFinite(maxDistance)) {
+    geoNear.maxDistance = maxDistance;
+  }
+
+  const nearbyUsers = await User.aggregate([{ $geoNear: geoNear }]);
 
   logger.info('Nearby users found', { count: nearbyUsers.length });
 
@@ -221,6 +221,17 @@ const findNearbyDrivers = async (pickupCoordinates, rideType, maxDistance = 1500
     isBanned: { $ne: true },
     currentTrip: null
   }).populate('user');
+  const vehicles = await Vehicle.find({
+    driver: { $in: drivers.map(driver => driver._id) },
+    isActive: true
+  });
+  const vehiclesByDriver = new Map();
+  for (const vehicle of vehicles) {
+    const key = vehicle.driver.toString();
+    const driverVehicles = vehiclesByDriver.get(key) || [];
+    driverVehicles.push(vehicle);
+    vehiclesByDriver.set(key, driverVehicles);
+  }
 
   logger.info('Drivers after filtering', { 
     totalNearbyUsers: nearbyUsers.length, 
@@ -229,16 +240,19 @@ const findNearbyDrivers = async (pickupCoordinates, rideType, maxDistance = 1500
 
   const allCompatibleDrivers = [];
 
+  const nearbyUsersById = new Map(nearbyUsers.map(user => [user._id.toString(), user]));
   for (const driver of drivers) {
     if (!driver.user || !driver.user.currentLocation || !driver.user.currentLocation.coordinates) {
       continue;
     }
 
-    const vehicle = await Vehicle.findOne({ driver: driver._id, isActive: true });
+    const compatibleVehicles = (vehiclesByDriver.get(driver._id.toString()) || [])
+      .filter(vehicle => isVehicleCompatible(vehicle, rideType));
+    const vehicle = compatibleVehicles.find(candidate => candidate.vehicleType === requestedVehicleType)
+      || compatibleVehicles[0];
     if (!vehicle) continue;
-    if (!isVehicleCompatible(vehicle, rideType)) continue;
 
-    const userAgg = nearbyUsers.find(u => u._id.toString() === driver.user._id.toString());
+    const userAgg = nearbyUsersById.get(driver.user._id.toString());
     const distance = userAgg?.distance || 0;
 
     allCompatibleDrivers.push({

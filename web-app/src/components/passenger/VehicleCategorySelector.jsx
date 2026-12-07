@@ -67,7 +67,7 @@ export const VEHICLE_CATEGORIES = [
   }
 ];
 
-const VehicleCategorySelector = ({ selectedCategory, onSelectCategory, rideType, distanceKm = 5, passengersCount = 1 }) => {
+const VehicleCategorySelector = ({ selectedCategory, onSelectCategory, getFareEstimate, rideType }) => {
   const availableCategories = VEHICLE_CATEGORIES.filter((cat) => {
     if (rideType === 'intercity' || rideType === 'interCity') return cat.rideType === 'intercity' || cat.rideType === 'both';
     return cat.rideType === 'intra_city' || cat.rideType === 'both';
@@ -78,7 +78,7 @@ const VehicleCategorySelector = ({ selectedCategory, onSelectCategory, rideType,
       <h4 className="tier-title">Select Ride Category</h4>
       <div className="tier-grid">
         {availableCategories.map((cat) => {
-          const estimatedCost = Math.round((cat.baseFare + distanceKm * cat.perKm) * ((rideType === 'intercity' || rideType === 'interCity') ? passengersCount : 1));
+          const estimatedCost = getFareEstimate(cat);
           const isSelected = selectedCategory?.id === cat.id;
 
           return (

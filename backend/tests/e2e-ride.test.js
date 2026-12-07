@@ -690,7 +690,7 @@ describe('Passenger-selected driver workflow', () => {
     });
     const selectionPassengerToken = generateTokens(selectionPassenger._id).accessToken;
 
-    const createOnlineDriver = async (suffix, firstName) => {
+    const createOnlineDriver = async (suffix, firstName, coordinates = [41.8508, 9.6009]) => {
       const user = await User.create({
         firstName,
         lastName: 'Selection',
@@ -705,7 +705,7 @@ describe('Passenger-selected driver workflow', () => {
         totalRatings: 12,
         currentLocation: {
           type: 'Point',
-          coordinates: [41.8508, 9.6009],
+          coordinates,
           updatedAt: new Date()
         }
       });
@@ -740,6 +740,7 @@ describe('Passenger-selected driver workflow', () => {
 
     const selected = await createOnlineDriver('019', 'Mimi');
     const other = await createOnlineDriver('020', 'Hana');
+    const farther = await createOnlineDriver('021', 'Sara', [42.1508, 9.6009]);
 
     const createResponse = await request(app)
       .post('/api/rides')
@@ -756,7 +757,11 @@ describe('Passenger-selected driver workflow', () => {
     expect(createResponse.statusCode).toBe(201);
     expect(createResponse.body.rideRequest.driverSelectionPending).toBe(true);
     expect(createResponse.body.availableDrivers.map(driver => String(driver.driverId))).toEqual(
-      expect.arrayContaining([String(selected.driver._id), String(other.driver._id)])
+      expect.arrayContaining([
+        String(selected.driver._id),
+        String(other.driver._id),
+        String(farther.driver._id)
+      ])
     );
     const selectedSummary = createResponse.body.availableDrivers.find(
       driver => String(driver.driverId) === String(selected.driver._id)
@@ -817,5 +822,45 @@ describe('Passenger-selected driver workflow', () => {
       .post(`/api/rides/${rideRequestId}/accept`)
       .set('Authorization', `Bearer ${other.token}`);
     expect(reassignedDriverAccept.statusCode).toBe(200);
+  });
+
+  it('cancels a pending booking idempotently when a cancellation is retried', async () => {
+    const cancellationPassenger = await User.create({
+      firstName: 'Liya',
+      lastName: 'Passenger',
+      phoneNumber: '+251911000022',
+      email: 'liya.cancel@example.com',
+      password: 'password123',
+      role: 'passenger',
+      isVerified: true
+    });
+    const token = generateTokens(cancellationPassenger._id).accessToken;
+
+    const createResponse = await request(app)
+      .post('/api/rides')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        rideType: 'intra_city',
+        vehicleType: 'car',
+        pickupLocation: { address: 'Dire Dawa Center', coordinates: [9.6009, 41.8508] },
+        dropoffLocation: { address: 'Sabian', coordinates: [9.5950, 41.8600] },
+        estimatedFare: 150,
+        paymentMethod: 'cash'
+      });
+    expect(createResponse.statusCode).toBe(201);
+    const rideRequestId = createResponse.body.rideRequest._id;
+
+    const firstCancel = await request(app)
+      .post(`/api/rides/${rideRequestId}/cancel`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ cancellationReason: 'Passenger changed plans' });
+    const retryCancel = await request(app)
+      .post(`/api/rides/${rideRequestId}/cancel`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ cancellationReason: 'Passenger changed plans' });
+
+    expect(firstCancel.statusCode).toBe(200);
+    expect(retryCancel.statusCode).toBe(200);
+    expect(retryCancel.body.message).toBe('Ride already cancelled');
   });
 });

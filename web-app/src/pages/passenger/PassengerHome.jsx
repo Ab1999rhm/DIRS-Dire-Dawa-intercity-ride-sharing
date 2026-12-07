@@ -2047,9 +2047,11 @@ const PassengerHome = () => {
                   setBookingStep(3);
                 }
               }}
+              getFareEstimate={(category) => {
+                const vehicle = VEHICLES.find(item => item.id === category.id);
+                return vehicle ? calcFare(vehicle).total : 0;
+              }}
               rideType={rideType}
-              distanceKm={pickupCoords && dropoffCoords ? haversineDistance(pickupCoords[0], pickupCoords[1], dropoffCoords[0], dropoffCoords[1]) : 5}
-              passengersCount={passengersCount}
             />
           </div>
         )}

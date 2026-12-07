@@ -353,7 +353,6 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
   const matchResult = await findNearbyDrivers(
     toLngLat(pickupLocation.coordinates),
     normalizedRideType,
-    15000,
     dropoffLocation,
     vehicleType
   );
@@ -399,7 +398,6 @@ exports.selectRideDriver = asyncHandler(async (req, res) => {
   const matchResult = await findNearbyDrivers(
     rideRequest.pickupLocation.coordinates.coordinates,
     rideRequest.rideType,
-    15000,
     rideRequest.dropoffLocation,
     rideRequest.vehicleType
   );
@@ -695,24 +693,46 @@ exports.cancelRideRequest = asyncHandler(async (req, res) => {
   const { rideRequestId } = req.params;
   const { cancellationReason } = req.body;
 
-  const rideRequest = await RideRequest.findOne({
+  const existingRideRequest = await RideRequest.findOne({
     _id: rideRequestId,
     passenger: req.user._id
   });
 
-  if (!rideRequest) {
+  if (!existingRideRequest) {
     return res.status(404).json({ error: 'Ride request not found' });
   }
 
-  if (!['pending', 'accepted'].includes(rideRequest.status)) {
+  if (existingRideRequest.status === 'cancelled' && existingRideRequest.cancelledBy === 'passenger') {
+    return res.json({ message: 'Ride already cancelled' });
+  }
+
+  if (!['pending', 'accepted'].includes(existingRideRequest.status)) {
     return res.status(400).json({ error: 'Cannot cancel this ride' });
   }
 
-  rideRequest.status = 'cancelled';
-  rideRequest.cancellationReason = cancellationReason;
-  rideRequest.cancelledBy = 'passenger';
-  rideRequest.cancelledAt = new Date();
-  await rideRequest.save();
+  const rideRequest = await RideRequest.findOneAndUpdate(
+    {
+      _id: existingRideRequest._id,
+      passenger: req.user._id,
+      status: { $in: ['pending', 'accepted'] }
+    },
+    {
+      $set: {
+        status: 'cancelled',
+        cancellationReason,
+        cancelledBy: 'passenger',
+        cancelledAt: new Date()
+      }
+    },
+    { new: true }
+  );
+  if (!rideRequest) {
+    const latestRideRequest = await RideRequest.findById(existingRideRequest._id).select('status cancelledBy');
+    if (latestRideRequest?.status === 'cancelled' && latestRideRequest.cancelledBy === 'passenger') {
+      return res.json({ message: 'Ride already cancelled' });
+    }
+    return res.status(400).json({ error: 'Cannot cancel this ride' });
+  }
 
   // === SHARED RIDE: Release seats on VehicleTrip ===
   if (rideRequest.vehicleTrip) {
@@ -778,20 +798,21 @@ exports.cancelRideRequest = asyncHandler(async (req, res) => {
       await driver.save();
     }
 
-    await notifyRideUpdate(driver.user, 'ride_cancelled', {
-      rideRequestId: rideRequest._id,
-      reason: cancellationReason
-    });
+    if (driver?.user) {
+      await notifyRideUpdate(driver.user, 'ride_cancelled', {
+        rideRequestId: rideRequest._id,
+        reason: cancellationReason
+      });
 
-    const io = getIO();
-    io.to(`user_${driver.user}`).emit('ride_cancelled', {
-      rideRequestId: rideRequest._id,
-      passengerId: req.user._id,
-      reason: cancellationReason
-    });
+      getIO().to(`user_${driver.user}`).emit('ride_cancelled', {
+        rideRequestId: rideRequest._id,
+        passengerId: req.user._id,
+        reason: cancellationReason
+      });
+    }
   } else if (rideRequest.selectedDriver) {
     const selectedDriver = await Driver.findById(rideRequest.selectedDriver).select('user');
-    if (selectedDriver) {
+    if (selectedDriver?.user) {
       await notifyRideUpdate(selectedDriver.user, 'ride_cancelled', {
         rideRequestId: rideRequest._id,
         reason: cancellationReason
