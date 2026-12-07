@@ -378,6 +378,60 @@ describe('End-to-End Ride Lifecycle', () => {
       .set('Authorization', `Bearer ${passengerToken}`)
       .send({ rating: 5, comment: 'Smooth ride' });
     expect([200, 201]).toContain(rateRes.statusCode);
+
+    const Rating = require('../src/models/Rating');
+    const savedPassengerRating = await Rating.findOne({ trip: tripId, rater: passengerUser._id });
+    expect(savedPassengerRating.ratee.toString()).toBe(driverUser._id.toString());
+    expect(savedPassengerRating.comment).toBe('Smooth ride');
+    const updatedDriverUser = await User.findById(driverUser._id);
+    expect(updatedDriverUser.averageRating).toBe(5);
+
+    const tripDetailsRes = await request(app)
+      .get(`/api/rides/trip/${tripId}`)
+      .set('Authorization', `Bearer ${passengerToken}`);
+    expect(tripDetailsRes.statusCode).toBe(200);
+    expect(tripDetailsRes.body.trip.passengerRating.rating).toBe(5);
+    expect(tripDetailsRes.body.trip.passengerRating.comment).toBe('Smooth ride');
+
+    const driverRatingsRes = await request(app)
+      .get('/api/ratings/driver')
+      .set('Authorization', `Bearer ${driverToken}`);
+    expect(driverRatingsRes.statusCode).toBe(200);
+    expect(driverRatingsRes.body.ratings).toHaveLength(1);
+    expect(driverRatingsRes.body.ratings[0].comment).toBe('Smooth ride');
+
+    const driverRateRes = await request(app)
+      .post(`/api/ratings/trip/${tripId}`)
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({ rating: 4, comment: 'Respectful passenger' });
+    expect([200, 201]).toContain(driverRateRes.statusCode);
+    const savedDriverRating = await Rating.findOne({ trip: tripId, rater: driverUser._id });
+    expect(savedDriverRating.ratee.toString()).toBe(passengerUser._id.toString());
+  });
+
+  it('records a cash payment only after the passenger confirms payment', async () => {
+    const Trip = require('../src/models/Trip');
+    const driverProfile = await Driver.findOne({ user: driverUser._id });
+    const vehicle = await Vehicle.findOne({ driver: driverProfile._id });
+    const cashTrip = await Trip.create({
+      rideRequest: new mongoose.Types.ObjectId(),
+      passenger: otherPassengerUser._id,
+      driver: driverProfile._id,
+      vehicle: vehicle._id,
+      status: 'completed',
+      paymentMethod: 'cash',
+      fare: { totalFare: 125, currency: 'ETB' }
+    });
+
+    const paymentResponse = await request(app)
+      .post(`/api/payments/trip/${cashTrip._id}`)
+      .set('Authorization', `Bearer ${otherPassengerToken}`)
+      .send({ method: 'cash' });
+
+    expect(paymentResponse.statusCode).toBe(200);
+    expect(paymentResponse.body.payment.status).toBe('completed');
+    const paidTrip = await Trip.findById(cashTrip._id);
+    expect(paidTrip.payment.toString()).toBe(paymentResponse.body.payment._id);
   });
 
   it('uses persisted trip fields in admin performance analytics', async () => {

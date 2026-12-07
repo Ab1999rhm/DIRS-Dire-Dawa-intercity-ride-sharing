@@ -267,7 +267,7 @@ const DriverDashboard = () => {
           locationErrorShown = true;
         }
       },
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
     );
     return () => navigator.geolocation.clearWatch(id);
   }, [isOnline, activeTrip?.status, emitLocationUpdate]);
@@ -604,10 +604,14 @@ const DriverDashboard = () => {
   const handleTripAction = async (action) => {
     if (!activeTrip) return;
     try {
-      let res;
-      if (action === 'start') res = await ridesAPI.start(activeTrip._id).catch(() => null);
-      else if (action === 'arrival') res = await ridesAPI.confirmArrival(activeTrip._id).catch(() => null);
-      else if (action === 'complete') res = await ridesAPI.complete(activeTrip._id).catch(() => null);
+      const actions = {
+        start: ridesAPI.start,
+        arrival: ridesAPI.confirmArrival,
+        complete: ridesAPI.complete,
+      };
+      const updateTrip = actions[action];
+      if (!updateTrip) throw new Error('Unsupported trip action');
+      const res = await updateTrip(activeTrip._id);
 
       const newStatusMap = { start: 'in_progress', arrival: 'driver_arrived', complete: 'completed' };
       const newStatus = newStatusMap[action] || 'completed';
@@ -615,14 +619,16 @@ const DriverDashboard = () => {
       if (newStatus === 'completed') {
         setActiveTrip(null);
         setRouteDeviationActive(false);
-        toast.success(`Trip Completed! Payment recorded.`);
+        toast.success('Trip completed. Please settle payment with the passenger.');
       } else {
         const updatedTrip = res?.data?.trip || { ...activeTrip, status: newStatus };
         setActiveTrip(updatedTrip);
         toast.success(`Status updated: ${newStatus}`);
       }
       fetchData();
-    } catch (err) { setError(err.response?.data?.message || 'Failed to update trip'); }
+    } catch (err) {
+      setError(err.response?.data?.error || err.response?.data?.message || err.message || 'Failed to update trip');
+    }
   };
 
   const getNextAction = () => {

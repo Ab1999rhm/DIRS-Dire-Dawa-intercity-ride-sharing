@@ -78,6 +78,9 @@ const PassengerTripDetail = () => {
   const [trip, setTrip] = useState(null);
   const [tripPayment, setTripPayment] = useState(null);
   const [paymentQuote, setPaymentQuote] = useState(null);
+  const [ratingValue, setRatingValue] = useState(0);
+  const [ratingComment, setRatingComment] = useState('');
+  const [ratingSubmitting, setRatingSubmitting] = useState(false);
   const [liveRoute, setLiveRoute] = useState(null);
   const [journeyPath, setJourneyPath] = useState([]);
   const [routeDeviationActive, setRouteDeviationActive] = useState(false);
@@ -244,6 +247,8 @@ const PassengerTripDetail = () => {
       const res = await ridesAPI.tripDetails(tripId);
       const loadedTrip = res.data.trip || res.data;
       setTrip(loadedTrip);
+      setRatingValue(Number(loadedTrip.passengerRating?.rating) || 0);
+      setRatingComment(loadedTrip.passengerRating?.comment || '');
       setJourneyPath((loadedTrip.actualRoute || [])
         .map(point => parseTripCoordinates(point.coordinates))
         .filter(Boolean));
@@ -333,10 +338,6 @@ const PassengerTripDetail = () => {
   const handleTripPayment = async () => {
     const method = tripPayment?.method || trip?.payment?.method || trip?.paymentMethod || 'cash';
     const checkoutUrl = tripPayment?.checkoutUrl;
-    if (method === 'cash') {
-      toast.info('Pay the driver directly in cash.');
-      return;
-    }
     if (method === 'chapa' && ['pending', 'processing'].includes(tripPayment?.status)) {
       if (checkoutUrl) {
         window.location.assign(checkoutUrl);
@@ -366,7 +367,9 @@ const PassengerTripDetail = () => {
 
       if (payment?.status === 'completed') {
         toast.success(res.data?.simulated ? 'Demo payment confirmed.' : 'Payment confirmed.');
-        await refreshTripPaymentStatus();
+        refreshTripPaymentStatus().catch(error => {
+          console.error('Unable to refresh confirmed payment status:', error);
+        });
       } else {
         toast.error(payment?.status === 'failed' ? 'Payment failed. Your trip remains completed and unpaid; you can retry.' : 'Payment is still processing.');
       }
@@ -377,6 +380,30 @@ const PassengerTripDetail = () => {
       });
     } finally {
       setPaymentRetrying(false);
+    }
+  };
+
+  const handleSubmitTripRating = async () => {
+    if (tripPayment?.status !== 'completed' && trip?.payment?.status !== 'completed') {
+      toast.error('Complete the trip payment before submitting a rating.');
+      return;
+    }
+    if (ratingValue < 1) {
+      toast.error('Select a star rating before submitting your review.');
+      return;
+    }
+    setRatingSubmitting(true);
+    try {
+      const response = await ratingsAPI.create(tripId, {
+        rating: ratingValue,
+        comment: ratingComment.trim()
+      });
+      setTrip(prev => prev ? { ...prev, passengerRating: response.data?.rating } : prev);
+      toast.success('Your rating and comment were saved.');
+    } catch (error) {
+      toast.error(error.response?.data?.error || error.response?.data?.message || 'Could not save your rating. Please try again.');
+    } finally {
+      setRatingSubmitting(false);
     }
   };
 
@@ -880,7 +907,12 @@ Driver rating: ${driverRating ? `${driverRating.toFixed(1)}/5` : 'No ratings yet
           {paymentIsComplete ? (
             <strong>Payment confirmed. Thank you.</strong>
           ) : selectedPaymentMethod === 'cash' ? (
-            <p style={{ margin: 0 }}>Pay ETB {fare.totalFare || fare.total || trip.estimatedFare || 0} directly to the driver in cash.</p>
+            <>
+              <p style={{ margin: '0 0 10px' }}>Pay ETB {fare.totalFare || fare.total || trip.estimatedFare || 0} directly to the driver in cash, then confirm it here.</p>
+              <Button variant="primary" loading={paymentRetrying} onClick={handleTripPayment}>
+                I paid in cash — record payment
+              </Button>
+            </>
           ) : (
             <>
               <p style={{ margin: '0 0 10px' }}>
@@ -940,23 +972,52 @@ Driver rating: ${driverRating ? `${driverRating.toFixed(1)}/5` : 'No ratings yet
         </div>
       )}
 
-      {/* Rating Display */}
-      {trip.rating && (
+      {/* Rating and review */}
+      {trip.passengerRating?.rating ? (
         <div className="passenger-booking-card" style={{ marginTop: 12 }}>
           <h3 className="passenger-subsection" style={{ marginTop: 0 }}>{t('passenger.yourRating')}</h3>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <div style={{ display: 'flex', gap: 4 }}>
               {[1, 2, 3, 4, 5].map(s => (
-                <FaStar key={s} size={18} style={{ color: s <= (trip.rating.rating || 0) ? 'var(--accent)' : 'var(--text-muted)' }} />
+                <FaStar key={s} size={18} style={{ color: s <= trip.passengerRating.rating ? 'var(--accent)' : 'var(--text-muted)' }} />
               ))}
             </div>
-            <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{trip.rating.rating}/5</span>
+            <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{trip.passengerRating.rating}/5</span>
           </div>
-          {trip.rating.comment && (
-            <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 8, fontStyle: 'italic' }}>"{trip.rating.comment}"</p>
+          {trip.passengerRating.comment && (
+            <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 8, fontStyle: 'italic' }}>"{trip.passengerRating.comment}"</p>
           )}
         </div>
-      )}
+      ) : trip.status === 'completed' && paymentIsComplete ? (
+        <div className="passenger-booking-card" style={{ marginTop: 12 }}>
+          <h3 className="passenger-subsection" style={{ marginTop: 0 }}>Rate your driver</h3>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 12 }} role="group" aria-label="Driver rating">
+            {[1, 2, 3, 4, 5].map(value => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setRatingValue(value)}
+                disabled={ratingSubmitting}
+                aria-label={`Rate ${value} stars`}
+                style={{ border: 0, background: 'transparent', padding: 2, cursor: 'pointer', color: value <= ratingValue ? 'var(--accent)' : 'var(--text-muted)' }}
+              >
+                <FaStar size={22} />
+              </button>
+            ))}
+          </div>
+          <textarea
+            value={ratingComment}
+            onChange={event => setRatingComment(event.target.value)}
+            disabled={ratingSubmitting}
+            placeholder="Share a comment about your trip"
+            rows={3}
+            style={{ width: '100%', boxSizing: 'border-box', marginBottom: 10, padding: 10, border: '1px solid var(--border)', borderRadius: 8 }}
+          />
+          <Button variant="primary" loading={ratingSubmitting} onClick={handleSubmitTripRating}>
+            Submit rating
+          </Button>
+        </div>
+      ) : null}
 
       {/* Report Issue Section */}
       {(isHelpMode || showReportSection) && (

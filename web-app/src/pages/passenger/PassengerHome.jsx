@@ -226,6 +226,7 @@ const PassengerHome = () => {
   const [fareEstimateError, setFareEstimateError] = useState('');
   const [ratingComment, setRatingComment] = useState('');
   const [ratingTags, setRatingTags] = useState([]);
+  const [ratingSubmitting, setRatingSubmitting] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [showBookingConfirm, setShowBookingConfirm] = useState(false);
   const [driverLocationState, setDriverLocationState] = useState(null);
@@ -1047,15 +1048,41 @@ const PassengerHome = () => {
   };
 
   const handleSubmitRating = async () => {
-    if (activeRide?._id && activeRide._id !== 'demo' && rating > 0) {
-      try {
-        const fullComment = [...ratingTags, ratingComment].filter(Boolean).join(', ');
-        await ratingsAPI.create(activeRide._id, { rating, comment: fullComment });
-      } catch (err) {
-        console.error(err);
-      }
+    if (paymentStatus !== 'completed') {
+      toast.error('Complete the trip payment before finishing.');
+      return;
     }
-    toast.success('Thank you for your feedback!');
+    if (rating === 0 && (ratingComment.trim() || ratingTags.length > 0)) {
+      toast.error('Select a star rating before submitting your comment.');
+      return;
+    }
+
+    const rideId = completedRide?._id || activeRide?._id;
+    if (rideId && rideId !== 'demo' && rating > 0) {
+      setRatingSubmitting(true);
+      try {
+        const fullComment = [...ratingTags, ratingComment.trim()].filter(Boolean).join(', ');
+        const response = await ratingsAPI.create(rideId, { rating, comment: fullComment });
+        if (response.data?.queued) {
+          toast.info('Your rating will sync when your connection is restored.');
+        } else {
+          toast.success('Thank you for your feedback!');
+        }
+      } catch (err) {
+        toast.error(err.response?.data?.error || err.response?.data?.message || 'Could not save your rating. Please try again.');
+        return;
+      } finally {
+        setRatingSubmitting(false);
+      }
+    } else if (rideId === 'demo' && rating > 0) {
+      toast.info('Ratings on demo trips are not saved.');
+    } else if (rating > 0) {
+      toast.error('This trip cannot be rated because its trip record is unavailable.');
+      return;
+    } else {
+      toast.info('Trip finished without a rating.');
+    }
+
     resetBookingState();
     setCompletedRide(null);
     setRating(0);
@@ -1072,21 +1099,37 @@ const PassengerHome = () => {
 
   const handleProcessPayment = async () => {
     const method = completedRide?.paymentMethod || activeRide?.paymentMethod || paymentMethod;
-    if (method === 'cash') return;
     const rideId = completedRide?._id || activeRide?._id;
-    if (!rideId || rideId.startsWith('demo')) {
-      toast.info('Cash payment — pay the driver directly');
+    if (!rideId) {
+      toast.error('Trip record is unavailable. Payment cannot be recorded.');
       return;
     }
+    if (rideId.startsWith('demo')) {
+      if (method === 'cash') {
+        setPaymentStatus('completed');
+        toast.success('Cash payment confirmed for this demo trip.');
+      } else {
+        toast.error('Online payment is unavailable for this demo trip.');
+      }
+      return;
+    }
+
     setPaymentProcessing(true);
     try {
-      if (method === 'wallet') {
+      if (method === 'cash') {
+        const res = await paymentsAPI.process(rideId, { method });
+        if (res.data?.payment?.status !== 'completed') {
+          throw new Error(res.data?.error || 'Cash payment was not recorded.');
+        }
+        setPaymentStatus('completed');
+        toast.success('Cash payment recorded.');
+      } else if (method === 'wallet') {
         const res = await paymentsAPI.process(rideId, {
           method,
-          amount: Number(completedRide.fare?.totalFare) || fare.total,
+          amount: Number(completedRide?.fare?.totalFare) || fare.total,
         });
         const data = res.data;
-        if (data.payment?.status === 'completed' || data.success) {
+        if (data.payment?.status === 'completed') {
           setPaymentStatus('completed');
           toast.success('Payment successful from wallet balance');
         } else {
@@ -1096,13 +1139,16 @@ const PassengerHome = () => {
       } else if (method === 'telebirr') {
         const res = await paymentsAPI.process(rideId, {
           method,
-          amount: Number(completedRide.fare?.totalFare) || fare.total,
+          amount: Number(completedRide?.fare?.totalFare) || fare.total,
           phoneNumber: user?.phoneNumber,
         });
         const data = res.data;
-        if (data.payment?.status === 'completed' || data.success) {
+        if (data.payment?.status === 'completed') {
+          setPaymentStatus('completed');
+          toast.success('Telebirr payment confirmed.');
+        } else if (['pending', 'processing'].includes(data.payment?.status)) {
           setPaymentStatus('processing');
-          toast.success('Telebirr payment request sent! Check your phone for the USSD prompt.');
+          toast.info('Telebirr payment request sent. Check your phone for the USSD prompt.');
         } else {
           toast.error(data.error || 'Payment failed. Please try again.');
           setPaymentStatus('failed');
@@ -1110,13 +1156,16 @@ const PassengerHome = () => {
       } else if (method === 'chapa') {
         const res = await paymentsAPI.process(rideId, {
           method,
-          amount: Number(completedRide.fare?.totalFare) || fare.total,
+          amount: Number(completedRide?.fare?.totalFare) || fare.total,
           email: user?.email || 'passenger@dirs.et',
         });
         const data = res.data;
         if (data.checkoutUrl) {
           setPaymentStatus('processing');
           window.location.assign(data.checkoutUrl);
+        } else if (data.payment?.status === 'completed') {
+          setPaymentStatus('completed');
+          toast.success('Payment confirmed.');
         } else {
           toast.error(data.error || 'Payment failed. Please try again.');
           setPaymentStatus('failed');
@@ -1128,6 +1177,20 @@ const PassengerHome = () => {
       setPaymentStatus('failed');
     } finally {
       setPaymentProcessing(false);
+    }
+  };
+
+  const handleRefreshPaymentStatus = async () => {
+    const rideId = completedRide?._id || activeRide?._id;
+    if (!rideId || rideId === 'demo') return;
+    try {
+      const response = await paymentsAPI.tripStatus(rideId);
+      const status = response.data?.payment?.status;
+      setPaymentStatus(status === 'pending' ? 'processing' : status || null);
+      if (status === 'completed') toast.success('Payment confirmed.');
+      else toast.info('Payment is not confirmed yet.');
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Unable to verify payment right now.');
     }
   };
 
@@ -1682,7 +1745,24 @@ const PassengerHome = () => {
           </div>
           {Number.isFinite(Number(driverLocationState?.actualDistance)) && (
             <div style={{ textAlign: 'center', fontSize: 13, color: 'var(--text-secondary)', margin: '6px 0' }}>
-              Distance traveled: {Number(driverLocationState.actualDistance).toFixed(1)} km
+              GPS distance recorded: {Number(driverLocationState.actualDistance).toFixed(1)} km
+            </div>
+          )}
+          {rideState === 'in_trip' && (
+            <div style={{ textAlign: 'center', fontSize: 12, color: 'var(--text-muted)', margin: '4px 0 8px' }}>
+              {driverLocationState?.timestamp
+                ? (() => {
+                    const updatedAt = new Date(driverLocationState.timestamp);
+                    const ageSeconds = Number.isFinite(updatedAt.getTime())
+                      ? Math.max(0, Math.floor((Date.now() - updatedAt.getTime()) / 1000))
+                      : null;
+                    const accuracy = Number(driverLocationState.accuracy);
+                    const ageLabel = ageSeconds === null
+                      ? 'recently'
+                      : ageSeconds < 60 ? `${ageSeconds}s ago` : `${Math.floor(ageSeconds / 60)}m ago`;
+                    return `Driver GPS updated ${ageLabel}${Number.isFinite(accuracy) ? ` · accuracy ±${Math.round(accuracy)}m` : ''}${ageSeconds !== null && ageSeconds > 30 ? ' · location may be stale' : ''}`;
+                  })()
+                : 'Waiting for live driver GPS. Driver location access must stay enabled.'}
             </div>
           )}
 
@@ -1819,6 +1899,15 @@ const PassengerHome = () => {
                   : 'Waiting for Chapa to confirm your payment.'}
             </div>
           )}
+          {paymentMethod !== 'cash' && paymentStatus === 'processing' && (
+            <button
+              type="button"
+              onClick={handleRefreshPaymentStatus}
+              style={{ marginBottom: 12, background: 'transparent', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 12px', cursor: 'pointer' }}
+            >
+              Check payment status
+            </button>
+          )}
 
           {paymentMethod !== 'cash' && paymentStatus === 'failed' && (
             <button
@@ -1836,8 +1925,20 @@ const PassengerHome = () => {
               background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 10,
               padding: '12px 16px', marginBottom: 12, fontSize: 13, color: '#92400e', textAlign: 'center'
             }}>
-              💵 Pay {rideFare} ETB directly to the driver
+              {paymentStatus === 'completed'
+                ? '✓ Cash payment recorded.'
+                : `Pay ETB ${rideFare} directly to the driver, then confirm below.`}
             </div>
+          )}
+          {paymentMethod === 'cash' && paymentStatus !== 'completed' && (
+            <button
+              className="passenger-primary-btn"
+              onClick={handleProcessPayment}
+              disabled={paymentProcessing}
+              style={{ marginBottom: 12 }}
+            >
+              {paymentProcessing ? 'Recording cash payment…' : 'I paid the driver in cash'}
+            </button>
           )}
 
           <div className="rating-section">
@@ -1848,6 +1949,7 @@ const PassengerHome = () => {
                   key={s}
                   className={`star ${rating >= s ? 'active' : ''}`}
                   onClick={() => setRating(s)}
+                  disabled={ratingSubmitting}
                   aria-label={`Rate ${s} stars`}
                 >
                   <FaStar />
@@ -1879,6 +1981,7 @@ const PassengerHome = () => {
               placeholder="Add a comment..."
               value={ratingComment}
               onChange={(e) => setRatingComment(e.target.value)}
+              disabled={ratingSubmitting}
               style={{
                 marginTop: 12,
                 width: '100%',
@@ -1893,8 +1996,17 @@ const PassengerHome = () => {
             />
           </div>
 
-          <button className="passenger-primary-btn" onClick={handleSubmitRating}>
-            <FaCheck /> {t('passenger.done') || 'Done'}
+          {paymentStatus !== 'completed' && (
+            <p role="status" style={{ fontSize: 13, color: 'var(--text-muted)', margin: '8px 0' }}>
+              Complete payment before finishing this trip.
+            </p>
+          )}
+          <button
+            className="passenger-primary-btn"
+            onClick={handleSubmitRating}
+            disabled={paymentStatus !== 'completed' || paymentProcessing || ratingSubmitting}
+          >
+            <FaCheck /> {ratingSubmitting ? 'Saving rating…' : rating > 0 ? 'Submit rating & finish' : 'Skip rating & finish'}
           </button>
         </div>
       </div>

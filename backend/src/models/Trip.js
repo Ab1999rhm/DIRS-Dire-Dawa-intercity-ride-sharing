@@ -44,6 +44,11 @@ const tripSchema = new mongoose.Schema({
     speed: Number,
     accuracy: Number
   }],
+  lastTrackedLocation: {
+    coordinates: [Number],
+    timestamp: Date,
+    accuracy: Number
+  },
   actualDistance: {
     type: Number,
     default: 0

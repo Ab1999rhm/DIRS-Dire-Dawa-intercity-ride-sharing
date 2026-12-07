@@ -246,12 +246,17 @@ const PassengerHistory = () => {
                 <div className="trip-item-meta">
                    <span><FaCar size={12} /> {trip.vehicleType || 'Car'}</span>
                   <span><FaClock size={12} /> {trip.actualDuration || trip.duration || '—'} min</span>
-                  {trip.rating && (
-                    <span><FaStar size={12} style={{ color: 'var(--accent)' }} /> {trip.rating}</span>
+                  {(trip.passengerRating?.rating || trip.rating) && (
+                   <span><FaStar size={12} style={{ color: 'var(--accent)' }} /> {trip.passengerRating?.rating || trip.rating}</span>
                   )}
                 </div>
                 <span className="trip-item-fare">ETB {Number(trip.fare?.total) || Number(trip.fare?.totalFare) || 0}</span>
               </div>
+              {trip.passengerRating?.comment && (
+                <p style={{ margin: '8px 0 0', color: 'var(--text-secondary)', fontSize: 13 }}>
+                  Your review: “{trip.passengerRating.comment}”
+                </p>
+              )}
 
               {trip.driver && (
                 <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, color: 'var(--text-secondary)' }}>

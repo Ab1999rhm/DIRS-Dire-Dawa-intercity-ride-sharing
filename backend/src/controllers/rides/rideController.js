@@ -1333,6 +1333,7 @@ exports.getPassengerTrips = asyncHandler(async (req, res) => {
       populate: { path: 'user', select: 'firstName lastName phoneNumber averageRating totalRatings profilePhoto' }
     })
     .populate('passengerRating', 'rating comment')
+    .populate('driverRating', 'rating comment')
     .populate('vehicle', 'make model color plateNumber')
     .sort({ createdAt: -1 })
     .skip((page - 1) * limit)
@@ -1359,6 +1360,8 @@ exports.getDriverTrips = asyncHandler(async (req, res) => {
   const trips = await Trip.find(query)
     .populate('passenger', 'firstName lastName averageRating')
     .populate('vehicle', 'make model color plateNumber')
+    .populate('passengerRating', 'rating comment')
+    .populate('driverRating', 'rating comment')
     .sort({ createdAt: -1 })
     .skip((page - 1) * limit)
     .limit(parseInt(limit));
@@ -1393,6 +1396,8 @@ exports.getTripDetails = asyncHandler(async (req, res) => {
       populate: { path: 'user', select: 'firstName lastName phoneNumber averageRating profilePhoto' }
     })
     .populate('vehicle', 'make model color plateNumber vehicleType capacity')
+    .populate('passengerRating', 'rating comment')
+    .populate('driverRating', 'rating comment')
     .populate('payment');
 
   if (!trip) {

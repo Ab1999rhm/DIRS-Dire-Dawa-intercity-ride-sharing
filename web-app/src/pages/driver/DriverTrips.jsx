@@ -419,10 +419,17 @@ const DriverTrips = () => {
               </div>
             )}
 
-            {selectedTrip.rating?.driver && (
-              <div className="driver-trip-detail__rating">
+            {selectedTrip.passengerRating?.rating && (
+              <div className="driver-trip-detail__rating" style={{ alignItems: 'flex-start' }}>
                 <FaStar />
-                <span>{t('admin.rating') || 'Rating'}: {selectedTrip.rating.driver}</span>
+                <div>
+                  <span>Passenger review: {selectedTrip.passengerRating.rating}/5</span>
+                  {selectedTrip.passengerRating.comment && (
+                    <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)', fontStyle: 'italic' }}>
+                      “{selectedTrip.passengerRating.comment}”
+                    </p>
+                  )}
+                </div>
               </div>
             )}
           </div>

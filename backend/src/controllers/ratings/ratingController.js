@@ -1,5 +1,6 @@
 const Rating = require('../../models/Rating');
 const Trip = require('../../models/Trip');
+const Driver = require('../../models/Driver');
 const mongoose = require('mongoose');
 const logger = require('../../config/logger');
 const { asyncHandler } = require('../../middleware/errorHandler');
@@ -17,14 +18,19 @@ exports.createRating = asyncHandler(async (req, res) => {
     return res.status(400).json({ error: 'Can only rate completed trips' });
   }
 
+  const driver = await Driver.findById(trip.driver).select('user');
+  if (!driver?.user) {
+    return res.status(409).json({ error: 'Trip driver profile is unavailable' });
+  }
+
   const isPassenger = trip.passenger.toString() === req.user._id.toString();
-  const isDriver = trip.driver.toString() === req.user._id.toString();
+  const isDriver = driver.user.toString() === req.user._id.toString();
 
   if (!isPassenger && !isDriver) {
     return res.status(403).json({ error: 'Not authorized to rate this trip' });
   }
 
-  const rateeId = isPassenger ? trip.driver : trip.passenger;
+  const rateeId = isPassenger ? driver.user : trip.passenger;
 
   const existingRating = await Rating.findOne({
     trip: tripId,

@@ -3,6 +3,8 @@ const crypto = require('crypto');
 const ROUTE_DEVIATION_METERS = 500;
 const ROUTE_RECOVERY_METERS = 350;
 const ROUTE_DEVIATION_CONFIRMATIONS = 3;
+const MAX_TRACKED_GPS_ACCURACY_METERS = 80;
+const MIN_TRACKED_DISTANCE_KM = 0.01;
 
 const createLiveShareToken = () => {
   const token = crypto.randomBytes(32).toString('hex');
@@ -13,6 +15,53 @@ const createLiveShareToken = () => {
 const hashLiveShareToken = (token) => (
   crypto.createHash('sha256').update(token).digest('hex')
 );
+
+const distanceBetweenCoordinatesKm = (from, to) => {
+  if (
+    !Array.isArray(from) ||
+    !Array.isArray(to) ||
+    from.length < 2 ||
+    to.length < 2 ||
+    !from.slice(0, 2).every(Number.isFinite) ||
+    !to.slice(0, 2).every(Number.isFinite)
+  ) {
+    return 0;
+  }
+
+  const toRadians = (degrees) => degrees * Math.PI / 180;
+  const [fromLongitude, fromLatitude] = from;
+  const [toLongitude, toLatitude] = to;
+  const dLat = toRadians(toLatitude - fromLatitude);
+  const dLon = toRadians(toLongitude - fromLongitude);
+  const a = Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRadians(fromLatitude)) *
+    Math.cos(toRadians(toLatitude)) *
+    Math.sin(dLon / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+};
+
+const getDistanceTrackingUpdate = (previousPoint, coordinates, accuracy, timestamp = new Date()) => {
+  const canTrackFix = !Number.isFinite(accuracy) || accuracy <= MAX_TRACKED_GPS_ACCURACY_METERS;
+  if (!canTrackFix) {
+    return { distanceDeltaKm: 0, nextTrackedLocation: previousPoint, shouldUpdateTrackedLocation: false };
+  }
+
+  const nextPoint = {
+    coordinates,
+    timestamp,
+    accuracy: Number.isFinite(accuracy) ? accuracy : null
+  };
+  if (!previousPoint?.coordinates || previousPoint.coordinates.length < 2) {
+    return { distanceDeltaKm: 0, nextTrackedLocation: nextPoint, shouldUpdateTrackedLocation: true };
+  }
+
+  const distanceDeltaKm = distanceBetweenCoordinatesKm(previousPoint.coordinates, coordinates);
+  if (distanceDeltaKm < MIN_TRACKED_DISTANCE_KM) {
+    return { distanceDeltaKm: 0, nextTrackedLocation: previousPoint, shouldUpdateTrackedLocation: false };
+  }
+
+  return { distanceDeltaKm, nextTrackedLocation: nextPoint, shouldUpdateTrackedLocation: true };
+};
 
 const distanceToRouteMeters = (point, route) => {
   if (
@@ -68,6 +117,8 @@ const distanceToRouteMeters = (point, route) => {
 module.exports = {
   createLiveShareToken,
   hashLiveShareToken,
+  distanceBetweenCoordinatesKm,
+  getDistanceTrackingUpdate,
   distanceToRouteMeters,
   ROUTE_DEVIATION_METERS,
   ROUTE_RECOVERY_METERS,

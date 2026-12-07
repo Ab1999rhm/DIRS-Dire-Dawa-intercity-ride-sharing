@@ -4,6 +4,7 @@ const User = require('../models/User');
 const Driver = require('../models/Driver');
 const Trip = require('../models/Trip');
 const {
+  getDistanceTrackingUpdate,
   distanceToRouteMeters,
   ROUTE_DEVIATION_METERS,
   ROUTE_RECOVERY_METERS,
@@ -240,7 +241,7 @@ const initializeSocket = (server) => {
             driver: trip.driver._id,
             status: { $in: ['driver_arriving', 'driver_arrived', 'in_progress'] }
           })
-            .select('_id passenger status startTime actualDistance actualRoute routeDeviationCount routeDeviationActive')
+            .select('_id passenger status startTime actualDistance actualRoute lastTrackedLocation routeDeviationCount routeDeviationActive')
             .populate('rideRequest', 'route vehicleTrip')
             .lean();
           const inProgressTrips = activeTrips.filter(activeTrip => activeTrip.status === 'in_progress');
@@ -257,23 +258,14 @@ const initializeSocket = (server) => {
             const activeTripId = activeTrip._id.toString();
             let actualDistance = activeTrip.actualDistance || 0;
             if (activeTrip.status === 'in_progress') {
-              const previousPoint = activeTrip.actualRoute?.[activeTrip.actualRoute.length - 1];
-              let distanceDelta = 0;
-              const hasAccurateCurrentFix = !Number.isFinite(accuracy) || accuracy <= 80;
+              const previousAccurateRoutePoint = [...(activeTrip.actualRoute || [])]
+                .reverse()
+                .find(point => !Number.isFinite(point.accuracy) || point.accuracy <= 80);
+              const previousPoint = activeTrip.lastTrackedLocation || previousAccurateRoutePoint;
+              const trackingUpdate = getDistanceTrackingUpdate(previousPoint, coordinates, accuracy, timestamp);
+              const distanceDelta = trackingUpdate.distanceDeltaKm;
+              const initializeTrackedLocation = !activeTrip.lastTrackedLocation && Boolean(previousPoint);
               const canUseFixForDeviation = Number.isFinite(accuracy) && accuracy <= 80;
-              const previousAccuracy = Number.isFinite(previousPoint?.accuracy) ? previousPoint.accuracy : 0;
-              if (previousPoint?.coordinates?.length >= 2 && hasAccurateCurrentFix && previousAccuracy <= 80) {
-                const [previousLongitude, previousLatitude] = previousPoint.coordinates;
-                const toRadians = (degrees) => degrees * Math.PI / 180;
-                const dLat = toRadians(coordinates[1] - previousLatitude);
-                const dLon = toRadians(coordinates[0] - previousLongitude);
-                const a = Math.sin(dLat / 2) ** 2 +
-                  Math.cos(toRadians(previousLatitude)) *
-                  Math.cos(toRadians(coordinates[1])) *
-                  Math.sin(dLon / 2) ** 2;
-                distanceDelta = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-                if (distanceDelta < 0.01) distanceDelta = 0;
-              }
               actualDistance += distanceDelta;
               await Trip.updateOne(
                 { _id: activeTrip._id, status: 'in_progress' },
@@ -290,7 +282,14 @@ const initializeSocket = (server) => {
                     }
                   },
                   ...(distanceDelta > 0 ? { $inc: { actualDistance: distanceDelta } } : {}),
-                  $set: { updatedAt: timestamp }
+                  $set: {
+                    updatedAt: timestamp,
+                    ...(initializeTrackedLocation || trackingUpdate.shouldUpdateTrackedLocation
+                      ? { lastTrackedLocation: initializeTrackedLocation && !trackingUpdate.shouldUpdateTrackedLocation
+                        ? previousPoint
+                        : trackingUpdate.nextTrackedLocation }
+                      : {})
+                  }
                 }
               );
 
