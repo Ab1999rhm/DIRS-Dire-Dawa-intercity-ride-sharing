@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   FaCar, FaMapMarkerAlt, FaCreditCard, FaStar, FaHistory, FaExclamationTriangle,
   FaExchangeAlt, FaClock, FaMoneyBillWave, FaPhone, FaRoute, FaWallet,
-  FaUserShield, FaUsers, FaMobileAlt, FaBell, FaMotorcycle,
+  FaUserShield, FaShieldAlt, FaUsers, FaMobileAlt, FaBell, FaMotorcycle,
   FaShuttleVan, FaBus, FaBolt, FaShareAlt, FaTimes, FaCheck, FaChevronRight,
   FaLocationArrow, FaSpinner, FaTimesCircle, FaSmile, FaThumbsUp, FaTag, FaChair, FaComments, FaQrcode, FaWifi, FaSms, FaCalculator, FaArrowRight,
   FaHome, FaBuilding, FaSchool, FaBriefcase
