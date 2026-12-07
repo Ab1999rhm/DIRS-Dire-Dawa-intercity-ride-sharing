@@ -41,7 +41,8 @@ const tripSchema = new mongoose.Schema({
   actualRoute: [{
     coordinates: [Number],
     timestamp: Date,
-    speed: Number
+    speed: Number,
+    accuracy: Number
   }],
   actualDistance: {
     type: Number,
@@ -51,6 +52,20 @@ const tripSchema = new mongoose.Schema({
     type: Number,
     default: 0
   },
+  liveShareTokenHash: {
+    type: String,
+    default: undefined,
+    select: false
+  },
+  routeDeviationCount: {
+    type: Number,
+    default: 0
+  },
+  routeDeviationActive: {
+    type: Boolean,
+    default: false
+  },
+  routeDeviationUpdatedAt: Date,
   startTime: Date,
   endTime: Date,
   rideType: {
@@ -165,6 +180,7 @@ tripSchema.index({ passenger: 1, createdAt: -1 });
 tripSchema.index({ driver: 1, createdAt: -1 });
 tripSchema.index({ status: 1 });
 tripSchema.index({ createdAt: -1 });
+tripSchema.index({ liveShareTokenHash: 1 }, { unique: true, sparse: true });
 
 tripSchema.pre('save', function (next) {
   this.updatedAt = Date.now();

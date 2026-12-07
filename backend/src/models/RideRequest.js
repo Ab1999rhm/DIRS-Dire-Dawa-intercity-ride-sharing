@@ -31,6 +31,7 @@ const rideRequestSchema = new mongoose.Schema({
     distance: { type: Number, default: 0 },
     duration: { type: Number, default: 0 },
     polyline: String,
+    geometry: [[Number]],
     source: { type: String, enum: ['osrm', 'haversine'], default: 'haversine' }
   },
   estimatedFare: {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import L from 'leaflet';
 import {
@@ -79,6 +79,8 @@ const PassengerTripDetail = () => {
   const [tripPayment, setTripPayment] = useState(null);
   const [paymentQuote, setPaymentQuote] = useState(null);
   const [liveRoute, setLiveRoute] = useState(null);
+  const [journeyPath, setJourneyPath] = useState([]);
+  const [routeDeviationActive, setRouteDeviationActive] = useState(false);
   const [chapaPaymentStatus, setChapaPaymentStatus] = useState(null);
   const [paymentRetrying, setPaymentRetrying] = useState(false);
   const [clockNow, setClockNow] = useState(Date.now());
@@ -102,6 +104,15 @@ const PassengerTripDetail = () => {
   const [sosSending, setSosSending] = useState(false);
   const [sosType, setSosType] = useState(null);
   const [sosDescription, setSosDescription] = useState('');
+  const liveDriverCoordsRef = useRef(null);
+  const liveRouteTargetCoordsRef = useRef(null);
+
+  liveDriverCoordsRef.current = String(driverLocation?.tripId) === String(tripId)
+    ? parseTripCoordinates(driverLocation.coordinates)
+    : null;
+  liveRouteTargetCoordsRef.current = parseTripCoordinates(
+    trip?.status === 'in_progress' ? trip?.dropoffLocation : trip?.pickupLocation
+  );
 
   const SOS_TYPES = [
     { type: 'accident', label: '🚗 Accident' },
@@ -129,29 +140,52 @@ const PassengerTripDetail = () => {
   }, [socket, tripId]);
 
   useEffect(() => {
+    if (
+      trip?.status !== 'in_progress' ||
+      String(driverLocation?.tripId) !== String(tripId)
+    ) return;
+
+    const coordinates = parseTripCoordinates(driverLocation.coordinates);
+    if (!coordinates) return;
+
+    setJourneyPath(previousPath => {
+      const lastPoint = previousPath[previousPath.length - 1];
+      if (
+        lastPoint &&
+        Math.abs(lastPoint[0] - coordinates[0]) < 0.00001 &&
+        Math.abs(lastPoint[1] - coordinates[1]) < 0.00001
+      ) {
+        return previousPath;
+      }
+      return [...previousPath, coordinates].slice(-500);
+    });
+  }, [driverLocation, trip?.status, tripId]);
+
+  useEffect(() => {
     if (!tripStatusUpdate || String(tripStatusUpdate.tripId || tripStatusUpdate._id) !== String(tripId)) return;
     setTrip(prev => prev ? {
       ...prev,
       ...(tripStatusUpdate.ride || {}),
       ...tripStatusUpdate,
-      status: tripStatusUpdate.status || prev.status
+      status: tripStatusUpdate.status || prev.status,
+      isLiveShared: ['completed', 'cancelled'].includes(tripStatusUpdate.status)
+        ? false
+        : prev.isLiveShared
     } : prev);
   }, [tripStatusUpdate, tripId]);
 
   useEffect(() => {
     const activeStatus = ['driver_arriving', 'driver_arrived', 'in_progress'].includes(trip?.status);
-    const driverCoords = String(driverLocation?.tripId) === String(tripId)
-      ? parseTripCoordinates(driverLocation.coordinates)
-      : null;
-    const targetLocation = trip?.status === 'in_progress' ? trip?.dropoffLocation : trip?.pickupLocation;
-    const targetCoords = parseTripCoordinates(targetLocation);
-    if (!activeStatus || !driverCoords || !targetCoords) {
+    if (!activeStatus || !liveDriverCoordsRef.current || !liveRouteTargetCoordsRef.current) {
       setLiveRoute(null);
       return undefined;
     }
 
     let cancelled = false;
-    const timerId = setTimeout(async () => {
+    const refreshLiveRoute = async () => {
+      const driverCoords = liveDriverCoordsRef.current;
+      const targetCoords = liveRouteTargetCoordsRef.current;
+      if (!driverCoords || !targetCoords) return;
       try {
         const isIntercity = ['intercity', 'inter_city'].includes(trip.rideType);
         const res = await ridesAPI.estimate({
@@ -159,7 +193,7 @@ const PassengerTripDetail = () => {
           dropoff: { coordinates: targetCoords },
           vehicleType: isIntercity ? 'intercity' : 'intra_city'
         });
-        if (!cancelled && res.data?.distance) {
+        if (!cancelled && Number.isFinite(Number(res.data?.distance))) {
           setLiveRoute({
             distKm: res.data.distance,
             durationMin: res.data.duration,
@@ -173,22 +207,30 @@ const PassengerTripDetail = () => {
           console.error('Failed to update live trip route:', error);
         }
       }
-    }, 750);
+    };
+    refreshLiveRoute();
+    const intervalId = setInterval(refreshLiveRoute, 15000);
 
     return () => {
       cancelled = true;
-      clearTimeout(timerId);
+      clearInterval(intervalId);
     };
   }, [
     trip?.status,
     trip?.rideType,
-    trip?.pickupLocation,
-    trip?.dropoffLocation,
     tripId,
-    driverLocation?.tripId,
-    driverLocation?.coordinates?.[0],
-    driverLocation?.coordinates?.[1]
+    Boolean(liveDriverCoordsRef.current)
   ]);
+
+  useEffect(() => {
+    if (!socket || !tripId) return undefined;
+    const handleRouteDeviation = (event) => {
+      if (String(event?.tripId) !== String(tripId)) return;
+      setRouteDeviationActive(event.status === 'off_route');
+    };
+    socket.on('trip_route_deviation', handleRouteDeviation);
+    return () => socket.off('trip_route_deviation', handleRouteDeviation);
+  }, [socket, tripId]);
 
   useEffect(() => {
     if (!['driver_arriving', 'driver_arrived', 'in_progress'].includes(trip?.status)) return undefined;
@@ -200,7 +242,12 @@ const PassengerTripDetail = () => {
     setLoading(true);
     try {
       const res = await ridesAPI.tripDetails(tripId);
-      setTrip(res.data.trip || res.data);
+      const loadedTrip = res.data.trip || res.data;
+      setTrip(loadedTrip);
+      setJourneyPath((loadedTrip.actualRoute || [])
+        .map(point => parseTripCoordinates(point.coordinates))
+        .filter(Boolean));
+      setRouteDeviationActive(Boolean(loadedTrip.routeDeviationActive));
     } catch (err) {
       toast.error('Failed to load trip details');
       console.error(err);
@@ -435,16 +482,40 @@ const PassengerTripDetail = () => {
     }
   };
 
-  const handleShare = () => {
-    if (navigator.share) {
-      navigator.share({
-        title: 'Trip Details',
-        text: `Trip from ${trip?.pickupLocation?.address || 'pickup'} to ${trip?.dropoffLocation?.address || 'dropoff'}`,
-        url: window.location.href,
-      });
-    } else {
-      navigator.clipboard.writeText(window.location.href);
-      toast.success('Link copied to clipboard');
+  const handleShare = async () => {
+    try {
+      const response = await ridesAPI.createLiveShare(tripId);
+      const shareUrl = `${window.location.origin}/shared-trip#${response.data.token}`;
+      setTrip(prev => prev ? { ...prev, isLiveShared: true } : prev);
+
+      if (navigator.share) {
+        try {
+          await navigator.share({
+            title: 'Live trip tracking',
+            text: `Follow this live trip from ${trip?.pickupLocation?.address || 'pickup'} to ${trip?.dropoffLocation?.address || 'destination'}.`,
+            url: shareUrl,
+          });
+        } catch (shareError) {
+          if (shareError.name !== 'AbortError') throw shareError;
+        }
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        toast.success('Live trip link copied. Only people with this link can follow the trip.');
+      } else {
+        throw new Error('Your browser cannot share or copy the live trip link');
+      }
+    } catch (error) {
+      toast.error(error.response?.data?.error || error.message || 'Could not create a live trip link');
+    }
+  };
+
+  const handleStopSharing = async () => {
+    try {
+      await ridesAPI.revokeLiveShare(tripId);
+      setTrip(prev => prev ? { ...prev, isLiveShared: false } : prev);
+      toast.success('Live trip sharing stopped');
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Could not stop live trip sharing');
     }
   };
 
@@ -570,6 +641,7 @@ Driver rating: ${driverRating ? `${driverRating.toFixed(1)}/5` : 'No ratings yet
     ? driverLocation.actualDistance
     : trip.actualDistance;
   const etaMinutes = liveRoute?.durationMin ?? null;
+  const bookedRouteDistanceKm = Number(trip.rideRequest?.route?.distance) / 1000;
   const elapsedMinutes = trip.startTime
     ? Math.max(0, Math.floor((clockNow - new Date(trip.startTime).getTime()) / 60000))
     : 0;
@@ -625,7 +697,12 @@ Driver rating: ${driverRating ? `${driverRating.toFixed(1)}/5` : 'No ratings yet
               popup: 'Driver location',
             }] : []),
           ]}
-          polylinePoints={liveRoute?.geometry || (pickupCoords && dropoffCoords ? [pickupCoords, dropoffCoords] : [])}
+          polylinePoints={
+            liveRoute?.geometry ||
+            trip.rideRequest?.route?.geometry ||
+            (pickupCoords && dropoffCoords ? [pickupCoords, dropoffCoords] : [])
+          }
+          additionalPolylinePoints={trip.status === 'in_progress' ? journeyPath : null}
           showRecenter={true}
           showFullscreen={true}
           showZoomButtons={true}
@@ -634,6 +711,11 @@ Driver rating: ${driverRating ? `${driverRating.toFixed(1)}/5` : 'No ratings yet
 
       {isActiveTrip && (
         <div className="passenger-booking-card" style={{ marginTop: 12, display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+          {routeDeviationActive && (
+            <div role="alert" style={{ width: '100%', padding: 10, borderRadius: 8, background: '#fffbeb', color: '#92400e', border: '1px solid #f59e0b', fontWeight: 700 }}>
+              <FaExclamationTriangle /> Safety alert: the driver appears to be away from the planned route. The driver and anyone following your live link have been notified.
+            </div>
+          )}
           {distanceToTargetKm !== null && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <FaRoute />
@@ -646,6 +728,15 @@ Driver rating: ${driverRating ? `${driverRating.toFixed(1)}/5` : 'No ratings yet
               </span>
             </div>
           )}
+          {Number.isFinite(bookedRouteDistanceKm) && bookedRouteDistanceKm > 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <FaRoute />
+              <span>
+                Planned trip distance: {bookedRouteDistanceKm.toFixed(1)} km
+                {trip.rideRequest?.route?.source === 'haversine' ? ' (approximate)' : ''}
+              </span>
+            </div>
+          )}
           {trip.status === 'in_progress' && trip.startTime && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <FaClock />
@@ -655,9 +746,16 @@ Driver rating: ${driverRating ? `${driverRating.toFixed(1)}/5` : 'No ratings yet
           {trip.status === 'in_progress' && Number.isFinite(Number(distanceTraveledKm)) && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <FaRoute />
-              <span>Distance traveled: {Number(distanceTraveledKm).toFixed(1)} km</span>
+              <span>GPS-tracked distance traveled: {Number(distanceTraveledKm).toFixed(1)} km</span>
             </div>
           )}
+          {trip.status === 'in_progress' && journeyPath.length > 1 && (
+            <span><span style={{ color: '#16a34a' }}>━</span> Green line: GPS-tracked path · <span style={{ color: '#2563eb' }}>┄</span> Blue line: planned route</span>
+          )}
+          {driverLocation?.accuracy != null && Number.isFinite(Number(driverLocation.accuracy)) && (
+            <span>Current GPS accuracy: about {Math.round(Number(driverLocation.accuracy))} m.</span>
+          )}
+          {!liveDriverCoords && <span>Waiting for the driver's live GPS location.</span>}
           {trip.status === 'driver_arrived' && <strong>Your driver has arrived. The trip will start after pickup.</strong>}
         </div>
       )}
@@ -922,9 +1020,18 @@ Driver rating: ${driverRating ? `${driverRating.toFixed(1)}/5` : 'No ratings yet
         <button type="button" className="passenger-action-btn" onClick={callDriver} style={{ flex: 1 }}>
           <FaPhone /> {t('passenger.callDriver') || 'Call Driver'}
         </button>
-        <button type="button" className="passenger-action-btn" onClick={handleShare} style={{ flex: 1 }}>
-          <FaShareAlt /> {t('passenger.share') || 'Share'}
-        </button>
+        {isActiveTrip && (
+          <>
+            <button type="button" className="passenger-action-btn" onClick={handleShare} style={{ flex: 1 }}>
+              <FaShareAlt /> {trip.isLiveShared ? 'Share Live Trip' : 'Share Live Location'}
+            </button>
+            {trip.isLiveShared && (
+              <button type="button" className="passenger-action-btn" onClick={handleStopSharing} style={{ flex: 1, background: '#b91c1c', color: 'white' }}>
+                Stop Sharing
+              </button>
+            )}
+          </>
+        )}
         <button type="button" className="passenger-action-btn" onClick={() => setShowReportSection(!showReportSection)} style={{ flex: 1, background: '#f59e0b', color: 'white' }}>
           <FaQuestionCircle /> Report Issue
         </button>

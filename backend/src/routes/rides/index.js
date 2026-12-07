@@ -21,6 +21,7 @@ router.get('/places', validateOptionalApiKey, async (req, res) => {
 });
 
 router.post('/estimate', protect, rideController.estimateFare);
+router.post('/shared', validateOptionalApiKey, rideController.getSharedTrip);
 
 router.post('/', protect, authorize('passenger'), validateRideRequest, rideController.createRideRequest);
 router.post('/:rideRequestId/select-driver', protect, authorize('passenger'), rideController.selectRideDriver);
@@ -35,6 +36,8 @@ router.get('/driver/stats', protect, authorize('driver'), rideController.getDriv
 router.get('/passenger/trips', protect, authorize('passenger'), rideController.getPassengerTrips);
 router.get('/driver/trips', protect, authorize('driver'), rideController.getDriverTrips);
 router.get('/trip/:id', protect, rideController.getTripDetails);
+router.post('/trip/:tripId/share', protect, authorize('passenger'), rideController.createLiveShare);
+router.delete('/trip/:tripId/share', protect, authorize('passenger'), rideController.revokeLiveShare);
 router.get('/:id', protect, rideController.getRideRequest);
 
 router.post('/trip/:tripId/start', protect, authorize('driver'), rideController.startTrip);

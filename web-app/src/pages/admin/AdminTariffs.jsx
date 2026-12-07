@@ -312,7 +312,8 @@ const AdminTariffs = () => {
       <p role="note" style={{ color: 'var(--text-muted)', fontSize: 13, margin: '0 0 16px' }}>
         Tariffs apply by vehicle category, not by individual make, model, or plate. Newly registered vehicles
         inherit the tariff for their selected category. Add new categories under System Configuration → Vehicles;
-        active categories then appear here and in the booking flow.
+        active categories then appear here and in the booking flow. A fare quote uses these tariffs only when its
+        pickup is inside the selected active service zone; outside a zone, default fares are used.
       </p>
 
       {/* Surge Multiplier Toggle */}

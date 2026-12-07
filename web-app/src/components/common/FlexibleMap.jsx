@@ -18,7 +18,7 @@ const normalizeCoords = (coords) => {
 };
 
 // Leaflet Helper to automatically adjust bounds when markers change
-const AutoFitBounds = ({ markers, polylinePoints, center }) => {
+const AutoFitBounds = ({ markers, polylinePoints, additionalPolylinePoints, center }) => {
   const map = useMap();
 
   useEffect(() => {
@@ -40,6 +40,13 @@ const AutoFitBounds = ({ markers, polylinePoints, center }) => {
         }
       });
     }
+    if (additionalPolylinePoints && additionalPolylinePoints.length >= 2) {
+      additionalPolylinePoints.forEach(p => {
+        if (p && Array.isArray(p) && p.length === 2 && !isNaN(p[0])) {
+          validCoords.push(p);
+        }
+      });
+    }
 
     if (validCoords.length >= 2) {
       try {
@@ -53,7 +60,7 @@ const AutoFitBounds = ({ markers, polylinePoints, center }) => {
     } else if (center && Array.isArray(center) && center.length === 2) {
       map.setView(center, map.getZoom() || 13, { animate: true });
     }
-  }, [map, markers, polylinePoints, center]);
+  }, [map, markers, polylinePoints, additionalPolylinePoints, center]);
 
   return null;
 };
@@ -84,6 +91,7 @@ const FlexibleMap = ({
   defaultHeight = '280px',
   markers = [],
   polylinePoints = null,
+  additionalPolylinePoints = null,
   showControls = true,
   onRecenter = null
 }) => {
@@ -98,6 +106,9 @@ const FlexibleMap = ({
     .filter(m => m && m.position);
   const normPolyline = polylinePoints 
     ? polylinePoints.map(normalizeCoords).filter(c => c !== null)
+    : null;
+  const normAdditionalPolyline = additionalPolylinePoints
+    ? additionalPolylinePoints.map(normalizeCoords).filter(c => c !== null)
     : null;
 
   const toggleFullscreen = () => {
@@ -147,9 +158,15 @@ const FlexibleMap = ({
         <TileLayer
           attribution={activeTile.attribution}
           url={activeTile.url}
+          referrerPolicy="no-referrer"
         />
 
-        <AutoFitBounds markers={normMarkers} polylinePoints={normPolyline} center={normCenter} />
+        <AutoFitBounds
+          markers={normMarkers}
+          polylinePoints={normPolyline}
+          additionalPolylinePoints={normAdditionalPolyline}
+          center={normCenter}
+        />
 
         {normMarkers.map((m, idx) => {
           if (!m || !m.position) return null;
@@ -211,6 +228,16 @@ const FlexibleMap = ({
               />
             )}
           </>
+        )}
+        {normAdditionalPolyline && normAdditionalPolyline.length >= 2 && (
+          <Polyline
+            positions={normAdditionalPolyline}
+            color="#16a34a"
+            weight={5}
+            opacity={0.9}
+            lineCap="round"
+            lineJoin="round"
+          />
         )}
       </MapContainer>
 

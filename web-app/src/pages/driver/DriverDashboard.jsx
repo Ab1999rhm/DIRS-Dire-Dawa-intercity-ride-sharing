@@ -35,6 +35,17 @@ const calcLiveDistanceKm = (c1, c2) => {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 };
 
+const parseDashboardCoordinates = (location) => {
+  const coordinates = location?.coordinates?.coordinates || location?.coordinates;
+  if (!Array.isArray(coordinates) || coordinates.length < 2) return null;
+  let [first, second] = coordinates.map(Number);
+  if (!Number.isFinite(first) || !Number.isFinite(second)) return null;
+  if (first > 30 && second < 20) [first, second] = [second, first];
+  return [first, second];
+};
+
+const getTripLocation = (trip, kind) => trip?.[`${kind}Location`] || trip?.[kind] || null;
+
 const INTRA_CITY_PLACES = [
   { key: 'sabian', label: 'Sabian, Dire Dawa', lat: 9.5950, lon: 41.8600 },
   { key: 'kezira', label: 'Kezira, Dire Dawa', lat: 9.6080, lon: 41.8450 },
@@ -109,13 +120,17 @@ const DriverDashboard = () => {
   const [stats, setStats] = useState({ totalTrips: 0, rating: 0, todayEarnings: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [driverLiveRoute, setDriverLiveRoute] = useState(null);
+  const [routeDeviationActive, setRouteDeviationActive] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [showNotifDropdown, setShowNotifDropdown] = useState(false);
   const notifRef = useRef(null);
   const closedRideRequestIdsRef = useRef(new Set());
-  const [watchId, setWatchId] = useState(null);
-  const watchIdRef = useRef(null);
   const activeTripIdRef = useRef(null);
+  const currentLocationRef = useRef(null);
+  const routeTargetCoordsRef = useRef(null);
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
   const [mapCenter, setMapCenter] = useState([9.6009, 41.8508]);
   const [currentLocation, setCurrentLocation] = useState(null);
   const [vehicleType, setVehicleType] = useState(null);
@@ -153,6 +168,15 @@ const DriverDashboard = () => {
   }, []);
 
   activeTripIdRef.current = activeTrip?._id || null;
+  currentLocationRef.current = currentLocation;
+  const activePickupLocation = getTripLocation(activeTrip, 'pickup');
+  const activeDropoffLocation = getTripLocation(activeTrip, 'dropoff');
+  const activeTripTargetCoords = parseDashboardCoordinates(
+    activeTrip?.status === 'in_progress' ? activeDropoffLocation : activePickupLocation
+  );
+  const activePickupCoords = parseDashboardCoordinates(activePickupLocation);
+  const activeDropoffCoords = parseDashboardCoordinates(activeDropoffLocation);
+  routeTargetCoordsRef.current = activeTripTargetCoords;
   const [reportCategory, setReportCategory] = useState('');
   const [reportDescription, setReportDescription] = useState('');
   const [submittingReport, setSubmittingReport] = useState(false);
@@ -217,20 +241,97 @@ const DriverDashboard = () => {
   useEffect(() => {
     if (user && typeof user.isOnline === 'boolean') {
       setIsOnline(user.isOnline);
-      if (user.isOnline && !watchId && navigator.geolocation) {
-        const id = navigator.geolocation.watchPosition(
-          (pos) => {
-            setCurrentLocation([pos.coords.latitude, pos.coords.longitude]);
-            emitLocationUpdate([pos.coords.longitude, pos.coords.latitude], activeTripIdRef.current);
-          },
-          (err) => console.error('Geolocation error:', err),
-          { enableHighAccuracy: true, maximumAge: 10000 }
-        );
-        setWatchId(id);
-        watchIdRef.current = id;
-      }
     }
   }, [user]);
+
+  useEffect(() => {
+    const activeTripNeedsTracking = ['driver_arriving', 'driver_arrived', 'in_progress'].includes(activeTrip?.status);
+    if ((!isOnline && !activeTripNeedsTracking) || !navigator.geolocation) return undefined;
+    let locationErrorShown = false;
+    const id = navigator.geolocation.watchPosition(
+      (position) => {
+        const { latitude, longitude, speed, heading } = position.coords;
+        setCurrentLocation([latitude, longitude]);
+        emitLocationUpdate(
+          [longitude, latitude],
+          activeTripIdRef.current,
+          Number.isFinite(speed) ? speed * 3.6 : null,
+          Number.isFinite(heading) ? heading : null,
+          position.coords.accuracy
+        );
+      },
+      (geolocationError) => {
+        console.error('Geolocation error:', geolocationError);
+        if (!locationErrorShown) {
+          toastRef.current.warning('Enable location access to share your live position during trips.');
+          locationErrorShown = true;
+        }
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+    );
+    return () => navigator.geolocation.clearWatch(id);
+  }, [isOnline, activeTrip?.status, emitLocationUpdate]);
+
+  useEffect(() => {
+    if (!activeTrip || !currentLocation || !activeTripTargetCoords) {
+      setDriverLiveRoute(null);
+      return undefined;
+    }
+
+    let cancelled = false;
+    const refreshDriverRoute = async () => {
+      const origin = currentLocationRef.current;
+      const destination = routeTargetCoordsRef.current;
+      if (!origin || !destination) return;
+
+      try {
+        const response = await ridesAPI.estimate({
+          pickup: { coordinates: origin },
+          dropoff: { coordinates: destination },
+          rideType: activeTrip.rideType || 'intra_city',
+          vehicleType: activeTrip.vehicleType || vehicle?.vehicleType || 'car'
+        });
+        if (!cancelled && Number.isFinite(Number(response.data?.distance))) {
+          setDriverLiveRoute({
+            distanceKm: Number(response.data.distance),
+            durationMinutes: Number(response.data.duration),
+            geometry: response.data.geometry || null,
+            source: response.data.routeSource || 'haversine'
+          });
+        }
+      } catch (routeError) {
+        if (!cancelled) {
+          console.error('Failed to calculate driver navigation route:', routeError);
+          setDriverLiveRoute(null);
+        }
+      }
+    };
+
+    refreshDriverRoute();
+    const intervalId = setInterval(refreshDriverRoute, 15000);
+    return () => {
+      cancelled = true;
+      clearInterval(intervalId);
+    };
+  }, [
+    activeTrip?._id,
+    activeTrip?.status,
+    activeTrip?.rideType,
+    activeTrip?.vehicleType,
+    Boolean(currentLocation),
+    Boolean(activeTripTargetCoords),
+    vehicle?.vehicleType
+  ]);
+
+  useEffect(() => {
+    if (!socket || !activeTrip?._id) return undefined;
+    const handleRouteDeviation = (event) => {
+      if (String(event?.tripId) !== String(activeTrip._id)) return;
+      setRouteDeviationActive(event.status === 'off_route');
+    };
+    socket.on('trip_route_deviation', handleRouteDeviation);
+    return () => socket.off('trip_route_deviation', handleRouteDeviation);
+  }, [socket, activeTrip?._id]);
 
   useEffect(() => {
     if (!socket) return undefined;
@@ -288,12 +389,7 @@ const DriverDashboard = () => {
         { enableHighAccuracy: true, timeout: 5000 }
       );
     }
-    return () => {
-      if (watchIdRef.current !== null) {
-        navigator.geolocation.clearWatch(watchIdRef.current);
-        watchIdRef.current = null;
-      }
-    };
+    return undefined;
   }, [syncOnlineAvailability]);
 
   useEffect(() => {
@@ -360,6 +456,11 @@ const DriverDashboard = () => {
     if (tripStatusUpdate && activeTrip?._id === updatedTripId) {
       if (tripStatusUpdate.status === 'completed') {
         setActiveTrip(null);
+        setRouteDeviationActive(false);
+        fetchData();
+      } else if (tripStatusUpdate.status === 'cancelled') {
+        setActiveTrip(null);
+        setRouteDeviationActive(false);
         fetchData();
       } else {
         setActiveTrip(prev => ({ ...prev, ...tripStatusUpdate, _id: updatedTripId }));
@@ -392,6 +493,7 @@ const DriverDashboard = () => {
       const backendRides = activeTrips.filter(t => t.status === 'pending');
 
       setActiveTrip(backendTrip);
+      setRouteDeviationActive(Boolean(backendTrip?.routeDeviationActive));
       setRideRequests(backendRides.filter(request => !closedRideRequestIdsRef.current.has(String(request._id))));
 
       if (earningsRes.data) {
@@ -460,27 +562,10 @@ const DriverDashboard = () => {
     if (newStatus) {
       toast.success(`You are now ONLINE for ${serviceType === 'intra_city' ? 'Intra-City' : 'Intercity'} rides!`);
       fetchData();
-      if (navigator.geolocation) {
-        const id = navigator.geolocation.watchPosition(
-          (pos) => {
-            setCurrentLocation([pos.coords.latitude, pos.coords.longitude]);
-            emitLocationUpdate([pos.coords.longitude, pos.coords.latitude], activeTripIdRef.current);
-          },
-          (err) => console.error('Geolocation error:', err),
-          { enableHighAccuracy: true, maximumAge: 10000 }
-        );
-        setWatchId(id);
-        watchIdRef.current = id;
-      }
     } else {
       toast.info('You are now OFFLINE');
-      if (watchIdRef.current !== null) {
-        navigator.geolocation.clearWatch(watchIdRef.current);
-        watchIdRef.current = null;
-        setWatchId(null);
-      }
     }
-  }, [isOnline, watchId, emitLocationUpdate, toast, mapCenter, currentLocation, serviceType, intendedDestination, currentArea, setUser]);
+  }, [isOnline, toast, mapCenter, currentLocation, serviceType, intendedDestination, currentArea, setUser]);
 
   const handleAcceptRide = async (rideId) => {
     try {
@@ -488,8 +573,10 @@ const DriverDashboard = () => {
       const trip = res?.data?.trip;
       if (trip) {
         setActiveTrip(trip);
+        setRouteDeviationActive(Boolean(trip.routeDeviationActive));
       } else {
         setActiveTrip({ _id: rideId, status: 'driver_arriving', passenger: { firstName: 'Passenger' } });
+        setRouteDeviationActive(false);
       }
       closedRideRequestIdsRef.current.add(String(rideId));
       setRideRequests(prev => prev.filter(r => r._id !== rideId));
@@ -527,6 +614,7 @@ const DriverDashboard = () => {
 
       if (newStatus === 'completed') {
         setActiveTrip(null);
+        setRouteDeviationActive(false);
         toast.success(`Trip Completed! Payment recorded.`);
       } else {
         const updatedTrip = res?.data?.trip || { ...activeTrip, status: newStatus };
@@ -850,23 +938,19 @@ const DriverDashboard = () => {
 
       <div className="driver-map-container">
         <FlexibleMap
-          center={
-            activeTrip?.pickup?.coordinates ||
-            selectedRequest?.pickup?.coordinates ||
-            mapCenter
-          }
+          center={currentLocation || activeTripTargetCoords || selectedRequest?.pickup?.coordinates || mapCenter}
           zoom={(activeTrip || selectedRequest) ? 15 : 14}
           defaultHeight="280px"
           markers={[
-            { position: mapCenter, icon: driverIcon, popup: 'My Position' },
-            ...(activeTrip?.pickup?.coordinates ? [{ position: activeTrip.pickup.coordinates, icon: pickupIcon, popup: 'Pickup' }] : []),
-            ...(activeTrip?.dropoff?.coordinates ? [{ position: activeTrip.dropoff.coordinates, icon: dropoffIcon, popup: 'Dropoff' }] : []),
+            { position: currentLocation || mapCenter, icon: driverIcon, popup: 'My Position' },
+            ...(activePickupCoords ? [{ position: activePickupCoords, icon: pickupIcon, popup: 'Passenger pickup' }] : []),
+            ...(activeDropoffCoords ? [{ position: activeDropoffCoords, icon: dropoffIcon, popup: 'Trip destination' }] : []),
             ...(!activeTrip && selectedRequest?.pickup?.coordinates ? [{ position: selectedRequest.pickup.coordinates, icon: pickupIcon, popup: 'Pickup' }] : []),
             ...(!activeTrip && selectedRequest?.dropoff?.coordinates ? [{ position: selectedRequest.dropoff.coordinates, icon: dropoffIcon, popup: 'Dropoff' }] : []),
           ]}
           polylinePoints={
-            activeTrip?.pickup?.coordinates && activeTrip?.dropoff?.coordinates
-              ? [activeTrip.pickup.coordinates, activeTrip.dropoff.coordinates]
+            activeTrip
+              ? driverLiveRoute?.geometry || (currentLocation && activeTripTargetCoords ? [currentLocation, activeTripTargetCoords] : [])
               : !activeTrip && selectedRequest?.pickup?.coordinates && selectedRequest?.dropoff?.coordinates
                 ? [selectedRequest.pickup.coordinates, selectedRequest.dropoff.coordinates]
                 : null
@@ -938,21 +1022,27 @@ const DriverDashboard = () => {
             </div>
             {(() => {
               const isInProgress = activeTrip.status === 'in_progress';
-              const targetCoords = isInProgress
-                ? (activeTrip.dropoffLocation?.coordinates?.coordinates || activeTrip.dropoffLocation?.coordinates)
-                : (activeTrip.pickupLocation?.coordinates?.coordinates || activeTrip.pickupLocation?.coordinates);
-              const liveKm = calcLiveDistanceKm(currentLocation, targetCoords);
+              const straightLineKm = calcLiveDistanceKm(currentLocation, activeTripTargetCoords);
+              const liveKm = driverLiveRoute?.distanceKm ?? straightLineKm;
+              const etaMin = driverLiveRoute?.durationMinutes
+                ?? (straightLineKm !== null ? Math.max(1, Math.round((straightLineKm / 25) * 60)) : null);
               if (liveKm === null) return null;
-              const etaMin = Math.max(1, Math.round((liveKm / 25) * 60));
               return (
                 <div style={{ padding: '8px 12px', background: 'var(--bg-secondary)', borderRadius: 8, margin: '8px 0', fontSize: 13, fontWeight: 600, color: 'var(--primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
                   <FaRoad />
                   <span>
-                    {liveKm < 1 ? `${Math.round(liveKm * 1000)} m` : `${liveKm.toFixed(1)} km`} to {isInProgress ? 'dropoff' : 'pickup'} (~{etaMin} min)
+                    {driverLiveRoute?.source === 'haversine' || !driverLiveRoute ? 'Approx. ' : ''}
+                    {liveKm < 1 ? `${Math.round(liveKm * 1000)} m` : `${liveKm.toFixed(1)} km`} to {isInProgress ? 'drop-off' : 'passenger pickup'}
+                    {etaMin !== null ? ` (~${etaMin} min)` : ''}
                   </span>
                 </div>
               );
             })()}
+            {routeDeviationActive && (
+              <div role="alert" style={{ padding: '10px 12px', background: '#fffbeb', color: '#92400e', border: '1px solid #f59e0b', borderRadius: 8, fontSize: 13, fontWeight: 700 }}>
+                Route alert: you appear to be away from the planned route. Please check navigation.
+              </div>
+            )}
             {activeTrip.seats && activeTrip.seats.length > 0 && (
               <div style={{ padding: '10px 14px', background: 'var(--primary-50)', borderRadius: 8, margin: '8px 0', fontSize: 13 }}>
                 <div style={{ fontWeight: 600, color: 'var(--primary)', marginBottom: 4 }}>
@@ -978,9 +1068,9 @@ const DriverDashboard = () => {
               </div>
             )}
             <div className="trip-route-display">
-              <div className="route-point"><div className="route-dot pickup" /><span>{activeTrip.pickup?.address || 'Pickup'}</span></div>
+              <div className="route-point"><div className="route-dot pickup" /><span>{activePickupLocation?.address || 'Pickup'}</span></div>
               <div className="route-connector"><div className="connector-line" /></div>
-              <div className="route-point"><div className="route-dot dropoff" /><span>{activeTrip.dropoff?.address || 'Dropoff'}</span></div>
+              <div className="route-point"><div className="route-dot dropoff" /><span>{activeDropoffLocation?.address || 'Dropoff'}</span></div>
             </div>
             <div className="trip-earnings">
               <span><FaMoneyBillWave /> {t('driver.earnings') || 'Earnings'}</span>
@@ -992,21 +1082,29 @@ const DriverDashboard = () => {
                 type="button"
                 style={{ flex: 1, padding: '8px', background: '#e0f2fe', color: '#0284c7', border: '1px solid #bae6fd', borderRadius: '8px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer' }}
                 onClick={() => {
-                  const addr = encodeURIComponent(activeTrip.dropoff?.address || activeTrip.pickup?.address || 'Dire Dawa');
-                  window.open(`https://www.google.com/maps/search/?api=1&query=${addr}`, '_blank');
+                  const destination = activeTripTargetCoords
+                    ? activeTripTargetCoords.join(',')
+                    : activePickupLocation?.address || activeDropoffLocation?.address || 'Dire Dawa';
+                  window.open(
+                    `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}&travelmode=driving&dir_action=navigate`,
+                    '_blank',
+                    'noopener,noreferrer'
+                  );
                 }}
               >
-                Open Google Maps
+                Navigate to {activeTrip.status === 'in_progress' ? 'Drop-off' : 'Pickup'}
               </button>
               <button
                 type="button"
                 style={{ flex: 1, padding: '8px', background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a', borderRadius: '8px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer' }}
                 onClick={() => {
-                  const addr = encodeURIComponent(activeTrip.dropoff?.address || activeTrip.pickup?.address || 'Dire Dawa');
-                  window.open(`https://waze.com/ul?q=${addr}&navigate=yes`, '_blank');
+                  const wazeDestination = activeTripTargetCoords
+                    ? `ll=${activeTripTargetCoords.join(',')}`
+                    : `q=${encodeURIComponent(activePickupLocation?.address || activeDropoffLocation?.address || 'Dire Dawa')}`;
+                  window.open(`https://waze.com/ul?${wazeDestination}&navigate=yes`, '_blank', 'noopener,noreferrer');
                 }}
               >
-                Open Waze
+                Open in Waze
               </button>
             </div>
 

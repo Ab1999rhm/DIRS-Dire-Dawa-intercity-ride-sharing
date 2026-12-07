@@ -161,6 +161,9 @@ export const ridesAPI = {
     () => offlineService.getCachedTrips()
   ),
   tripDetails: (id) => api.get(`/rides/trip/${id}`),
+  createLiveShare: (tripId) => api.post(`/rides/trip/${tripId}/share`),
+  revokeLiveShare: (tripId) => api.delete(`/rides/trip/${tripId}/share`),
+  getSharedTrip: (token) => api.post('/rides/shared', { token }),
   accept: (id) => api.post(`/rides/${id}/accept`),
   decline: (id) => api.post(`/rides/${id}/decline`),
   start: (id) => api.post(`/rides/trip/${id}/start`),

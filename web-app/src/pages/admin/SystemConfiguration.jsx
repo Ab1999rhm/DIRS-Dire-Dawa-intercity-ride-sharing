@@ -1,4 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { MapContainer, TileLayer, Marker, Circle, useMap, useMapEvents } from 'react-leaflet';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import {
   FaCog, FaMap, FaCar, FaMoneyBillWave, FaSearch,
   FaEdit, FaSave, FaPlus, FaTrash, FaTimes,
@@ -41,6 +44,76 @@ const createCircularZoneBoundary = (longitude, latitude, radiusKm) => {
   });
   ring.push(ring[0]);
   return { type: 'Polygon', coordinates: [ring] };
+};
+
+const zoneCenterIcon = L.divIcon({
+  className: 'zone-center-marker',
+  html: '<div style="width:22px;height:22px;border-radius:50%;background:#dc2626;border:3px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.55)"></div>',
+  iconSize: [22, 22],
+  iconAnchor: [11, 11],
+});
+
+const ZoneMapClickHandler = ({ onChange }) => {
+  useMapEvents({
+    click(event) {
+      onChange(event.latlng.lat, event.latlng.lng);
+    },
+  });
+  return null;
+};
+
+const ZoneMapRecenter = ({ center }) => {
+  const map = useMap();
+  useEffect(() => {
+    map.setView(center, map.getZoom());
+  }, [center[0], center[1], map]);
+  return null;
+};
+
+const ZoneCenterPicker = ({ latitude, longitude, radiusKm, onChange }) => {
+  const parsedLat = Number(latitude);
+  const parsedLon = Number(longitude);
+  const lat = String(latitude ?? '').trim() && Number.isFinite(parsedLat) ? parsedLat : 9.6009;
+  const lon = String(longitude ?? '').trim() && Number.isFinite(parsedLon) ? parsedLon : 41.8508;
+  const center = [lat, lon];
+  const radiusMeters = Number(radiusKm) > 0 ? Number(radiusKm) * 1000 : 0;
+
+  return (
+    <div>
+      <p style={{ margin: '0 0 8px', fontSize: 13, color: 'var(--text-muted)' }}>
+        Click the map or drag the marker to choose the zone center. The circle previews its coverage radius.
+      </p>
+      <div style={{ height: 280, borderRadius: 10, overflow: 'hidden', border: '1px solid var(--border-light)' }}>
+        <MapContainer center={center} zoom={13} scrollWheelZoom style={{ height: '100%', width: '100%' }}>
+          <TileLayer
+            attribution="&copy; OpenStreetMap"
+            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          />
+          <ZoneMapRecenter center={center} />
+          <ZoneMapClickHandler onChange={onChange} />
+          <Circle
+            center={center}
+            radius={radiusMeters}
+            pathOptions={{ color: '#2563eb', fillColor: '#3b82f6', fillOpacity: 0.15 }}
+          />
+          <Marker
+            position={center}
+            icon={zoneCenterIcon}
+            draggable
+            eventHandlers={{
+              dragend: (event) => {
+                const position = event.target.getLatLng();
+                onChange(position.lat, position.lng);
+              },
+            }}
+          />
+        </MapContainer>
+      </div>
+      <div style={{ marginTop: 6, fontSize: 12, color: 'var(--text-muted)' }}>
+        Center: {lat.toFixed(6)}, {lon.toFixed(6)}
+      </div>
+    </div>
+  );
 };
 
 const SystemConfiguration = () => {
@@ -173,8 +246,8 @@ const SystemConfiguration = () => {
           { key: 'zoneType', label: 'Zone Type', type: 'select', options: ZONE_TYPE, defaultValue: 'city' },
           { key: 'coverageRadius', label: 'Coverage Radius (km)', type: 'number', required: true, defaultValue: 5 },
           { key: 'priority', label: 'Priority', type: 'number' },
-          { key: 'centerLon', label: 'Center Longitude', type: 'number', required: true, defaultValue: 42.1069 },
-          { key: 'centerLat', label: 'Center Latitude', type: 'number', required: true, defaultValue: 9.593 },
+          { key: 'centerLon', label: 'Center Longitude', type: 'number', required: true, defaultValue: 41.8508 },
+          { key: 'centerLat', label: 'Center Latitude', type: 'number', required: true, defaultValue: 9.6009 },
         ];
       case 'vehicles':
         return [
@@ -1011,7 +1084,21 @@ const SystemConfiguration = () => {
               <button className="modal-close" onClick={() => setShowEditModal(false)}><FaTimes /></button>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              {buildEditFields(activeTab).map(f => renderField(f, editData[f.key], (key, val) => setEditData({ ...editData, [key]: val })))}
+              {buildEditFields(activeTab)
+                .filter((field) => !(activeTab === 'service' && ['centerLon', 'centerLat'].includes(field.key)))
+                .map(f => renderField(f, editData[f.key], (key, val) => setEditData({ ...editData, [key]: val })))}
+              {activeTab === 'service' && (
+                <ZoneCenterPicker
+                  latitude={editData.centerLat}
+                  longitude={editData.centerLon}
+                  radiusKm={editData.coverageRadius}
+                  onChange={(latitude, longitude) => setEditData((prev) => ({
+                    ...prev,
+                    centerLat: latitude.toFixed(6),
+                    centerLon: longitude.toFixed(6),
+                  }))}
+                />
+              )}
               <button className="config-btn config-btn-save" style={{ width: '100%', justifyContent: 'center', padding: '12px 16px', fontSize: 14 }} onClick={handleSaveEdit}>
                 <FaSave /> Save Changes
               </button>
@@ -1029,7 +1116,21 @@ const SystemConfiguration = () => {
               <button className="modal-close" onClick={() => setShowCreateModal(false)}><FaTimes /></button>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              {buildCreateFields(activeTab).map(f => renderField(f, formData[f.key], (key, val) => setFormData({ ...formData, [key]: val })))}
+              {buildCreateFields(activeTab)
+                .filter((field) => !(activeTab === 'service' && ['centerLon', 'centerLat'].includes(field.key)))
+                .map(f => renderField(f, formData[f.key], (key, val) => setFormData({ ...formData, [key]: val })))}
+              {activeTab === 'service' && (
+                <ZoneCenterPicker
+                  latitude={formData.centerLat}
+                  longitude={formData.centerLon}
+                  radiusKm={formData.coverageRadius}
+                  onChange={(latitude, longitude) => setFormData((prev) => ({
+                    ...prev,
+                    centerLat: latitude.toFixed(6),
+                    centerLon: longitude.toFixed(6),
+                  }))}
+                />
+              )}
               <button className="config-btn config-btn-save" style={{ width: '100%', justifyContent: 'center', padding: '12px 16px', fontSize: 14 }} onClick={handleCreate}>
                 <FaPlus /> Create {meta.label.replace(/s$/, '')}
               </button>

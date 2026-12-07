@@ -180,6 +180,20 @@ exports.shareTrip = asyncHandler(async (req, res) => {
   if (!trip) {
     return res.status(404).json({ error: 'Trip not found' });
   }
+  if (trip.passenger?._id?.toString() !== req.user._id.toString()) {
+    return res.status(403).json({ error: 'Only the passenger can share this trip' });
+  }
+  if (!['driver_arriving', 'driver_arrived', 'in_progress'].includes(trip.status)) {
+    return res.status(409).json({ error: 'Only active trips can be shared' });
+  }
+  if (
+    !Array.isArray(contactPhoneNumbers) ||
+    contactPhoneNumbers.length === 0 ||
+    contactPhoneNumbers.length > 10 ||
+    contactPhoneNumbers.some((phone) => !/^\+?[0-9 ()-]{7,20}$/.test(String(phone)))
+  ) {
+    return res.status(400).json({ error: 'Provide 1 to 10 valid contact phone numbers' });
+  }
 
   for (const phone of contactPhoneNumbers) {
     await sendRideNotification(phone, 'ride_request', {

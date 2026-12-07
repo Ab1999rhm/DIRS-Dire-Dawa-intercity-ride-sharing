@@ -17,6 +17,10 @@ const {
 } = require('../../services/pricingService');
 const { getVehicleCategory, supportsRideType } = require('../../services/vehicleCategoryService');
 const { getRoadRoute } = require('../../services/routingService');
+const {
+  createLiveShareToken,
+  hashLiveShareToken
+} = require('../../services/routeTrackingService');
 const { notifyRideUpdate } = require('../../services/notificationService');
 const { dispatchWebhooks } = require('../../services/webhookService');
 const { getIO } = require('../../sockets/socketManager');
@@ -249,6 +253,7 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
   const route = {
     distance: Math.round(roadRoute.distanceKm * 1000),
     duration: Math.round(roadRoute.durationMinutes * 60),
+    geometry: roadRoute.geometry,
     source: roadRoute.source
   };
   const { fare } = calculateRideFare({
@@ -980,6 +985,20 @@ exports.cancelRideRequest = asyncHandler(async (req, res) => {
 
 exports.getAvailableRides = asyncHandler(async (req, res) => {
   const { pickup, dropoff, rideType } = req.query;
+  let parsedPickup;
+  let parsedDropoff;
+  if (pickup && dropoff) {
+    try {
+      parsedPickup = JSON.parse(pickup);
+      parsedDropoff = JSON.parse(dropoff);
+    } catch {
+      return res.status(400).json({ error: 'Invalid pickup or dropoff coordinates format' });
+    }
+    if (!Array.isArray(parsedPickup) || parsedPickup.length !== 2 || !Array.isArray(parsedDropoff) || parsedDropoff.length !== 2) {
+      return res.status(400).json({ error: 'Pickup and dropoff must be [lat, lng] arrays' });
+    }
+  }
+
   const driver = await Driver.findOne({ user: req.user._id }).select('_id');
   if (!driver) {
     return res.status(404).json({ error: 'Driver profile not found' });
@@ -997,17 +1016,6 @@ exports.getAvailableRides = asyncHandler(async (req, res) => {
   }
 
   if (pickup && dropoff) {
-    let parsedPickup;
-    let parsedDropoff;
-    try {
-      parsedPickup = JSON.parse(pickup);
-      parsedDropoff = JSON.parse(dropoff);
-    } catch {
-      return res.status(400).json({ error: 'Invalid pickup or dropoff coordinates format' });
-    }
-    if (!Array.isArray(parsedPickup) || parsedPickup.length !== 2 || !Array.isArray(parsedDropoff) || parsedDropoff.length !== 2) {
-      return res.status(400).json({ error: 'Pickup and dropoff must be [lat, lng] arrays' });
-    }
     // Frontend sends [lat, lon], MongoDB needs [lng, lat]
     const toLngLat = (c) => [Number(c[1]), Number(c[0])];
     query.$and = [
@@ -1169,6 +1177,9 @@ exports.completeTrip = asyncHandler(async (req, res) => {
 
   trip.status = 'completed';
   trip.endTime = new Date();
+  trip.liveShareTokenHash = undefined;
+  trip.routeDeviationActive = false;
+  trip.routeDeviationCount = 0;
   if (trip.startTime) {
     trip.actualDuration = Math.round((trip.endTime - trip.startTime) / 60000);
   }
@@ -1209,7 +1220,16 @@ exports.completeTrip = asyncHandler(async (req, res) => {
         );
         await Trip.updateMany(
           { rideRequest: { $in: remIds }, status: { $ne: 'completed' } },
-          { $set: { status: 'completed', endTime: trip.endTime, actualDuration: trip.actualDuration } }
+          {
+            $set: {
+              status: 'completed',
+              endTime: trip.endTime,
+              actualDuration: trip.actualDuration,
+              routeDeviationActive: false,
+              routeDeviationCount: 0
+            },
+            $unset: { liveShareTokenHash: 1 }
+          }
         );
       }
     }
@@ -1364,6 +1384,8 @@ exports.getTripDetails = asyncHandler(async (req, res) => {
   const { id } = req.params;
 
   const trip = await Trip.findById(id)
+    .select('+liveShareTokenHash')
+    .populate('rideRequest', 'route vehicleTrip')
     .populate('passenger', 'firstName lastName phoneNumber averageRating profilePhoto')
     .populate('driver', 'user licenseNumber averageRating')
     .populate({
@@ -1383,7 +1405,91 @@ exports.getTripDetails = asyncHandler(async (req, res) => {
     return res.status(403).json({ error: 'Not authorized to view this trip' });
   }
 
-  res.json({ trip });
+  const tripData = trip.toObject();
+  tripData.isLiveShared = Boolean(tripData.liveShareTokenHash);
+  delete tripData.liveShareTokenHash;
+  res.json({ trip: tripData });
+});
+
+exports.createLiveShare = asyncHandler(async (req, res) => {
+  const trip = await Trip.findById(req.params.tripId).select('+liveShareTokenHash');
+  if (!trip) {
+    return res.status(404).json({ error: 'Trip not found' });
+  }
+  if (trip.passenger.toString() !== req.user._id.toString()) {
+    return res.status(403).json({ error: 'Only the passenger can share this trip' });
+  }
+  if (!['driver_arriving', 'driver_arrived', 'in_progress'].includes(trip.status)) {
+    return res.status(409).json({ error: 'Live sharing is available only while the trip is active' });
+  }
+
+  const { token, tokenHash } = createLiveShareToken();
+  trip.liveShareTokenHash = tokenHash;
+  await trip.save();
+
+  res.status(201).json({ token });
+});
+
+exports.revokeLiveShare = asyncHandler(async (req, res) => {
+  const trip = await Trip.findById(req.params.tripId).select('+liveShareTokenHash');
+  if (!trip) {
+    return res.status(404).json({ error: 'Trip not found' });
+  }
+  if (trip.passenger.toString() !== req.user._id.toString()) {
+    return res.status(403).json({ error: 'Only the passenger can revoke this trip share' });
+  }
+
+  trip.liveShareTokenHash = undefined;
+  await trip.save();
+  res.json({ message: 'Live trip sharing stopped' });
+});
+
+exports.getSharedTrip = asyncHandler(async (req, res) => {
+  const token = String(req.body?.token || '');
+  if (!/^[a-f0-9]{64}$/i.test(token)) {
+    return res.status(404).json({ error: 'Live trip not found' });
+  }
+
+  const trip = await Trip.findOne({ liveShareTokenHash: hashLiveShareToken(token) })
+    .select('status rideType pickupLocation dropoffLocation actualDistance actualRoute startTime routeDeviationActive routeDeviationUpdatedAt')
+    .populate('rideRequest', 'route')
+    .populate({
+      path: 'driver',
+      select: 'user',
+      populate: { path: 'user', select: 'firstName currentLocation' }
+    })
+    .lean();
+
+  if (!trip) {
+    return res.status(404).json({ error: 'Live trip not found or sharing has been revoked' });
+  }
+  if (!['driver_arriving', 'driver_arrived', 'in_progress'].includes(trip.status)) {
+    return res.status(410).json({ error: 'Live trip sharing has ended' });
+  }
+
+  const driverLocation = trip.driver?.user?.currentLocation;
+  res.json({
+    trip: {
+      id: trip._id,
+      status: trip.status,
+      rideType: trip.rideType,
+      pickupLocation: trip.pickupLocation,
+      dropoffLocation: trip.dropoffLocation,
+      route: trip.rideRequest?.route || null,
+      actualDistance: trip.actualDistance,
+      actualRoute: (trip.actualRoute || []).slice(-100).map(point => point.coordinates),
+      startTime: trip.startTime,
+      routeDeviationActive: trip.routeDeviationActive,
+      routeDeviationUpdatedAt: trip.routeDeviationUpdatedAt,
+      driverLocation: driverLocation?.coordinates?.length === 2
+        ? {
+          coordinates: driverLocation.coordinates,
+          accuracy: driverLocation.accuracy,
+          updatedAt: driverLocation.updatedAt
+        }
+        : null
+    }
+  });
 });
 
 exports.confirmArrival = asyncHandler(async (req, res) => {
@@ -1464,7 +1570,10 @@ exports.cancelTrip = asyncHandler(async (req, res) => {
     : ['driver_arriving', 'driver_arrived', 'in_progress'];
   const cancelledTrip = await Trip.findOneAndUpdate(
     { _id: tripId, status: { $in: cancellableStatuses } },
-    { $set: { status: 'cancelled' } },
+    {
+      $set: { status: 'cancelled', routeDeviationActive: false, routeDeviationCount: 0 },
+      $unset: { liveShareTokenHash: 1 }
+    },
     { new: true }
   );
   if (!cancelledTrip) {

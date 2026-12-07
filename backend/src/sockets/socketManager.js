@@ -3,6 +3,12 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const Driver = require('../models/Driver');
 const Trip = require('../models/Trip');
+const {
+  distanceToRouteMeters,
+  ROUTE_DEVIATION_METERS,
+  ROUTE_RECOVERY_METERS,
+  ROUTE_DEVIATION_CONFIRMATIONS
+} = require('../services/routeTrackingService');
 const ChatMessage = require('../models/ChatMessage');
 const SuspiciousActivity = require('../models/SuspiciousActivity');
 const logger = require('../config/logger');
@@ -143,7 +149,7 @@ const initializeSocket = (server) => {
 
     socket.on('driver_location_update', async (data) => {
       try {
-        const { tripId, coordinates, speed, heading } = data;
+        const { tripId, coordinates, speed, heading, accuracy } = data;
         if (
           socket.userRole !== 'driver' ||
           !Array.isArray(coordinates) ||
@@ -161,6 +167,7 @@ const initializeSocket = (server) => {
           currentLocation: {
             type: 'Point',
             coordinates: coordinates,
+            accuracy: Number.isFinite(accuracy) ? accuracy : null,
             updatedAt: new Date()
           }
         });
@@ -232,7 +239,19 @@ const initializeSocket = (server) => {
           const activeTrips = await Trip.find({
             driver: trip.driver._id,
             status: { $in: ['driver_arriving', 'driver_arrived', 'in_progress'] }
-          }).select('_id status startTime actualDistance actualRoute').lean();
+          })
+            .select('_id passenger status startTime actualDistance actualRoute routeDeviationCount routeDeviationActive')
+            .populate('rideRequest', 'route vehicleTrip')
+            .lean();
+          const inProgressTrips = activeTrips.filter(activeTrip => activeTrip.status === 'in_progress');
+          const canCheckRouteDeviation = inProgressTrips.length > 0 && inProgressTrips.every((activeTrip) => (
+            activeTrip.rideRequest?.route?.source === 'osrm' &&
+            Array.isArray(activeTrip.rideRequest.route.geometry) &&
+            activeTrip.rideRequest.route.geometry.length >= 2
+          ));
+          const plannedRouteGeometries = canCheckRouteDeviation
+            ? inProgressTrips.map(activeTrip => activeTrip.rideRequest.route.geometry)
+            : [];
           const timestamp = new Date();
           for (const activeTrip of activeTrips) {
             const activeTripId = activeTrip._id.toString();
@@ -240,7 +259,10 @@ const initializeSocket = (server) => {
             if (activeTrip.status === 'in_progress') {
               const previousPoint = activeTrip.actualRoute?.[activeTrip.actualRoute.length - 1];
               let distanceDelta = 0;
-              if (previousPoint?.coordinates?.length >= 2) {
+              const hasAccurateCurrentFix = !Number.isFinite(accuracy) || accuracy <= 80;
+              const canUseFixForDeviation = Number.isFinite(accuracy) && accuracy <= 80;
+              const previousAccuracy = Number.isFinite(previousPoint?.accuracy) ? previousPoint.accuracy : 0;
+              if (previousPoint?.coordinates?.length >= 2 && hasAccurateCurrentFix && previousAccuracy <= 80) {
                 const [previousLongitude, previousLatitude] = previousPoint.coordinates;
                 const toRadians = (degrees) => degrees * Math.PI / 180;
                 const dLat = toRadians(coordinates[1] - previousLatitude);
@@ -258,7 +280,12 @@ const initializeSocket = (server) => {
                 {
                   $push: {
                     actualRoute: {
-                      $each: [{ coordinates, timestamp, speed: Number.isFinite(speed) ? speed : 0 }],
+                      $each: [{
+                        coordinates,
+                        timestamp,
+                        speed: Number.isFinite(speed) ? speed : 0,
+                        accuracy: Number.isFinite(accuracy) ? accuracy : null
+                      }],
                       $slice: -500
                     }
                   },
@@ -266,6 +293,79 @@ const initializeSocket = (server) => {
                   $set: { updatedAt: timestamp }
                 }
               );
+
+              const plannedRoute = activeTrip.rideRequest?.route;
+              if (
+                canCheckRouteDeviation &&
+                canUseFixForDeviation &&
+                plannedRoute?.source === 'osrm'
+              ) {
+                const distanceFromRoute = Math.min(...plannedRouteGeometries.map(routeGeometry => (
+                  distanceToRouteMeters([coordinates[1], coordinates[0]], routeGeometry)
+                )));
+                let deviationUpdate = null;
+
+                if (
+                  Number.isFinite(distanceFromRoute) &&
+                  distanceFromRoute >= ROUTE_DEVIATION_METERS &&
+                  !activeTrip.routeDeviationActive
+                ) {
+                  if ((activeTrip.routeDeviationCount || 0) >= ROUTE_DEVIATION_CONFIRMATIONS - 1) {
+                    deviationUpdate = await Trip.findOneAndUpdate(
+                      {
+                        _id: activeTrip._id,
+                        status: 'in_progress',
+                        routeDeviationActive: { $ne: true },
+                        routeDeviationCount: { $gte: 2 }
+                      },
+                      {
+                        $set: {
+                          routeDeviationActive: true,
+                          routeDeviationUpdatedAt: timestamp
+                        }
+                      },
+                      { new: true }
+                    ).select('_id');
+                  } else {
+                    await Trip.updateOne(
+                      { _id: activeTrip._id, status: 'in_progress', routeDeviationActive: { $ne: true } },
+                      { $inc: { routeDeviationCount: 1 } }
+                    );
+                  }
+                } else if (Number.isFinite(distanceFromRoute) && distanceFromRoute <= ROUTE_RECOVERY_METERS) {
+                  if (activeTrip.routeDeviationActive) {
+                    deviationUpdate = await Trip.findOneAndUpdate(
+                      { _id: activeTrip._id, status: 'in_progress', routeDeviationActive: true },
+                      {
+                        $set: {
+                          routeDeviationActive: false,
+                          routeDeviationCount: 0,
+                          routeDeviationUpdatedAt: timestamp
+                        }
+                      },
+                      { new: true }
+                    ).select('_id');
+                  } else if (activeTrip.routeDeviationCount) {
+                    await Trip.updateOne(
+                      { _id: activeTrip._id, status: 'in_progress', routeDeviationActive: { $ne: true } },
+                      { $set: { routeDeviationCount: 0 } }
+                    );
+                  }
+                }
+
+                if (deviationUpdate) {
+                  const deviationStatus = distanceFromRoute >= ROUTE_DEVIATION_METERS ? 'off_route' : 'back_on_route';
+                  const deviationEvent = {
+                    tripId: activeTripId,
+                    status: deviationStatus,
+                    distanceMeters: Math.round(distanceFromRoute),
+                    timestamp
+                  };
+                  io.to(`user_${activeTrip.passenger}`).emit('trip_route_deviation', deviationEvent);
+                  io.to(`user_${trip.driver.user}`).emit('trip_route_deviation', deviationEvent);
+                  activeTrip.routeDeviationActive = deviationStatus === 'off_route';
+                }
+              }
             }
             io.to(`trip_${activeTripId}`).emit('driver_location', {
               driverId: socket.userId,
@@ -273,7 +373,9 @@ const initializeSocket = (server) => {
               coordinates,
               speed,
               heading,
+              accuracy: Number.isFinite(accuracy) ? accuracy : null,
               actualDistance,
+              routeDeviationActive: Boolean(activeTrip.routeDeviationActive),
               startTime: activeTrip.startTime,
               timestamp
             });

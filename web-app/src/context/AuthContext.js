@@ -18,6 +18,7 @@ export const AuthProvider = ({ children }) => {
   const [newPassengerJoined, setNewPassengerJoined] = useState(null);
   const [driverLocation, setDriverLocation] = useState(null);
   const [tripStatusUpdate, setTripStatusUpdate] = useState(null);
+  const [routeDeviationUpdate, setRouteDeviationUpdate] = useState(null);
   const [sosAlert, setSosAlert] = useState(null);
   const [chatUnread, setChatUnread] = useState({});
   const [accountBanned, setAccountBanned] = useState(null);
@@ -113,6 +114,25 @@ export const AuthProvider = ({ children }) => {
     newSocket.on('trip_status', (data) => {
       soundService.play('trip-status');
       setTripStatusUpdate(data);
+    });
+
+    newSocket.on('trip_route_deviation', (data) => {
+      setRouteDeviationUpdate(data);
+      const activeRole = (userData || user)?.role;
+      if (activeRole === 'passenger' || activeRole === 'driver') {
+        window.dispatchEvent(new CustomEvent('app-toast', {
+          detail: {
+            message: data.status === 'off_route'
+              ? activeRole === 'driver'
+                ? 'Route alert: you appear to be away from the planned trip route.'
+                : 'Safety alert: your driver appears to be away from the planned route.'
+              : activeRole === 'driver'
+                ? 'You are back near the planned trip route.'
+                : 'Your driver is back near the planned route.',
+            type: data.status === 'off_route' ? 'warning' : 'success'
+          }
+        }));
+      }
     });
 
     newSocket.on('sos_alert', (data) => {
@@ -240,9 +260,9 @@ export const AuthProvider = ({ children }) => {
   const clearRideAccepted = () => setRideAccepted(null);
   const clearSosAlert = () => setSosAlert(null);
 
-  const emitLocationUpdate = useCallback((coordinates, tripId = null) => {
+  const emitLocationUpdate = useCallback((coordinates, tripId = null, speed = null, heading = null, accuracy = null) => {
     if (socket?.connected) {
-      socket.emit('driver_location_update', { coordinates, tripId });
+      socket.emit('driver_location_update', { coordinates, tripId, speed, heading, accuracy });
     }
   }, [socket]);
 
@@ -263,7 +283,7 @@ export const AuthProvider = ({ children }) => {
     newRideRequest, clearNewRideRequest,
     rideAccepted, clearRideAccepted,
     newPassengerJoined, setNewPassengerJoined,
-    driverLocation, tripStatusUpdate,
+    driverLocation, tripStatusUpdate, routeDeviationUpdate,
     sosAlert, clearSosAlert,
     emitLocationUpdate,
     chatUnread, markTripRead,
@@ -272,7 +292,7 @@ export const AuthProvider = ({ children }) => {
     user, driverProfile, loading, serverWaking, socket,
     notifications, unreadCount, loadNotifications,
     newRideRequest, rideAccepted, newPassengerJoined,
-    driverLocation, tripStatusUpdate, sosAlert,
+    driverLocation, tripStatusUpdate, routeDeviationUpdate, sosAlert,
     chatUnread, accountBanned,
   ]);
 
