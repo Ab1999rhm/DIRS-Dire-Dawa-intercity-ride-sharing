@@ -8,14 +8,6 @@ import { FaCar, FaEdit, FaCheck, FaTimes, FaFileUpload, FaFileImage, FaShieldAlt
 import { useToast } from '../../components/common/Toast';
 import './Driver.css';
 
-const DRIVER_VEHICLE_TYPES = [
-  { value: 'car', label: 'Car' },
-  { value: 'minivan', label: 'Minivan' },
-  { value: 'minibus', label: 'Minibus' },
-  { value: 'bajaj', label: 'Bajaj' },
-  { value: 'bus', label: 'Bus' }
-];
-
 const DRIVER_VEHICLE_ICONS = {
   car: '🚗', minivan: '🚐', minibus: '🚌', bajaj: '🛺', bus: '🚌'
 };
@@ -30,6 +22,7 @@ const DriverVehicle = () => {
   const toast = useToast();
 
   const [vehicle, setVehicle] = useState(null);
+  const [vehicleCategories, setVehicleCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -52,14 +45,17 @@ const DriverVehicle = () => {
     capacity: 4, registrationExpiry: ''
   });
 
-  const vehicleTypes = DRIVER_VEHICLE_TYPES.map(v => ({
-    value: v.value,
-    label: t(`vehicle.${v.value}`) || v.label
+  const vehicleTypes = vehicleCategories.map((category) => ({
+    value: category.name,
+    label: category.displayName || category.name
   }));
 
   useEffect(() => {
     fetchVehicle();
     loadDocuments();
+    vehiclesAPI.getCategories()
+      .then((res) => setVehicleCategories(res.data?.categories || []))
+      .catch((err) => setError(err.response?.data?.error || 'Failed to load vehicle categories'));
   }, []);
 
   const loadDocuments = async () => {
@@ -102,7 +98,17 @@ const DriverVehicle = () => {
   };
 
   const handleChange = (e) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
+    const { name, value } = e.target;
+    if (name === 'vehicleType') {
+      const category = vehicleCategories.find((item) => item.name === value);
+      setFormData((previous) => ({
+        ...previous,
+        vehicleType: value,
+        capacity: category?.capacity?.passengers || previous.capacity
+      }));
+      return;
+    }
+    setFormData({ ...formData, [name]: value });
   };
 
   const handleFileUpload = async (docKey) => {
@@ -153,7 +159,10 @@ const DriverVehicle = () => {
   };
 
   const getTypeLabel = (type) => {
-    return DRIVER_VEHICLE_LABELS[type] || type || 'Unknown';
+    return vehicleCategories.find((category) => category.name === type)?.displayName
+      || DRIVER_VEHICLE_LABELS[type]
+      || type
+      || 'Unknown';
   };
 
   if (loading) {

@@ -87,7 +87,8 @@ const rideRequestSchema = new mongoose.Schema({
   },
   vehicleType: {
     type: String,
-    enum: ['car', 'minivan', 'minibus', 'bajaj', 'bus'],
+    trim: true,
+    lowercase: true,
     default: null
   },
   passengersCount: {

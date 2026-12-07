@@ -77,7 +77,8 @@ const promoCodeSchema = new mongoose.Schema({
   },
   applicableVehicleTypes: [{
     type: String,
-    enum: ['car', 'minivan', 'minibus', 'bajaj', 'bus', 'all'],
+    trim: true,
+    lowercase: true,
     default: 'all'
   }],
   status: {

@@ -2,6 +2,7 @@ const Driver = require('../models/Driver');
 const Vehicle = require('../models/Vehicle');
 const User = require('../models/User');
 const Place = require('../models/Place');
+const { getVehicleCategories, supportsRideType } = require('./vehicleCategoryService');
 
 // Fallback hardcoded destinations (used if DB is empty)
 const FALLBACK_DESTINATIONS = {
@@ -160,6 +161,8 @@ const matchDestinationCity = async (dropoffAddress, placeId) => {
 
 const findNearbyDrivers = async (pickupCoordinates, rideType, dropoffInfo = null, requestedVehicleType = null, maxDistance = null) => {
   const logger = require('../config/logger');
+  const vehicleCategories = await getVehicleCategories();
+  const categoriesByType = new Map(vehicleCategories.map((category) => [category.name, category]));
   
   const query = {
     role: 'driver',
@@ -247,7 +250,7 @@ const findNearbyDrivers = async (pickupCoordinates, rideType, dropoffInfo = null
     }
 
     const compatibleVehicles = (vehiclesByDriver.get(driver._id.toString()) || [])
-      .filter(vehicle => isVehicleCompatible(vehicle, rideType));
+      .filter((vehicle) => isVehicleCompatible(vehicle, rideType, categoriesByType.get(vehicle.vehicleType)));
     const vehicle = compatibleVehicles.find(candidate => candidate.vehicleType === requestedVehicleType)
       || compatibleVehicles[0];
     if (!vehicle) continue;
@@ -294,17 +297,13 @@ const findNearbyDrivers = async (pickupCoordinates, rideType, dropoffInfo = null
       vehicleCounts[type] = (vehicleCounts[type] || 0) + 1;
     }
 
-    const VEHICLE_LABELS = {
-      bajaj: 'Bajaj', car: 'Car', minivan: 'Minivan', minibus: 'Minibus', bus: 'Bus'
-    };
-
     const availableVehicles = Object.entries(vehicleCounts).map(([type, count]) => ({
       type,
-      label: VEHICLE_LABELS[type] || type,
+      label: categoriesByType.get(type)?.displayName || type,
       count
     }));
 
-    const requestedLabel = VEHICLE_LABELS[requestedVehicleType] || requestedVehicleType;
+    const requestedLabel = categoriesByType.get(requestedVehicleType)?.displayName || requestedVehicleType;
     const destLabel = destCityLabel || 'this destination';
     const reason = `No ${requestedLabel} drivers available heading to ${destLabel}`;
 
@@ -314,12 +313,10 @@ const findNearbyDrivers = async (pickupCoordinates, rideType, dropoffInfo = null
   return { drivers: allCompatibleDrivers, noDriverReason: null, availableVehicles: [] };
 };
 
-const isVehicleCompatible = (vehicle, rideType) => {
-  if (rideType === 'intra_city') {
-    return ['car', 'minivan', 'bajaj'].includes(vehicle.vehicleType);
-  }
-  return ['minibus', 'bus', 'car', 'minivan'].includes(vehicle.vehicleType);
-};
+const isVehicleCompatible = (vehicle, rideType, category) => (
+  supportsRideType(category, rideType)
+  && (!vehicle.serviceType || vehicle.serviceType === 'both' || vehicle.serviceType === rideType)
+);
 
 const calculateETA = (distanceMeters) => {
   const avgSpeedKmh = 25;

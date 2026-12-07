@@ -4,7 +4,10 @@ const vehicleCategorySchema = new mongoose.Schema({
   name: {
     type: String,
     required: true,
-    unique: true
+    unique: true,
+    trim: true,
+    lowercase: true,
+    match: [/^[a-z][a-z0-9_]{0,39}$/, 'Name must be a lowercase type key using letters, numbers, and underscores']
   },
   displayName: {
     type: String,
@@ -16,7 +19,9 @@ const vehicleCategorySchema = new mongoose.Schema({
     passengers: {
       type: Number,
       required: true,
-      default: 4
+      default: 4,
+      min: 1,
+      max: 30
     },
     luggage: {
       type: Number,
@@ -55,6 +60,19 @@ const vehicleCategorySchema = new mongoose.Schema({
     required: true,
     default: 0.15 // 15%
   },
+  serviceType: {
+    type: String,
+    enum: ['intra_city', 'intercity', 'both'],
+    default: 'both'
+  },
+  supportsSharedSeats: {
+    type: Boolean,
+    default: false
+  },
+  supportsSeatSelection: {
+    type: Boolean,
+    default: false
+  },
   features: [{
     type: String,
     enum: ['ac', 'wifi', 'usb_charging', 'child_seat', 'wheelchair_accessible', 'pet_friendly']
@@ -89,5 +107,12 @@ const vehicleCategorySchema = new mongoose.Schema({
 vehicleCategorySchema.index({ name: 1 });
 vehicleCategorySchema.index({ isActive: 1 });
 vehicleCategorySchema.index({ sortOrder: 1 });
+
+vehicleCategorySchema.pre('validate', function (next) {
+  if (this.supportsSeatSelection !== this.supportsSharedSeats) {
+    this.invalidate('supportsSeatSelection', 'Shared ride pooling requires seat selection to be enabled too');
+  }
+  next();
+});
 
 module.exports = mongoose.model('VehicleCategory', vehicleCategorySchema);

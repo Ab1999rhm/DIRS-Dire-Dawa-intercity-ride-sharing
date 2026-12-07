@@ -1,7 +1,13 @@
 const Vehicle = require('../../models/Vehicle');
 const Driver = require('../../models/Driver');
+const { getVehicleCategories, getVehicleCategory } = require('../../services/vehicleCategoryService');
 const logger = require('../../config/logger');
 const { asyncHandler } = require('../../middleware/errorHandler');
+
+exports.getVehicleCategories = asyncHandler(async (req, res) => {
+  const categories = await getVehicleCategories();
+  res.json({ categories });
+});
 
 exports.registerVehicle = asyncHandler(async (req, res) => {
   const {
@@ -57,6 +63,11 @@ exports.updateVehicle = asyncHandler(async (req, res) => {
   }
 
   const { vehicleType, make, model, year, color, plateNumber, capacity, serviceType, registrationPhotoUrl, vehiclePhotoUrl } = req.body;
+
+  const category = await getVehicleCategory(vehicleType);
+  if (!category) {
+    return res.status(400).json({ error: 'Select an active vehicle category' });
+  }
 
   const updateData = { vehicleType, make, model, year, color, plateNumber, capacity, serviceType };
   if (registrationPhotoUrl) updateData.registrationPhoto = registrationPhotoUrl;

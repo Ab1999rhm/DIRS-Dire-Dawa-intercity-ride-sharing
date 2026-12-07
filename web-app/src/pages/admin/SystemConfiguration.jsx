@@ -29,6 +29,20 @@ const fmtDateTime = (iso) => {
   return d.toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 };
 
+const createCircularZoneBoundary = (longitude, latitude, radiusKm) => {
+  const latitudeRadius = radiusKm / 111.32;
+  const longitudeRadius = radiusKm / (111.32 * Math.cos(latitude * Math.PI / 180));
+  const ring = Array.from({ length: 48 }, (_, index) => {
+    const angle = (2 * Math.PI * index) / 48;
+    return [
+      Number((longitude + longitudeRadius * Math.cos(angle)).toFixed(6)),
+      Number((latitude + latitudeRadius * Math.sin(angle)).toFixed(6)),
+    ];
+  });
+  ring.push(ring[0]);
+  return { type: 'Polygon', coordinates: [ring] };
+};
+
 const SystemConfiguration = () => {
   const { t } = useLanguage();
   const toast = useToast();
@@ -57,7 +71,15 @@ const SystemConfiguration = () => {
   const [generatedApiKey, setGeneratedApiKey] = useState(null);
 
   const ZONE_TYPE = opts(['city', 'region', 'highway', 'intercity']);
-  const VEHICLE_TYPE = opts(['car', 'minivan', 'minibus', 'bajaj', 'bus', 'all']);
+  const VEHICLE_TYPE = Array.from(new Set([
+    'car', 'minivan', 'minibus', 'bajaj', 'bus',
+    ...vehicleCategories.map((category) => category.name),
+    'all'
+  ])).map((name) => ({
+    v: name,
+    l: vehicleCategories.find((category) => category.name === name)?.displayName || name.replace(/_/g, ' ')
+  }));
+  const RIDE_SERVICE_TYPE = opts(['intra_city', 'intercity', 'both']);
   const FLAG_CATEGORY = opts(['core', 'marketing', 'analytics', 'security', 'ui', 'experimental']);
 
   useEffect(() => { fetchConfigurationData(); }, []);
@@ -149,18 +171,21 @@ const SystemConfiguration = () => {
         return [
           { key: 'name', label: 'Name', type: 'text', required: true, placeholder: 'e.g. Dire Dawa Central' },
           { key: 'zoneType', label: 'Zone Type', type: 'select', options: ZONE_TYPE, defaultValue: 'city' },
-          { key: 'coverageRadius', label: 'Coverage Radius (km)', type: 'number' },
+          { key: 'coverageRadius', label: 'Coverage Radius (km)', type: 'number', required: true, defaultValue: 5 },
           { key: 'priority', label: 'Priority', type: 'number' },
-          { key: 'centerLon', label: 'Center Longitude', type: 'number' },
-          { key: 'centerLat', label: 'Center Latitude', type: 'number' },
+          { key: 'centerLon', label: 'Center Longitude', type: 'number', required: true, defaultValue: 42.1069 },
+          { key: 'centerLat', label: 'Center Latitude', type: 'number', required: true, defaultValue: 9.593 },
         ];
       case 'vehicles':
         return [
-          { key: 'name', label: 'Name', type: 'text', required: true, placeholder: 'e.g. bajaj' },
+          { key: 'name', label: 'Vehicle Type Key', type: 'text', required: true, placeholder: 'e.g. electric_car' },
           { key: 'displayName', label: 'Display Name', type: 'text', required: true, placeholder: 'e.g. Bajaj (Auto)' },
           { key: 'capacityPassengers', label: 'Capacity (seats)', type: 'number', required: true },
           { key: 'capacityLuggage', label: 'Luggage Capacity', type: 'number' },
           { key: 'commissionRate', label: 'Commission Rate (0-1)', type: 'number' },
+          { key: 'serviceType', label: 'Available For', type: 'select', options: RIDE_SERVICE_TYPE, defaultValue: 'both' },
+          { key: 'supportsSharedSeats', label: 'Shared Seats', type: 'select', boolean: true, options: [{ v: 'true', l: 'Yes' }, { v: 'false', l: 'No' }], defaultValue: 'false' },
+          { key: 'supportsSeatSelection', label: 'Seat Selection', type: 'select', boolean: true, options: [{ v: 'true', l: 'Yes' }, { v: 'false', l: 'No' }], defaultValue: 'false' },
         ];
       case 'features':
         return [
@@ -204,15 +229,19 @@ const SystemConfiguration = () => {
           { key: 'zoneType', label: 'Zone Type', type: 'select', options: ZONE_TYPE },
           { key: 'coverageRadius', label: 'Coverage Radius (km)', type: 'number' },
           { key: 'priority', label: 'Priority', type: 'number' },
+          { key: 'centerLon', label: 'Center Longitude', type: 'number' },
+          { key: 'centerLat', label: 'Center Latitude', type: 'number' },
           { key: 'isActive', label: 'Status', type: 'select', boolean: true, options: [{ v: 'true', l: 'Active' }, { v: 'false', l: 'Inactive' }] },
         ];
       case 'vehicles':
         return [
-          { key: 'name', label: 'Name', type: 'text' },
           { key: 'displayName', label: 'Display Name', type: 'text' },
           { key: 'capacityPassengers', label: 'Capacity (seats)', type: 'number' },
           { key: 'capacityLuggage', label: 'Luggage Capacity', type: 'number' },
           { key: 'commissionRate', label: 'Commission Rate (0-1)', type: 'number' },
+          { key: 'serviceType', label: 'Available For', type: 'select', options: RIDE_SERVICE_TYPE },
+          { key: 'supportsSharedSeats', label: 'Shared Seats', type: 'select', boolean: true, options: [{ v: 'true', l: 'Yes' }, { v: 'false', l: 'No' }] },
+          { key: 'supportsSeatSelection', label: 'Seat Selection', type: 'select', boolean: true, options: [{ v: 'true', l: 'Yes' }, { v: 'false', l: 'No' }] },
           { key: 'isActive', label: 'Status', type: 'select', boolean: true, options: [{ v: 'true', l: 'Active' }, { v: 'false', l: 'Inactive' }] },
         ];
       case 'features':
@@ -258,7 +287,7 @@ const SystemConfiguration = () => {
       case 'vehicles':
         return {
           title: item.displayName || item.name,
-          sub: `${item.name} • ${item.capacity?.passengers ?? 0} seats`,
+          sub: `${item.name} • ${item.capacity?.passengers ?? 0} seats • ${item.serviceType || 'both'}${item.supportsSeatSelection ? ' • seat selection' : ''}`,
           stats: [
             { icon: <FaUsers />, text: `${item.capacity?.luggage ?? '—'} luggage` },
             { icon: <FaMoneyBillWave />, text: `${Math.round((item.commissionRate ?? 0) * 100)}% commission` },
@@ -329,14 +358,23 @@ const SystemConfiguration = () => {
   const buildCreatePayload = (data) => {
     switch (activeTab) {
       case 'service': {
-        const lon = data.centerLon !== '' ? Number(data.centerLon) : 42.1069;
-        const lat = data.centerLat !== '' ? Number(data.centerLat) : 9.593;
+        const lon = Number(data.centerLon);
+        const lat = Number(data.centerLat);
+        const radiusKm = Number(data.coverageRadius);
+        if (
+          !Number.isFinite(lon) || lon < -180 || lon > 180
+          || !Number.isFinite(lat) || lat < -90 || lat > 90
+          || !Number.isFinite(radiusKm) || radiusKm <= 0
+          || Math.abs(Math.cos(lat * Math.PI / 180)) < 0.000001
+        ) {
+          throw new Error('Enter valid center coordinates and a coverage radius greater than zero');
+        }
         return {
           name: data.name,
           zoneType: data.zoneType,
-          coverageRadius: data.coverageRadius !== '' ? Number(data.coverageRadius) : undefined,
+          coverageRadius: radiusKm,
           priority: data.priority !== '' ? Number(data.priority) : undefined,
-          boundaries: { type: 'Polygon', coordinates: [[[lon - 0.01, lat - 0.01], [lon + 0.01, lat - 0.01], [lon + 0.01, lat + 0.01], [lon - 0.01, lat + 0.01], [lon - 0.01, lat - 0.01]]] },
+          boundaries: createCircularZoneBoundary(lon, lat, radiusKm),
           centerPoint: { type: 'Point', coordinates: [lon, lat] },
         };
       }
@@ -346,6 +384,9 @@ const SystemConfiguration = () => {
           displayName: data.displayName,
           capacity: { passengers: Number(data.capacityPassengers || 0), luggage: Number(data.capacityLuggage || 0) },
           commissionRate: data.commissionRate !== '' ? Number(data.commissionRate) : 0.15,
+          serviceType: data.serviceType || 'both',
+          supportsSharedSeats: data.supportsSharedSeats === 'true' || data.supportsSharedSeats === true,
+          supportsSeatSelection: data.supportsSeatSelection === 'true' || data.supportsSeatSelection === true,
         };
       case 'webhooks':
         return {
@@ -367,11 +408,51 @@ const SystemConfiguration = () => {
 
   const buildEditPayload = (data) => {
     switch (activeTab) {
+      case 'service': {
+        const payload = {};
+        ['name', 'zoneType', 'coverageRadius', 'priority', 'isActive'].forEach((key) => {
+          if (data[key] !== '' && data[key] != null) {
+            if (key === 'coverageRadius' || key === 'priority') {
+              payload[key] = Number(data[key]);
+            } else if (key === 'isActive') {
+              payload[key] = data[key] === 'true' || data[key] === true;
+            } else {
+              payload[key] = data[key];
+            }
+          }
+        });
+        const originalGeometry = data.originalServiceGeometry || {};
+        const geometryChanged = Number(data.centerLon) !== Number(originalGeometry.longitude)
+          || Number(data.centerLat) !== Number(originalGeometry.latitude)
+          || Number(data.coverageRadius) !== Number(originalGeometry.radiusKm);
+        if (geometryChanged) {
+          const longitude = Number(data.centerLon);
+          const latitude = Number(data.centerLat);
+          const radiusKm = Number(data.coverageRadius);
+          if (
+            !String(data.centerLon ?? '').trim()
+            || !String(data.centerLat ?? '').trim()
+            || !Number.isFinite(longitude) || longitude < -180 || longitude > 180
+            || !Number.isFinite(latitude) || latitude < -90 || latitude > 90
+            || !Number.isFinite(radiusKm) || radiusKm <= 0
+            || Math.abs(Math.cos(latitude * Math.PI / 180)) < 0.000001
+          ) {
+            throw new Error('Enter valid center coordinates and a coverage radius greater than zero');
+          }
+          payload.centerPoint = { type: 'Point', coordinates: [longitude, latitude] };
+          payload.boundaries = createCircularZoneBoundary(longitude, latitude, radiusKm);
+        }
+        return payload;
+      }
       case 'vehicles':
         return {
           displayName: data.displayName,
           capacity: { passengers: Number(data.capacityPassengers || 0), luggage: Number(data.capacityLuggage || 0) },
           commissionRate: data.commissionRate !== '' ? Number(data.commissionRate) : undefined,
+          serviceType: data.serviceType,
+          supportsSharedSeats: data.supportsSharedSeats === 'true' || data.supportsSharedSeats === true,
+          supportsSeatSelection: data.supportsSeatSelection === 'true' || data.supportsSeatSelection === true,
+          isActive: data.isActive === 'true' || data.isActive === true,
         };
       default: {
         const payload = {};
@@ -406,7 +487,14 @@ const SystemConfiguration = () => {
       setShowCreateModal(false);
       setFormData({});
       fetchConfigurationData();
-    } catch (err) { toast.error(`Failed to create ${meta.label.toLowerCase()}`); }
+    } catch (err) {
+      toast.error(
+        err.response?.data?.error
+        || err.response?.data?.message
+        || err.message
+        || `Failed to create ${meta.label.toLowerCase()}`
+      );
+    }
   };
 
   const openEdit = (item) => {
@@ -416,6 +504,17 @@ const SystemConfiguration = () => {
       d.capacityPassengers = item.capacity?.passengers || '';
       d.capacityLuggage = item.capacity?.luggage || '';
       d.commissionRate = item.commissionRate ?? '';
+      d.supportsSharedSeats = String(Boolean(item.supportsSharedSeats));
+      d.supportsSeatSelection = String(Boolean(item.supportsSeatSelection));
+    }
+    if (activeTab === 'service') {
+      d.centerLon = item.centerPoint?.coordinates?.[0] ?? '';
+      d.centerLat = item.centerPoint?.coordinates?.[1] ?? '';
+      d.originalServiceGeometry = {
+        longitude: item.centerPoint?.coordinates?.[0],
+        latitude: item.centerPoint?.coordinates?.[1],
+        radiusKm: item.coverageRadius,
+      };
     }
     if (activeTab === 'features') d.enabled = String(item.enabled);
     if (activeTab === 'tariff') d.zoneId = item.zoneId?._id || item.zoneId || '';
@@ -427,15 +526,17 @@ const SystemConfiguration = () => {
   };
 
   const handleSaveEdit = async () => {
-    const payload = buildEditPayload(editData);
     try {
+      const payload = buildEditPayload(editData);
       await meta.updateFn(selectedItem._id, payload);
       toast.success('Updated successfully');
       setShowEditModal(false);
       setEditData({});
       setSelectedItem(null);
       fetchConfigurationData();
-    } catch (err) { toast.error('Failed to save changes'); }
+    } catch (err) {
+      toast.error(err.response?.data?.error || err.response?.data?.message || err.message || 'Failed to save changes');
+    }
   };
 
   const handleDelete = async () => {

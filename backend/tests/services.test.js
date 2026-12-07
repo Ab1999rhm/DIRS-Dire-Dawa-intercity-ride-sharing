@@ -3,10 +3,18 @@ const {
   calculateCommission,
   calculateTripPaymentBreakdown,
   getSurgeMultiplier,
+  getPricingContext,
   selectPricingConfig
 } = require('../src/services/pricingService');
 const { calculateETA } = require('../src/services/rideMatchingService');
 const { generateOTP } = require('../src/services/smsService');
+const VehicleCategory = require('../src/models/VehicleCategory');
+const PricingConfigModel = require('../src/models/PricingConfig');
+const ServiceZone = require('../src/models/ServiceZone');
+const {
+  getVehicleCategories,
+  supportsRideType
+} = require('../src/services/vehicleCategoryService');
 
 describe('Pricing Service', () => {
   describe('calculateFare', () => {
@@ -139,6 +147,71 @@ describe('SMS Service', () => {
       const otp1 = generateOTP();
       const otp2 = generateOTP();
       expect(otp1).not.toEqual(otp2);
+    });
+  });
+
+  describe('Vehicle Category Service', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it('keeps built-in categories available and adds active admin-defined categories', async () => {
+      jest.spyOn(VehicleCategory, 'find').mockReturnValue({
+        sort: () => ({
+          lean: async () => [{
+            name: 'electric_car',
+            displayName: 'Electric Car',
+            capacity: { passengers: 4, luggage: 2 },
+            serviceType: 'both',
+            supportsSharedSeats: false,
+            supportsSeatSelection: false,
+            isActive: true
+          }]
+        })
+      });
+
+      const categories = await getVehicleCategories();
+      const electricCar = categories.find((category) => category.name === 'electric_car');
+
+      expect(categories.some((category) => category.name === 'car')).toBe(true);
+      expect(electricCar.displayName).toBe('Electric Car');
+      expect(supportsRideType(electricCar, 'intercity')).toBe(true);
+      expect(supportsRideType(electricCar, 'intra_city')).toBe(true);
+    });
+
+    it('does not re-enable a built-in category that admin marked inactive', async () => {
+      jest.spyOn(VehicleCategory, 'find').mockReturnValue({
+        sort: () => ({
+          lean: async () => [{ name: 'bus', isActive: false }]
+        })
+      });
+
+      const categories = await getVehicleCategories();
+      expect(categories.some((category) => category.name === 'bus')).toBe(false);
+    });
+
+    it('includes active custom categories when loading tariff configurations', async () => {
+      jest.spyOn(VehicleCategory, 'find').mockReturnValue({
+        sort: () => ({
+          lean: async () => [{ name: 'electric_car', isActive: true }]
+        })
+      });
+      jest.spyOn(ServiceZone, 'findOne').mockReturnValue({
+        sort: () => ({
+          select: () => ({
+            lean: async () => ({ _id: 'zone-1' })
+          })
+        })
+      });
+      jest.spyOn(PricingConfigModel, 'find').mockReturnValue({
+        sort: () => ({
+          lean: async () => []
+        })
+      });
+
+      const context = await getPricingContext([9.3, 41.1]);
+      const pricingQuery = PricingConfigModel.find.mock.calls[0][0];
+
+      expect(pricingQuery.vehicleType.$in).toContain('electric_car');
+      expect(context.vehicleCategories.some((category) => category.name === 'electric_car')).toBe(true);
     });
   });
 });

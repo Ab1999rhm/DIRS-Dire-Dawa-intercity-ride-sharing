@@ -15,7 +15,7 @@ import FlexibleMap from '../../components/common/FlexibleMap';
 import INTERCITY_DESTINATIONS_RAW from '../../constants/intercityDestinations';
 import { isWithinDireDawa } from '../../utils/rideLocation';
 import { getRideCancellationRequest } from '../../utils/rideCancellation';
-import { placesAPI } from '../../services/api';
+import { placesAPI, vehiclesAPI } from '../../services/api';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { ridesAPI, ratingsAPI, sosAPI, paymentsAPI } from '../../services/api';
@@ -48,6 +48,25 @@ const VEHICLES = VEHICLE_CATEGORIES.map(c => ({
   label: c.name,
   color: c.id === 'bajaj' ? '#10b981' : c.id === 'car' ? '#2563eb' : c.id === 'minivan' ? '#8b5cf6' : c.id === 'bus' ? '#ef4444' : '#f59e0b',
 }));
+
+const normalizeVehicleCategories = (categories) => categories.map((category) => {
+  const fallback = VEHICLES.find((vehicle) => vehicle.id === category.name);
+  const capacity = Number(category.capacity?.passengers) || fallback?.capacity || 4;
+  return {
+    ...(fallback || {}),
+    id: category.name,
+    name: category.displayName || category.name,
+    label: category.displayName || category.name,
+    capacity,
+    capacityLabel: `${capacity} Seats`,
+    desc: category.description || fallback?.desc || 'Available ride category',
+    rideType: category.serviceType || fallback?.rideType || 'both',
+    supportsSharedSeats: category.supportsSharedSeats ?? fallback?.supportsSharedSeats ?? false,
+    supportsSeatSelection: category.supportsSeatSelection ?? fallback?.supportsSeatSelection ?? false,
+    icon: fallback?.icon || <FaCar />,
+    color: fallback?.color || '#64748b',
+  };
+});
 
 const pickupIcon = L.divIcon({
   className: 'custom-marker',
@@ -185,6 +204,7 @@ const PassengerHome = () => {
   const [showPickupSuggestions, setShowPickupSuggestions] = useState(false);
   const [showDropoffSuggestions, setShowDropoffSuggestions] = useState(false);
   const [rideType, setRideType] = useState('intraCity');
+  const [vehicleCategories, setVehicleCategories] = useState(VEHICLES);
   const [selectedVehicle, setSelectedVehicle] = useState(null);
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [rideState, setRideState] = useState('idle');
@@ -236,6 +256,35 @@ const PassengerHome = () => {
   const [sosSending, setSosSending] = useState(false);
   const [sosType, setSosType] = useState(null);
   const [sosDescription, setSosDescription] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    vehiclesAPI.getCategories()
+      .then(({ data }) => {
+        if (!active) return;
+        const categories = normalizeVehicleCategories(data?.categories || []);
+        if (categories.length) setVehicleCategories(categories);
+      })
+      .catch((err) => {
+        if (active) {
+          toast.error(err.response?.data?.error || 'Could not load vehicle categories; showing standard types');
+        }
+      });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!selectedVehicle) return;
+    const category = vehicleCategories.find((item) => item.id === selectedVehicle.id);
+    const normalizedRideType = rideType === 'intercity' || rideType === 'interCity'
+      ? 'intercity'
+      : 'intra_city';
+    if (!category || (category.rideType !== 'both' && category.rideType !== normalizedRideType)) {
+      setSelectedVehicle(null);
+      setSelectedSeats([]);
+      setBookingStep((current) => Math.min(current, 2));
+    }
+  }, [rideType, selectedVehicle, vehicleCategories]);
 
   useEffect(() => {
     if (dropoff) {
@@ -832,7 +881,7 @@ const PassengerHome = () => {
       return;
     }
     if (!selectedVehicle) {
-      setSelectedVehicle(VEHICLES[0]);
+      setSelectedVehicle(vehicleCategories[0] || VEHICLES[0]);
     }
     setShowBookingConfirm(true);
   };
@@ -861,18 +910,8 @@ const PassengerHome = () => {
       });
     }, 600);
 
-    const currentVehicle = selectedVehicle || VEHICLES[0];
-
-    // Map frontend vehicle IDs to backend vehicle types (now 1:1 match)
-    const vehicleTypeMap = {
-      'bajaj': 'bajaj',
-      'car': 'car',
-      'minivan': 'minivan',
-      'minibus': 'minibus',
-      'bus': 'bus'
-    };
-    
-    const backendVehicleType = vehicleTypeMap[currentVehicle.id] || 'car';
+    const currentVehicle = selectedVehicle || vehicleCategories[0] || VEHICLES[0];
+    const backendVehicleType = currentVehicle.id;
 
     try {
       const rideData = await ridesAPI.create({
@@ -1414,7 +1453,7 @@ const PassengerHome = () => {
     const isVehicleMismatch = hasAlternatives && noDriverReason && noDriverReason.includes('No ');
 
     const switchVehicleType = (newType) => {
-      const match = VEHICLES.find(v => v.id === newType);
+      const match = vehicleCategories.find((vehicle) => vehicle.id === newType);
       if (match) {
         setSelectedVehicle(match);
         setRideState('idle');
@@ -2059,18 +2098,16 @@ const PassengerHome = () => {
             <VehicleCategorySelector
               selectedCategory={selectedVehicle || null}
               onSelectCategory={(cat) => {
-                const found = VEHICLES.find(v => v.id === cat.id);
-                if (found) {
-                  setSelectedVehicle(found);
-                  setSelectedSeats([]);
-                  setBookingStep(3);
-                }
+                setSelectedVehicle(cat);
+                setSelectedSeats([]);
+                setBookingStep(3);
               }}
               getFareEstimate={(category) => {
                 const categoryFare = Number(roadRoute?.vehicleFares?.[category.id]?.totalFare);
                 return Number.isFinite(categoryFare) ? categoryFare.toFixed(0) : 0;
               }}
               rideType={rideType}
+              categories={vehicleCategories}
             />
           </div>
         )}
@@ -2121,7 +2158,7 @@ const PassengerHome = () => {
             {fareEstimateError && <p className="fare-estimate-error" role="alert">{fareEstimateError}</p>}
             {bookingStep === 3 && (
               <button className="booking-continue-btn" disabled={!fareEstimateReady || fareEstimateLoading} onClick={() => {
-                const hasSeats = rideType === 'intercity' && ['minibus', 'bus'].includes(selectedVehicle?.id);
+                const hasSeats = rideType === 'intercity' && selectedVehicle?.supportsSeatSelection;
                 if (hasSeats) {
                   setBookingStep(4); // Go to seat picker for shared vehicles
                 } else {
@@ -2135,7 +2172,7 @@ const PassengerHome = () => {
         )}
 
         {/* STEP 4: Seat Picker (intercity minibus/bus) */}
-        {bookingStep >= 4 && rideType === 'intercity' && ['minibus', 'bus'].includes(selectedVehicle?.id) && (
+        {bookingStep >= 4 && rideType === 'intercity' && selectedVehicle?.supportsSeatSelection && (
           <div className="booking-step">
             <div className="booking-step-header">
               <span className="booking-step-number">4</span>
@@ -2492,7 +2529,7 @@ const PassengerHome = () => {
           surgeMultiplier: fare.surgeMultiplier,
           promoDiscount: fare.promoDiscount,
           totalFare: fare.total,
-          categoryName: (selectedVehicle || VEHICLES[0]).label
+          categoryName: (selectedVehicle || vehicleCategories[0] || VEHICLES[0]).label
         }}
       />
 

@@ -8,8 +8,10 @@ const vehicleSchema = new mongoose.Schema({
   },
   vehicleType: {
     type: String,
-    enum: ['car', 'minivan', 'minibus', 'bajaj', 'bus'],
-    required: [true, 'Vehicle type is required']
+    required: [true, 'Vehicle type is required'],
+    trim: true,
+    lowercase: true,
+    match: [/^[a-z][a-z0-9_]{0,39}$/, 'Invalid vehicle type key']
   },
   make: {
     type: String,

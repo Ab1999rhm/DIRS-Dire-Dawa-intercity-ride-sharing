@@ -4,7 +4,7 @@ import { FaPhone, FaLock, FaEye, FaEyeSlash, FaUser, FaCheckCircle, FaEnvelope, 
 import { useLanguage } from '../../context/LanguageContext';
 import safeErrorMessage from '../../utils/safeErrorMessage';
 import { useAuth } from '../../context/AuthContext';
-import { authAPI, documentsAPI } from '../../services/api';
+import { authAPI, documentsAPI, vehiclesAPI } from '../../services/api';
 import { uploadToCloudinary } from '../../services/cloudinary';
 import { DireDawaLogo } from '../../components/common/Backgrounds';
 import { useToast } from '../../components/common/Toast';
@@ -58,6 +58,7 @@ const RegisterPage = () => {
     registrationExpiry: '',
     insuranceExpiry: '',
   });
+  const [vehicleCategories, setVehicleCategories] = useState([]);
   const [uploadingDoc, setUploadingDoc] = useState(null);
   const [docsSubmitting, setDocsSubmitting] = useState(false);
   const driverDocRefs = {
@@ -144,6 +145,22 @@ const RegisterPage = () => {
       active = false;
     };
   }, [user?.role, user?.nationalId, driverProfile]);
+
+  useEffect(() => {
+    if (formData.role !== 'driver') return undefined;
+    let active = true;
+    vehiclesAPI.getCategories()
+      .then(({ data }) => {
+        if (active) setVehicleCategories(data?.categories || []);
+      })
+      .catch((err) => {
+        if (active) {
+          setVehicleCategories([]);
+          toast.error(err.response?.data?.error || 'Could not load vehicle categories');
+        }
+      });
+    return () => { active = false; };
+  }, [formData.role]);
 
   useEffect(() => {
     return () => {
@@ -317,7 +334,17 @@ const RegisterPage = () => {
   };
 
   const handleDriverVehicleChange = (e) => {
-    setDriverVehicle(prev => ({ ...prev, [e.target.name]: e.target.value }));
+    const { name, value } = e.target;
+    if (name === 'vehicleType') {
+      const category = vehicleCategories.find((item) => item.name === value);
+      setDriverVehicle((previous) => ({
+        ...previous,
+        vehicleType: value,
+        capacity: category?.capacity?.passengers || previous.capacity
+      }));
+      return;
+    }
+    setDriverVehicle(prev => ({ ...prev, [name]: value }));
   };
 
   const renderDocumentUpload = (docKey, label) => (
@@ -801,11 +828,11 @@ const RegisterPage = () => {
                   <FaCar className="input-icon" />
                   <select name="vehicleType" value={driverVehicle.vehicleType} onChange={handleDriverVehicleChange} required>
                     <option value="" disabled>Select vehicle type</option>
-                    <option value="car">Car</option>
-                    <option value="minivan">Minivan</option>
-                    <option value="minibus">Minibus</option>
-                    <option value="bajaj">Bajaj</option>
-                    <option value="bus">Bus</option>
+                    {vehicleCategories.map((category) => (
+                      <option key={category.name} value={category.name}>
+                        {category.displayName || category.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>

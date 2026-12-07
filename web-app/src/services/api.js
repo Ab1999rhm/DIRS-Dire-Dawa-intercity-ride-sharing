@@ -239,6 +239,7 @@ export const referralAPI = {
 };
 
 export const vehiclesAPI = {
+  getCategories: () => api.get('/vehicles/categories'),
   getMy: () => api.get('/vehicles/my'),
   register: (data) => api.post('/vehicles', data),
   update: (data) => api.put('/vehicles/my', data),

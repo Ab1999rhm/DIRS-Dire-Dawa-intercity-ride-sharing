@@ -8,8 +8,10 @@ const pricingConfigSchema = new mongoose.Schema({
   },
   vehicleType: {
     type: String,
-    enum: ['car', 'minivan', 'minibus', 'bajaj', 'bus', 'all'],
-    required: true
+    required: true,
+    trim: true,
+    lowercase: true,
+    match: [/^(all|[a-z][a-z0-9_]{0,39})$/, 'Invalid vehicle type key']
   },
   rideType: {
     type: String,

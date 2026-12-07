@@ -1,6 +1,7 @@
 const User = require('../../models/User');
 const Driver = require('../../models/Driver');
 const Vehicle = require('../../models/Vehicle');
+const { getVehicleCategory } = require('../../services/vehicleCategoryService');
 const { asyncHandler } = require('../../middleware/errorHandler');
 
 const requireDriverReverification = (driver) => {
@@ -120,7 +121,6 @@ exports.submitDriverOnboarding = asyncHandler(async (req, res) => {
     });
   }
 
-  const supportedVehicleTypes = ['car', 'minivan', 'minibus', 'bajaj', 'bus'];
   const parsedYear = Number(year);
   const parsedCapacity = Number(capacity);
   const licenseExpiryDate = new Date(licenseExpiry);
@@ -133,8 +133,8 @@ exports.submitDriverOnboarding = asyncHandler(async (req, res) => {
   if (!Number.isFinite(licenseExpiryDate.getTime())) {
     return res.status(400).json({ error: 'A valid driving license expiry date is required.' });
   }
-  if (!supportedVehicleTypes.includes(vehicleType)) {
-    return res.status(400).json({ error: 'Invalid vehicle type.' });
+  if (!(await getVehicleCategory(vehicleType))) {
+    return res.status(400).json({ error: 'Select an active vehicle category.' });
   }
   if (!Number.isInteger(parsedYear) || parsedYear < 2000 || parsedYear > new Date().getFullYear() + 1) {
     return res.status(400).json({ error: 'Vehicle year must be between 2000 and next year.' });

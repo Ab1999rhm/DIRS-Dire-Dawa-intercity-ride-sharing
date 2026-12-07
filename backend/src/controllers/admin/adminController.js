@@ -15,6 +15,7 @@ const Notification = require('../../models/Notification');
 const DispatchContact = require('../../models/DispatchContact');
 const Place = require('../../models/Place');
 const { dispatchToContacts } = require('../../services/dispatchService');
+const { getVehicleCategory } = require('../../services/vehicleCategoryService');
 
 const buildDateFilter = (startDate, endDate) => {
   const f = {};
@@ -6260,6 +6261,9 @@ async function executeAutomation(rule) {
 
 // Pricing & Tariffs
 exports.createPricingConfig = asyncHandler(async (req, res) => {
+  if (req.body.vehicleType !== 'all' && !(await getVehicleCategory(req.body.vehicleType))) {
+    return res.status(400).json({ error: 'Select an active vehicle category for this tariff' });
+  }
   const config = await PricingConfig.create({
     ...req.body,
     createdBy: req.user._id
@@ -6289,6 +6293,13 @@ exports.updatePricingConfig = asyncHandler(async (req, res) => {
   const oldConfig = await PricingConfig.findById(req.params.id);
   if (!oldConfig) {
     return res.status(404).json({ error: 'Pricing config not found' });
+  }
+  if (
+    req.body.vehicleType
+    && req.body.vehicleType !== 'all'
+    && !(await getVehicleCategory(req.body.vehicleType))
+  ) {
+    return res.status(400).json({ error: 'Select an active vehicle category for this tariff' });
   }
   const config = await PricingConfig.findByIdAndUpdate(
     req.params.id,
@@ -6353,6 +6364,11 @@ exports.deleteServiceZone = asyncHandler(async (req, res) => {
 
 // Vehicle Categories
 exports.createVehicleCategory = asyncHandler(async (req, res) => {
+  const supportsSharedSeats = req.body.supportsSharedSeats === true || req.body.supportsSharedSeats === 'true';
+  const supportsSeatSelection = req.body.supportsSeatSelection === true || req.body.supportsSeatSelection === 'true';
+  if (supportsSeatSelection !== supportsSharedSeats) {
+    return res.status(400).json({ error: 'Shared ride pooling requires seat selection to be enabled too' });
+  }
   const category = await VehicleCategory.create({
     ...req.body,
     createdBy: req.user._id
@@ -6362,21 +6378,38 @@ exports.createVehicleCategory = asyncHandler(async (req, res) => {
 });
 
 exports.getVehicleCategories = asyncHandler(async (req, res) => {
-  const { isActive, page = 1, limit = 20 } = req.query;
+  const { isActive, page = 1, limit = 500 } = req.query;
   const query = {};
   if (isActive !== undefined) query.isActive = isActive === 'true';
+  const pageNumber = Math.max(Number.parseInt(page, 10) || 1, 1);
+  const pageSize = Math.min(Math.max(Number.parseInt(limit, 10) || 500, 1), 500);
   
   const categories = await VehicleCategory.find(query)
     .sort({ sortOrder: 1, createdAt: -1 })
-    .skip((page - 1) * limit)
-    .limit(parseInt(limit));
+    .skip((pageNumber - 1) * pageSize)
+    .limit(pageSize);
   
   const total = await VehicleCategory.countDocuments(query);
-  res.json({ categories, total, page: parseInt(page), pages: Math.ceil(total / limit) });
+  res.json({ categories, total, page: pageNumber, pages: Math.ceil(total / pageSize) });
 });
 
 exports.updateVehicleCategory = asyncHandler(async (req, res) => {
   const oldCategory = await VehicleCategory.findById(req.params.id);
+  if (!oldCategory) {
+    return res.status(404).json({ error: 'Vehicle category not found' });
+  }
+  if (req.body.name && req.body.name.toLowerCase() !== oldCategory.name) {
+    return res.status(400).json({ error: 'Vehicle type keys cannot be changed after creation' });
+  }
+  const supportsSharedSeats = req.body.supportsSharedSeats == null
+    ? oldCategory.supportsSharedSeats
+    : req.body.supportsSharedSeats === true || req.body.supportsSharedSeats === 'true';
+  const supportsSeatSelection = req.body.supportsSeatSelection == null
+    ? oldCategory.supportsSeatSelection
+    : req.body.supportsSeatSelection === true || req.body.supportsSeatSelection === 'true';
+  if (supportsSeatSelection !== supportsSharedSeats) {
+    return res.status(400).json({ error: 'Shared ride pooling requires seat selection to be enabled too' });
+  }
   const category = await VehicleCategory.findByIdAndUpdate(
     req.params.id,
     { ...req.body, updatedBy: req.user._id, updatedAt: new Date() },
@@ -6387,7 +6420,20 @@ exports.updateVehicleCategory = asyncHandler(async (req, res) => {
 });
 
 exports.deleteVehicleCategory = asyncHandler(async (req, res) => {
-  const category = await VehicleCategory.findByIdAndDelete(req.params.id);
+  const category = await VehicleCategory.findById(req.params.id);
+  if (!category) {
+    return res.status(404).json({ error: 'Vehicle category not found' });
+  }
+  const [hasVehicles, hasPricing] = await Promise.all([
+    Vehicle.exists({ vehicleType: category.name }),
+    PricingConfig.exists({ vehicleType: category.name })
+  ]);
+  if (hasVehicles || hasPricing) {
+    return res.status(409).json({
+      error: 'This category is used by vehicles or tariffs. Deactivate it instead of deleting it.'
+    });
+  }
+  await category.deleteOne();
   await createAuditLog('vehicle_category', category._id, 'delete', req.user._id, category, null);
   res.json({ message: 'Vehicle category deleted' });
 });

@@ -5,22 +5,46 @@ import { useLanguage } from '../../context/LanguageContext';
 import { adminAPI } from '../../services/api';
 import './Admin.css';
 
-const VEHICLES = {
-  bajaj: { label: '🛺 Bajaj TukTuk', vehicleType: 'bajaj' },
-  car: { label: '🚗 Economy Sedan', vehicleType: 'car' },
-  minivan: { label: '🚐 Minivan', vehicleType: 'minivan' },
-  minibus: { label: '🚌 Minibus/Coaster', vehicleType: 'minibus' },
-  bus: { label: '🚌 Bus', vehicleType: 'bus' },
-};
+const DEFAULT_VEHICLES = [
+  { name: 'bajaj', label: '🛺 Bajaj TukTuk', vehicleType: 'bajaj', capacity: 3, serviceType: 'intra_city' },
+  { name: 'car', label: '🚗 Economy Sedan', vehicleType: 'car', capacity: 4, serviceType: 'both' },
+  { name: 'minivan', label: '🚐 Minivan', vehicleType: 'minivan', capacity: 7, serviceType: 'both' },
+  { name: 'minibus', label: '🚌 Minibus/Coaster', vehicleType: 'minibus', capacity: 16, serviceType: 'intercity' },
+  { name: 'bus', label: '🚌 Bus', vehicleType: 'bus', capacity: 30, serviceType: 'intercity' },
+];
 
 const DEFAULT_RATES = {
   intra_city: { baseFare: 50, priceKm: 15, perMinuteRate: 2, minimumFare: 30 },
   intercity: { baseFare: 150, priceKm: 20, perMinuteRate: 3, minimumFare: 100 },
 };
 
-const makeDefaultTariffs = (rideType) => Object.fromEntries(
-  Object.entries(VEHICLES).map(([key, vehicle]) => [
-    key,
+const makeVehicleOptions = (categories) => {
+  const categoriesByName = new Map(categories.map((category) => [category.name, category]));
+  const defaults = DEFAULT_VEHICLES.flatMap((vehicle) => {
+    const category = categoriesByName.get(vehicle.name);
+    if (category?.isActive === false) return [];
+    return [{
+      ...vehicle,
+      label: category?.displayName || vehicle.label,
+      capacity: category?.capacity?.passengers || vehicle.capacity,
+      serviceType: category?.serviceType || vehicle.serviceType,
+    }];
+  });
+  const custom = categories
+    .filter((category) => category.isActive !== false && !DEFAULT_VEHICLES.some((item) => item.name === category.name))
+    .map((category) => ({
+      name: category.name,
+      label: category.displayName || category.name,
+      vehicleType: category.name,
+      capacity: category.capacity?.passengers || 4,
+      serviceType: category.serviceType || 'both',
+    }));
+  return [...defaults, ...custom];
+};
+
+const makeDefaultTariffs = (rideType, vehicles) => Object.fromEntries(
+  vehicles.map((vehicle) => [
+    vehicle.vehicleType,
     { ...vehicle, ...DEFAULT_RATES[rideType] }
   ])
 );
@@ -28,7 +52,8 @@ const makeDefaultTariffs = (rideType) => Object.fromEntries(
 const AdminTariffs = () => {
   const toast = useToast();
   const { t } = useLanguage();
-  const [tariffs, setTariffs] = useState(() => makeDefaultTariffs('intra_city'));
+  const [vehicles, setVehicles] = useState(DEFAULT_VEHICLES);
+  const [tariffs, setTariffs] = useState(() => makeDefaultTariffs('intra_city', DEFAULT_VEHICLES));
   const [configIds, setConfigIds] = useState({});
   const [configs, setConfigs] = useState([]);
   const [zones, setZones] = useState([]);
@@ -43,12 +68,14 @@ const AdminTariffs = () => {
     Promise.all([
       adminAPI.getPricingConfigs({ limit: 500 }),
       adminAPI.getServiceZones(),
-    ]).then(([pricingRes, zoneRes]) => {
+      adminAPI.getVehicleCategories({ limit: 500 }),
+    ]).then(([pricingRes, zoneRes, vehicleRes]) => {
       if (!mounted) return;
       const zones = zoneRes.data?.zones || [];
       setZones(zones);
       setZoneId(zones[0]?._id || '');
       setConfigs(pricingRes.data?.configs || []);
+      setVehicles(makeVehicleOptions(vehicleRes.data?.categories || []));
     }).catch((err) => {
       if (mounted) {
         toast.error(err.response?.data?.error || 'Failed to load pricing configuration');
@@ -58,8 +85,11 @@ const AdminTariffs = () => {
   }, []);
 
   useEffect(() => {
+    const rideVehicles = vehicles.filter((vehicle) => (
+      vehicle.serviceType === 'both' || vehicle.serviceType === rideType
+    ));
     if (!zoneId) {
-      setTariffs(makeDefaultTariffs(rideType));
+      setTariffs(makeDefaultTariffs(rideType, rideVehicles));
       setConfigIds({});
       return;
     }
@@ -71,11 +101,11 @@ const AdminTariffs = () => {
       && (!config.effectiveFrom || new Date(config.effectiveFrom).getTime() <= now)
       && (!config.effectiveUntil || new Date(config.effectiveUntil).getTime() > now)
     ));
-    const next = makeDefaultTariffs(rideType);
+    const next = makeDefaultTariffs(rideType, rideVehicles);
     const ids = {};
     let surgeConfig = null;
 
-    Object.keys(VEHICLES).forEach((vehicleType) => {
+    rideVehicles.forEach(({ vehicleType }) => {
       const byVehicle = zoneConfigs.filter((config) => (
         config.vehicleType === vehicleType
         || config.vehicleType === 'all'
@@ -108,7 +138,7 @@ const AdminTariffs = () => {
     setTariffs(next);
     setSurgeActive(Boolean(surgeConfig?.surgePricing?.enabled));
     setSurgeMultiplier(surgeConfig?.surgePricing?.multiplier || 1.5);
-  }, [configs, rideType, zoneId]);
+  }, [configs, rideType, vehicles, zoneId]);
 
   const handleChange = (vehicle, field, value) => {
     setTariffs(prev => ({
@@ -162,7 +192,10 @@ const AdminTariffs = () => {
   };
 
   const handleReset = () => {
-    setTariffs(makeDefaultTariffs(rideType));
+    setTariffs(makeDefaultTariffs(
+      rideType,
+      vehicles.filter((vehicle) => vehicle.serviceType === 'both' || vehicle.serviceType === rideType)
+    ));
     setSurgeActive(false);
     setSurgeMultiplier(1.5);
     toast.info('Form reset. Save to apply these defaults.');
@@ -207,6 +240,9 @@ const AdminTariffs = () => {
               <option value="intercity">Intercity</option>
             </select>
           </label>
+          <a href="/admin/configuration" className="btn btn-ghost" style={{ alignSelf: 'flex-end' }}>
+            Manage service zones
+          </a>
           <button
             type="button"
             className="btn btn-ghost"
@@ -228,10 +264,16 @@ const AdminTariffs = () => {
       </div>
 
       {!zones.length && (
-        <p role="alert" style={{ color: '#b91c1c', marginBottom: 16 }}>
-          Create an active service zone before configuring fares.
-        </p>
+        <div role="alert" style={{ color: '#b91c1c', marginBottom: 16 }}>
+          Create an active service zone before configuring fares. Open System Configuration and choose Service Areas.
+        </div>
       )}
+
+      <p role="note" style={{ color: 'var(--text-muted)', fontSize: 13, margin: '0 0 16px' }}>
+        Tariffs apply by vehicle category, not by individual make, model, or plate. Newly registered vehicles
+        inherit the tariff for their selected category. Add new categories under System Configuration → Vehicles;
+        active categories then appear here and in the booking flow.
+      </p>
 
       {/* Surge Multiplier Toggle */}
       <div className="admin-animate-in-delay-1" style={{

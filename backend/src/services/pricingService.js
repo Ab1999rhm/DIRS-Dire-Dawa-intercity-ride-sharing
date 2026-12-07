@@ -1,5 +1,6 @@
 const PricingConfigModel = require('../models/PricingConfig');
 const ServiceZone = require('../models/ServiceZone');
+const { getVehicleCategories } = require('./vehicleCategoryService');
 
 const PricingConfig = {
   intra_city: {
@@ -29,8 +30,6 @@ const PricingConfig = {
   commission: parseFloat(process.env.PLATFORM_COMMISSION) || 15
 };
 
-const VEHICLE_TYPES = ['bajaj', 'car', 'minivan', 'minibus', 'bus'];
-
 const getNonNegativeEnvNumber = (key, fallback) => {
   const rawValue = process.env[key];
   if (rawValue === undefined || rawValue.trim() === '') return fallback;
@@ -56,12 +55,13 @@ const normalizeRideType = (rideType) => {
 };
 
 const getPricingContext = async (coordinates) => {
+  const vehicleCategories = await getVehicleCategories();
   if (
     !Array.isArray(coordinates)
     || coordinates.length !== 2
     || !coordinates.every((coordinate) => Number.isFinite(Number(coordinate)))
   ) {
-    return { zoneId: null, configs: [] };
+    return { zoneId: null, configs: [], vehicleCategories };
   }
 
   const [latitude, longitude] = coordinates.map(Number);
@@ -78,12 +78,12 @@ const getPricingContext = async (coordinates) => {
     }
   }).sort({ priority: -1 }).select('_id').lean();
 
-  if (!zone) return { zoneId: null, configs: [] };
+  if (!zone) return { zoneId: null, configs: [], vehicleCategories };
 
   const now = new Date();
   const configs = await PricingConfigModel.find({
     zoneId: zone._id,
-    vehicleType: { $in: [...VEHICLE_TYPES, 'all'] },
+    vehicleType: { $in: [...vehicleCategories.map((category) => category.name), 'all'] },
     isActive: true,
     effectiveFrom: { $lte: now },
     $and: [
@@ -102,7 +102,7 @@ const getPricingContext = async (coordinates) => {
     ]
   }).sort({ effectiveFrom: -1, updatedAt: -1 }).lean();
 
-  return { zoneId: zone._id, configs };
+  return { zoneId: zone._id, configs, vehicleCategories };
 };
 
 const selectPricingConfig = (configs, rideType, vehicleType) => {
@@ -233,7 +233,6 @@ const calculateTotalFare = (distanceMeters, durationSeconds, rideType) => {
 
 module.exports = {
   PricingConfig,
-  VEHICLE_TYPES,
   getPricingContext,
   selectPricingConfig,
   getSurgeMultiplierForConfig,

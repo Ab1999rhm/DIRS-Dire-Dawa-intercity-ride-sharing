@@ -1,4 +1,5 @@
 const { body, param, query, validationResult } = require('express-validator');
+const { getVehicleCategory } = require('../services/vehicleCategoryService');
 
 const handleValidation = (req, res, next) => {
   const errors = validationResult(req);
@@ -56,7 +57,17 @@ const validateRideRequest = [
 ];
 
 const validateVehicle = [
-  body('vehicleType').isIn(['car', 'minivan', 'minibus', 'bajaj', 'bus']).withMessage('Invalid vehicle type'),
+  body('vehicleType')
+    .trim()
+    .notEmpty()
+    .withMessage('Vehicle type is required')
+    .bail()
+    .custom(async (vehicleType) => {
+      if (!(await getVehicleCategory(vehicleType))) {
+        throw new Error('Select an active vehicle category');
+      }
+      return true;
+    }),
   body('make').trim().notEmpty().withMessage('Vehicle make is required'),
   body('model').trim().notEmpty().withMessage('Vehicle model is required'),
   body('year').isInt({ min: 2000 }).withMessage('Invalid vehicle year'),

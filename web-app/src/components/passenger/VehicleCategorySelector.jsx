@@ -13,7 +13,9 @@ export const VEHICLE_CATEGORIES = [
     capacityLabel: '3 Seats',
     desc: 'Fast & affordable for intra-city',
     eta: '2 min',
-    rideType: 'intra_city'
+    rideType: 'intra_city',
+    supportsSharedSeats: false,
+    supportsSeatSelection: false
   },
   {
     id: 'car',
@@ -23,7 +25,9 @@ export const VEHICLE_CATEGORIES = [
     capacityLabel: '4 Seats',
     desc: 'Standard everyday rides',
     eta: '3 min',
-    rideType: 'both'
+    rideType: 'both',
+    supportsSharedSeats: false,
+    supportsSeatSelection: false
   },
   {
     id: 'minivan',
@@ -33,7 +37,9 @@ export const VEHICLE_CATEGORIES = [
     capacityLabel: '7 Seats',
     desc: 'Spacious vehicle for groups',
     eta: '5 min',
-    rideType: 'both'
+    rideType: 'both',
+    supportsSharedSeats: true,
+    supportsSeatSelection: false
   },
   {
     id: 'minibus',
@@ -43,7 +49,9 @@ export const VEHICLE_CATEGORIES = [
     capacityLabel: '12-16 Seats',
     desc: 'Group travel (Harar, Jigjiga)',
     eta: 'Scheduled',
-    rideType: 'intercity'
+    rideType: 'intercity',
+    supportsSharedSeats: true,
+    supportsSeatSelection: true
   },
   {
     id: 'bus',
@@ -53,12 +61,14 @@ export const VEHICLE_CATEGORIES = [
     capacityLabel: '20-30 Seats',
     desc: 'Large group intercity travel',
     eta: 'Scheduled',
-    rideType: 'intercity'
+    rideType: 'intercity',
+    supportsSharedSeats: true,
+    supportsSeatSelection: true
   }
 ];
 
-const VehicleCategorySelector = ({ selectedCategory, onSelectCategory, getFareEstimate, rideType }) => {
-  const availableCategories = VEHICLE_CATEGORIES.filter((cat) => {
+const VehicleCategorySelector = ({ selectedCategory, onSelectCategory, getFareEstimate, rideType, categories = VEHICLE_CATEGORIES }) => {
+  const availableCategories = categories.filter((cat) => {
     if (rideType === 'intercity' || rideType === 'interCity') return cat.rideType === 'intercity' || cat.rideType === 'both';
     return cat.rideType === 'intra_city' || cat.rideType === 'both';
   });

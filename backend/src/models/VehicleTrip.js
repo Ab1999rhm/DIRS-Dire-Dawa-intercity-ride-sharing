@@ -29,8 +29,9 @@ const vehicleTripSchema = new mongoose.Schema({
   },
   vehicleType: {
     type: String,
-    enum: ['car', 'minivan', 'minibus', 'bajaj', 'bus'],
-    required: true
+    required: true,
+    trim: true,
+    lowercase: true
   },
   destinationCity: {
     type: String,

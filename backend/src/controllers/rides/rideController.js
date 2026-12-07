@@ -14,8 +14,8 @@ const {
   selectPricingConfig,
   getSurgeMultiplierForConfig,
   normalizeRideType,
-  VEHICLE_TYPES
 } = require('../../services/pricingService');
+const { getVehicleCategory, supportsRideType } = require('../../services/vehicleCategoryService');
 const { getRoadRoute } = require('../../services/routingService');
 const { notifyRideUpdate } = require('../../services/notificationService');
 const { dispatchWebhooks } = require('../../services/webhookService');
@@ -40,8 +40,6 @@ const haversineDistance = (coords1, coords2) => {
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   return R * c;
 };
-
-const SHARED_VEHICLE_TYPES = ['minivan', 'minibus', 'bus'];
 
 const scaleFare = (fare, multiplier) => ({
   ...fare,
@@ -69,12 +67,12 @@ const getRideRequestFareSnapshot = (rideRequest) => {
   };
 };
 
-const getFareMultiplier = (rideType, vehicleType, passengersCount, selectedSeats = []) => {
+const getFareMultiplier = (rideType, category, passengersCount, selectedSeats = []) => {
   if (rideType !== 'intercity') return 1;
-  if (SHARED_VEHICLE_TYPES.includes(vehicleType)) {
-    return Math.max(selectedSeats.length || Number(passengersCount) || 1, 1);
-  }
-  return Math.max(Number(passengersCount) || 1, 1);
+  const passengerCount = category?.supportsSharedSeats
+    ? selectedSeats.length || Number(passengersCount)
+    : Number(passengersCount);
+  return Math.max(passengerCount || 1, 1);
 };
 
 const calculateRideFare = ({
@@ -86,6 +84,9 @@ const calculateRideFare = ({
   selectedSeats = [],
   pricingContext
 }) => {
+  const vehicleCategory = pricingContext.vehicleCategories.find(
+    (category) => category.name === vehicleType
+  );
   const pricingConfig = selectPricingConfig(pricingContext.configs, rideType, vehicleType);
   const farePerPassenger = calculateFare(
     rideType,
@@ -96,7 +97,7 @@ const calculateRideFare = ({
   );
   const passengerMultiplier = getFareMultiplier(
     rideType,
-    vehicleType,
+    vehicleCategory,
     passengersCount,
     selectedSeats
   );
@@ -159,9 +160,14 @@ exports.estimateFare = asyncHandler(async (req, res) => {
     normalizedRideType
   );
   const pricingContext = await getPricingContext(pickup.coordinates);
-  const selectedVehicleType = VEHICLE_TYPES.includes(vehicleCategory)
-    ? vehicleCategory
-    : VEHICLE_TYPES.includes(vehicleType) ? vehicleType : 'car';
+  const availableCategories = pricingContext.vehicleCategories.filter((category) => (
+    supportsRideType(category, normalizedRideType)
+  ));
+  const selectedVehicleType = vehicleCategory
+    || (availableCategories.some((category) => category.name === vehicleType) ? vehicleType : 'car');
+  if (!availableCategories.some((category) => category.name === selectedVehicleType)) {
+    return res.status(400).json({ error: 'Select an active vehicle category available for this ride type' });
+  }
   const fareForVehicle = (category) => calculateRideFare({
     rideType: normalizedRideType,
     distanceKm,
@@ -172,7 +178,7 @@ exports.estimateFare = asyncHandler(async (req, res) => {
     pricingContext
   }).fare;
   const vehicleFares = Object.fromEntries(
-    VEHICLE_TYPES.map((category) => [category, fareForVehicle(category)])
+    availableCategories.map((category) => [category.name, fareForVehicle(category.name)])
   );
   const fareResult = vehicleFares[selectedVehicleType];
   const estimatedFare = fareResult.totalFare;
@@ -211,7 +217,30 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
   } = req.body;
 
   const normalizedRideType = normalizeRideType(rideType || 'intra_city');
-  const selectedVehicleType = VEHICLE_TYPES.includes(vehicleType) ? vehicleType : 'car';
+  const pricingContext = await getPricingContext(pickupLocation.coordinates);
+  const vehicleCategory = pricingContext.vehicleCategories.find(
+    (category) => category.name === String(vehicleType || 'car').trim().toLowerCase()
+  );
+  if (!vehicleCategory || !supportsRideType(vehicleCategory, normalizedRideType)) {
+    return res.status(400).json({ error: 'Select an active vehicle category available for this ride type' });
+  }
+  const selectedSeats = Array.isArray(inputSeats) ? inputSeats : [];
+  if (
+    selectedSeats.length > 0
+    && (!vehicleCategory.supportsSeatSelection || normalizedRideType !== 'intercity')
+  ) {
+    return res.status(400).json({ error: 'Seat selection is not available for this vehicle category' });
+  }
+  if (new Set(selectedSeats).size !== selectedSeats.length) {
+    return res.status(400).json({ error: 'Each selected seat must be unique' });
+  }
+  if (selectedSeats.length > vehicleCategory.capacity.passengers) {
+    return res.status(400).json({ error: 'Selected seats exceed this vehicle category capacity' });
+  }
+  if (vehicleCategory.supportsSeatSelection && normalizedRideType === 'intercity' && !selectedSeats.length) {
+    return res.status(400).json({ error: 'Select at least one seat before booking this vehicle category' });
+  }
+  const selectedVehicleType = vehicleCategory.name;
   const roadRoute = await getRoadRoute(
     pickupLocation.coordinates,
     dropoffLocation.coordinates,
@@ -222,14 +251,13 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
     duration: Math.round(roadRoute.durationMinutes * 60),
     source: roadRoute.source
   };
-  const pricingContext = await getPricingContext(pickupLocation.coordinates);
   const { fare } = calculateRideFare({
     rideType: normalizedRideType,
     distanceKm: route.distance / 1000,
     durationMinutes: route.duration / 60,
     vehicleType: selectedVehicleType,
     passengersCount,
-    selectedSeats: Array.isArray(inputSeats) ? inputSeats : [],
+    selectedSeats,
     pricingContext
   });
   const pricingConfig = selectPricingConfig(
@@ -265,6 +293,7 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
     fareBreakdown: fare,
     pricingConfigId: pricingConfig?._id || null,
     passengersCount,
+    selectedSeats,
     scheduledTime,
     isScheduled: isScheduled || !!scheduledTime,
     promoCode,
@@ -297,7 +326,7 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
   }
 
   // === SHARED RIDE POOLING ===
-  const isSharedType = SHARED_VEHICLE_TYPES.includes(selectedVehicleType);
+  const isSharedType = vehicleCategory.supportsSharedSeats;
 
   if (isSharedType && normalizedRideType === 'intercity' && inputSeats && inputSeats.length > 0) {
     const toLngLatInner = (coords) => coords && coords.length === 2 ? [coords[1], coords[0]] : coords;
@@ -655,7 +684,8 @@ exports.acceptRideRequest = asyncHandler(async (req, res) => {
 
   // === SHARED RIDE: Create VehicleTrip if shared vehicle type ===
   let vehicleTrip = null;
-  if (SHARED_VEHICLE_TYPES.includes(vehicle.vehicleType) && rideRequest.rideType === 'intercity') {
+  const acceptedVehicleCategory = await getVehicleCategory(vehicle.vehicleType);
+  if (acceptedVehicleCategory?.supportsSharedSeats && rideRequest.rideType === 'intercity') {
     const toLngLatInner = (coords) => coords && coords.length === 2 ? [coords[1], coords[0]] : coords;
     const { matchDestinationCity } = require('../../services/rideMatchingService');
     const destCity = await matchDestinationCity(
