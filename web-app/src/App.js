@@ -74,7 +74,7 @@ const LoadingSpinner = ({ waking }) => (
 class LazyErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
-    this.state = { hasError: false };
+    this.state = { hasError: false, chunkReloadFailed: false };
   }
   static getDerivedStateFromError() {
     return { hasError: true };
@@ -83,15 +83,39 @@ class LazyErrorBoundary extends React.Component {
     const isChunkError = error?.name === 'ChunkLoadError'
       || /Loading chunk .* failed/.test(error?.message || '')
       || /chunk/i.test(error?.message || '') && /\.js/.test(error?.message || '');
-    if (isChunkError && !sessionStorage.getItem('chunkReloaded')) {
-      sessionStorage.setItem('chunkReloaded', '1');
-      if (navigator.serviceWorker?.controller) {
-        navigator.serviceWorker.getRegistrations?.().then(regs => regs.forEach(r => r.update()));
-      }
-      window.location.reload();
+    const lastChunkReload = Number(sessionStorage.getItem('chunkReloadedAt')) || 0;
+    if (isChunkError && Date.now() - lastChunkReload > 60000) {
+      sessionStorage.setItem('chunkReloadedAt', String(Date.now()));
+
+      const clearStaticCaches = window.caches?.keys().then((cacheNames) => Promise.all(
+        cacheNames
+          .filter((name) => name.startsWith('dirs-static-'))
+          .map((name) => window.caches.delete(name))
+      )) || Promise.resolve();
+      const updateServiceWorkers = navigator.serviceWorker?.getRegistrations?.()
+        .then((registrations) => Promise.all(
+          registrations.map((registration) => registration.update().catch((updateError) => {
+            console.warn('Failed to check for a service worker update:', updateError);
+          }))
+        ))
+        .catch((updateError) => {
+          console.warn('Failed to check service worker registrations:', updateError);
+        }) || Promise.resolve();
+
+      Promise.all([clearStaticCaches, updateServiceWorkers])
+        .catch((refreshError) => {
+          console.warn('Failed to clear stale application assets:', refreshError);
+        })
+        .finally(() => {
+          const freshUrl = new URL(window.location.href);
+          freshUrl.searchParams.set('__chunk_reload', String(Date.now()));
+          window.location.replace(freshUrl.toString());
+        });
       return;
     }
-    sessionStorage.removeItem('chunkReloaded');
+    if (isChunkError) {
+      this.setState({ chunkReloadFailed: true });
+    }
   }
   render() {
     if (this.state.hasError) {
@@ -100,8 +124,16 @@ class LazyErrorBoundary extends React.Component {
           display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
           minHeight: '60vh', padding: 20, textAlign: 'center'
         }}>
-          <p style={{ fontSize: 16, marginBottom: 16 }}>Failed to load this page.</p>
-          <button onClick={() => { this.setState({ hasError: false }); window.location.reload(); }}
+          <p style={{ fontSize: 16, marginBottom: 16 }}>
+            {this.state.chunkReloadFailed
+              ? 'The app files could not be refreshed. Reload to try again.'
+              : 'Failed to load this page.'}
+          </p>
+          <button onClick={() => {
+            sessionStorage.removeItem('chunkReloadedAt');
+            this.setState({ hasError: false, chunkReloadFailed: false });
+            window.location.reload();
+          }}
             style={{ padding: '10px 24px', borderRadius: 8, border: 'none', background: '#2563eb', color: 'white', fontWeight: 600, cursor: 'pointer' }}>
             Retry
           </button>
