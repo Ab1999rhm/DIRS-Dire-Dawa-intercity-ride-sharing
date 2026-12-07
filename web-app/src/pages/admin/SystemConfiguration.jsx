@@ -240,7 +240,7 @@ const SystemConfiguration = () => {
       case 'tariff':
         return {
           title: item.zoneId?.name || item.zone || '—',
-          sub: `${item.vehicleType || '—'} • Base ${item.baseFare || 0} • km ${item.perKmRate || 0} • min ${item.perMinuteRate || 0}`,
+          sub: `${item.rideType || 'all'} • ${item.vehicleType || '—'} • Base ${item.baseFare || 0} • km ${item.perKmRate || 0} • min ${item.perMinuteRate || 0}`,
           stats: [
             { icon: <FaMoneyBillWave />, text: `Min ${item.minimumFare || 0}` },
             { icon: <FaCalendarAlt />, text: `Eff ${fmtDate(item.effectiveFrom)}` },

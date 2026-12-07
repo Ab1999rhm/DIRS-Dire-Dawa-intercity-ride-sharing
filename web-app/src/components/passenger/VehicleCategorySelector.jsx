@@ -11,8 +11,6 @@ export const VEHICLE_CATEGORIES = [
     icon: <BajajIcon />,
     capacity: 3,
     capacityLabel: '3 Seats',
-    baseFare: 30,
-    perKm: 10,
     desc: 'Fast & affordable for intra-city',
     eta: '2 min',
     rideType: 'intra_city'
@@ -23,8 +21,6 @@ export const VEHICLE_CATEGORIES = [
     icon: <FaTaxi />,
     capacity: 4,
     capacityLabel: '4 Seats',
-    baseFare: 50,
-    perKm: 15,
     desc: 'Standard everyday rides',
     eta: '3 min',
     rideType: 'both'
@@ -35,8 +31,6 @@ export const VEHICLE_CATEGORIES = [
     icon: <FaCar />,
     capacity: 7,
     capacityLabel: '7 Seats',
-    baseFare: 70,
-    perKm: 18,
     desc: 'Spacious vehicle for groups',
     eta: '5 min',
     rideType: 'both'
@@ -47,8 +41,6 @@ export const VEHICLE_CATEGORIES = [
     icon: <FaBus />,
     capacity: 16,
     capacityLabel: '12-16 Seats',
-    baseFare: 150,
-    perKm: 20,
     desc: 'Group travel (Harar, Jigjiga)',
     eta: 'Scheduled',
     rideType: 'intercity'
@@ -59,8 +51,6 @@ export const VEHICLE_CATEGORIES = [
     icon: <FaBus />,
     capacity: 30,
     capacityLabel: '20-30 Seats',
-    baseFare: 200,
-    perKm: 25,
     desc: 'Large group intercity travel',
     eta: 'Scheduled',
     rideType: 'intercity'

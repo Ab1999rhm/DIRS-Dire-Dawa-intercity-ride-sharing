@@ -7,7 +7,15 @@ const Payment = require('../../models/Payment');
 const User = require('../../models/User');
 const SuspiciousActivity = require('../../models/SuspiciousActivity');
 const { findNearbyDrivers } = require('../../services/rideMatchingService');
-const { calculateFare, calculateTripPaymentBreakdown } = require('../../services/pricingService');
+const {
+  calculateFare,
+  calculateTripPaymentBreakdown,
+  getPricingContext,
+  selectPricingConfig,
+  getSurgeMultiplierForConfig,
+  normalizeRideType,
+  VEHICLE_TYPES
+} = require('../../services/pricingService');
 const { getRoadRoute } = require('../../services/routingService');
 const { notifyRideUpdate } = require('../../services/notificationService');
 const { dispatchWebhooks } = require('../../services/webhookService');
@@ -40,8 +48,26 @@ const scaleFare = (fare, multiplier) => ({
   baseFare: Math.round(fare.baseFare * multiplier * 100) / 100,
   distanceFare: Math.round(fare.distanceFare * multiplier * 100) / 100,
   timeFare: Math.round(fare.timeFare * multiplier * 100) / 100,
+  minimumFare: Math.round(fare.minimumFare * multiplier * 100) / 100,
+  maximumFare: fare.maximumFare == null
+    ? null
+    : Math.round(fare.maximumFare * multiplier * 100) / 100,
   totalFare: Math.round(fare.totalFare * multiplier * 100) / 100
 });
+
+const getRideRequestFareSnapshot = (rideRequest) => {
+  const storedFare = rideRequest.fareBreakdown?.toObject?.() || rideRequest.fareBreakdown;
+  if (storedFare?.totalFare != null) return storedFare;
+
+  return {
+    baseFare: rideRequest.estimatedFare,
+    distanceFare: 0,
+    timeFare: 0,
+    surgeMultiplier: 1,
+    totalFare: rideRequest.estimatedFare,
+    currency: 'ETB'
+  };
+};
 
 const getFareMultiplier = (rideType, vehicleType, passengersCount, selectedSeats = []) => {
   if (rideType !== 'intercity') return 1;
@@ -49,6 +75,36 @@ const getFareMultiplier = (rideType, vehicleType, passengersCount, selectedSeats
     return Math.max(selectedSeats.length || Number(passengersCount) || 1, 1);
   }
   return Math.max(Number(passengersCount) || 1, 1);
+};
+
+const calculateRideFare = ({
+  rideType,
+  distanceKm,
+  durationMinutes,
+  vehicleType,
+  passengersCount,
+  selectedSeats = [],
+  pricingContext
+}) => {
+  const pricingConfig = selectPricingConfig(pricingContext.configs, rideType, vehicleType);
+  const farePerPassenger = calculateFare(
+    rideType,
+    distanceKm,
+    durationMinutes,
+    getSurgeMultiplierForConfig(pricingConfig),
+    pricingConfig
+  );
+  const passengerMultiplier = getFareMultiplier(
+    rideType,
+    vehicleType,
+    passengersCount,
+    selectedSeats
+  );
+
+  return {
+    fare: scaleFare(farePerPassenger, passengerMultiplier),
+    pricingConfig
+  };
 };
 
 const toPublicDriverCandidate = ({ driver, vehicle, distance, eta, currentArea }) => ({
@@ -94,20 +150,31 @@ exports.estimateFare = asyncHandler(async (req, res) => {
     return res.status(400).json({ error: 'Pickup and dropoff coordinates are required' });
   }
 
-  const normalizedRideType = rideType || vehicleType || 'intra_city';
+  const requestedRideType = rideType
+    || (['intercity', 'inter_city', 'intra_city', 'intraCity'].includes(vehicleType) ? vehicleType : 'intra_city');
+  const normalizedRideType = normalizeRideType(requestedRideType);
   const { distanceKm, durationMinutes, geometry, source: routeSource } = await getRoadRoute(
     pickup.coordinates,
     dropoff.coordinates,
     normalizedRideType
   );
-  const baseFare = calculateFare(normalizedRideType, distanceKm, durationMinutes);
-  const multiplier = getFareMultiplier(
-    normalizedRideType,
-    vehicleCategory,
+  const pricingContext = await getPricingContext(pickup.coordinates);
+  const selectedVehicleType = VEHICLE_TYPES.includes(vehicleCategory)
+    ? vehicleCategory
+    : VEHICLE_TYPES.includes(vehicleType) ? vehicleType : 'car';
+  const fareForVehicle = (category) => calculateRideFare({
+    rideType: normalizedRideType,
+    distanceKm,
+    durationMinutes,
+    vehicleType: category,
     passengersCount,
-    Array.isArray(selectedSeats) ? selectedSeats : []
+    selectedSeats: Array.isArray(selectedSeats) ? selectedSeats : [],
+    pricingContext
+  }).fare;
+  const vehicleFares = Object.fromEntries(
+    VEHICLE_TYPES.map((category) => [category, fareForVehicle(category)])
   );
-  const fareResult = scaleFare(baseFare, multiplier);
+  const fareResult = vehicleFares[selectedVehicleType];
   const estimatedFare = fareResult.totalFare;
   const paymentBreakdown = calculateTripPaymentBreakdown(estimatedFare, paymentMethod);
 
@@ -117,6 +184,7 @@ exports.estimateFare = asyncHandler(async (req, res) => {
     geometry,
     routeSource,
     estimatedFare,
+    vehicleFares,
     breakdown: {
       baseFare: fareResult.baseFare,
       distanceFare: fareResult.distanceFare,
@@ -142,7 +210,8 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
     vehicleType, paymentMethod, selectedSeats: inputSeats
   } = req.body;
 
-  const normalizedRideType = rideType === 'intraCity' ? 'intra_city' : (rideType || 'intra_city');
+  const normalizedRideType = normalizeRideType(rideType || 'intra_city');
+  const selectedVehicleType = VEHICLE_TYPES.includes(vehicleType) ? vehicleType : 'car';
   const roadRoute = await getRoadRoute(
     pickupLocation.coordinates,
     dropoffLocation.coordinates,
@@ -153,18 +222,21 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
     duration: Math.round(roadRoute.durationMinutes * 60),
     source: roadRoute.source
   };
-  const baseFare = calculateFare(
-    normalizedRideType,
-    route.distance / 1000,
-    route.duration / 60
-  );
-  const fareMultiplier = getFareMultiplier(
-    normalizedRideType,
-    vehicleType,
+  const pricingContext = await getPricingContext(pickupLocation.coordinates);
+  const { fare } = calculateRideFare({
+    rideType: normalizedRideType,
+    distanceKm: route.distance / 1000,
+    durationMinutes: route.duration / 60,
+    vehicleType: selectedVehicleType,
     passengersCount,
-    Array.isArray(inputSeats) ? inputSeats : []
+    selectedSeats: Array.isArray(inputSeats) ? inputSeats : [],
+    pricingContext
+  });
+  const pricingConfig = selectPricingConfig(
+    pricingContext.configs,
+    normalizedRideType,
+    selectedVehicleType
   );
-  const fare = scaleFare(baseFare, fareMultiplier);
 
   // Frontend sends [lat, lon], MongoDB GeoJSON needs [lng, lat]
   const toLngLat = (coords) => coords && coords.length === 2 ? [coords[1], coords[0]] : coords;
@@ -190,12 +262,14 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
     },
     route,
     estimatedFare: fare.totalFare,
+    fareBreakdown: fare,
+    pricingConfigId: pricingConfig?._id || null,
     passengersCount,
     scheduledTime,
     isScheduled: isScheduled || !!scheduledTime,
     promoCode,
     notes,
-    vehicleType,
+    vehicleType: selectedVehicleType,
     paymentMethod,
     driverSelectionPending: true
   });
@@ -223,7 +297,7 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
   }
 
   // === SHARED RIDE POOLING ===
-  const isSharedType = SHARED_VEHICLE_TYPES.includes(vehicleType);
+  const isSharedType = SHARED_VEHICLE_TYPES.includes(selectedVehicleType);
 
   if (isSharedType && normalizedRideType === 'intercity' && inputSeats && inputSeats.length > 0) {
     const toLngLatInner = (coords) => coords && coords.length === 2 ? [coords[1], coords[0]] : coords;
@@ -235,7 +309,7 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
 
     const availableTrips = await VehicleTrip.find({
       status: { $in: ['scheduled', 'boarding'] },
-      vehicleType,
+      vehicleType: selectedVehicleType,
       rideType: 'intercity',
       departureTime: { $gte: new Date(Date.now() - 30 * 60 * 1000) },
       ...(destCity ? { destinationCity: destCity.key } : {})
@@ -246,7 +320,8 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
     for (const trip of availableTrips) {
       const availableSeats = trip.seats.filter(s => s.status === 'available');
       if (availableSeats.length < inputSeats.length) continue;
-      if (Math.abs(Number(trip.farePerSeat || 0) - baseFare.totalFare) >= 0.01) continue;
+      const farePerSeat = fare.totalFare / Math.max(inputSeats.length, 1);
+      if (Math.abs(Number(trip.farePerSeat || 0) - farePerSeat) >= 0.01) continue;
 
       // 3. Atomically reserve seats using findOneAndUpdate
       let reservationSuccess = true;
@@ -307,16 +382,6 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
         });
 
         // Create Trip document
-        const distanceKm = rideRequest.route?.distance
-          ? rideRequest.route.distance / 1000
-          : haversineDistance(pickupLocation.coordinates, dropoffLocation.coordinates);
-        const durationMin = rideRequest.route?.duration
-          ? rideRequest.route.duration / 60
-          : Math.max((distanceKm / 30) * 60, 5);
-        const basePooledFare = calculateFare('intercity', distanceKm, durationMin);
-        const seatCount = Math.max(inputSeats.length, 1);
-        const scaledFare = scaleFare(basePooledFare, seatCount);
-
         const newTrip = await Trip.create({
           rideRequest: rideRequest._id,
           passenger: req.user._id,
@@ -333,7 +398,8 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
             address: rideRequest.dropoffLocation.address,
             coordinates: rideRequest.dropoffLocation.coordinates.coordinates
           },
-          fare: scaledFare
+          fare: getRideRequestFareSnapshot(rideRequest),
+          pricingConfigId: rideRequest.pricingConfigId
         });
 
         const io = getIO();
@@ -654,16 +720,6 @@ exports.acceptRideRequest = asyncHandler(async (req, res) => {
     await driver.save();
   }
 
-  const distanceKm = rideRequest.route?.distance
-    ? rideRequest.route.distance / 1000
-    : haversineDistance(
-        [...rideRequest.pickupLocation.coordinates.coordinates].reverse(),
-        [...rideRequest.dropoffLocation.coordinates.coordinates].reverse()
-      );
-  const durationMin = rideRequest.route?.duration
-    ? rideRequest.route.duration / 60
-    : Math.max((distanceKm / 30) * 60, 5);
-
   const trip = await Trip.create({
     rideRequest: rideRequest._id,
     passenger: rideRequest.passenger,
@@ -680,15 +736,8 @@ exports.acceptRideRequest = asyncHandler(async (req, res) => {
       address: rideRequest.dropoffLocation.address,
       coordinates: rideRequest.dropoffLocation.coordinates.coordinates
     },
-    fare: scaleFare(
-      calculateFare(rideRequest.rideType || 'intra_city', distanceKm, durationMin),
-      getFareMultiplier(
-        rideRequest.rideType || 'intra_city',
-        rideRequest.vehicleType,
-        rideRequest.passengersCount,
-        rideRequest.selectedSeats || []
-      )
-    )
+    fare: getRideRequestFareSnapshot(rideRequest),
+    pricingConfigId: rideRequest.pricingConfigId
   });
 
   const io = getIO();

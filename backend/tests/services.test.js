@@ -2,7 +2,8 @@ const {
   calculateFare,
   calculateCommission,
   calculateTripPaymentBreakdown,
-  getSurgeMultiplier
+  getSurgeMultiplier,
+  selectPricingConfig
 } = require('../src/services/pricingService');
 const { calculateETA } = require('../src/services/rideMatchingService');
 const { generateOTP } = require('../src/services/smsService');
@@ -33,6 +34,37 @@ describe('Pricing Service', () => {
     it('should enforce minimum fare', () => {
       const fare = calculateFare('intra_city', 0.1, 1);
       expect(fare.totalFare).toBeGreaterThanOrEqual(fare.minimumFare);
+    });
+
+    it('uses the selected admin tariff and applies its surge and maximum fare', () => {
+      const fare = calculateFare('intercity', 2, 5, 1, {
+        baseFare: 50,
+        perKmRate: 10,
+        perMinuteRate: 2,
+        minimumFare: 40,
+        maximumFare: 120,
+        surgePricing: { enabled: true, multiplier: 2 }
+      });
+
+      expect(fare.baseFare).toBe(50);
+      expect(fare.distanceFare).toBe(20);
+      expect(fare.timeFare).toBe(10);
+      expect(fare.surgeMultiplier).toBe(2);
+      expect(fare.totalFare).toBe(120);
+    });
+  });
+
+  describe('selectPricingConfig', () => {
+    it('prefers the active tariff for the requested ride and vehicle types', () => {
+      const genericConfig = { vehicleType: 'all', rideType: 'all', _id: 'generic' };
+      const vehicleConfig = { vehicleType: 'car', rideType: 'all', _id: 'vehicle' };
+      const exactConfig = { vehicleType: 'car', rideType: 'intra_city', _id: 'exact' };
+
+      expect(selectPricingConfig(
+        [genericConfig, vehicleConfig, exactConfig],
+        'intra_city',
+        'car'
+      )).toBe(exactConfig);
     });
   });
 

@@ -6277,7 +6277,7 @@ exports.getPricingConfigs = asyncHandler(async (req, res) => {
   
   const configs = await PricingConfig.find(query)
     .populate('zoneId')
-    .sort({ createdAt: -1 })
+    .sort({ updatedAt: -1, createdAt: -1 })
     .skip((page - 1) * limit)
     .limit(parseInt(limit));
   

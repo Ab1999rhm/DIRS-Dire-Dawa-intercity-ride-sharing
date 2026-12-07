@@ -159,10 +159,12 @@ describe('Admin system configuration endpoints', () => {
       .set('Authorization', `Bearer ${adminToken}`)
       .send({
         zoneId: zoneResponse.body.zone._id,
+        rideType: 'intra_city',
         vehicleType: 'car',
         baseFare: 60,
         perKmRate: 16,
-        minimumFare: 60
+        perMinuteRate: 3,
+        minimumFare: 55
       });
 
     expect(createResponse.statusCode).toBe(200);
@@ -175,6 +177,18 @@ describe('Admin system configuration endpoints', () => {
 
     expect(updateResponse.statusCode).toBe(200);
     expect(updateResponse.body.config.baseFare).toBe(75);
+
+    const {
+      calculateFare,
+      getPricingContext,
+      selectPricingConfig
+    } = require('../src/services/pricingService');
+    const context = await getPricingContext([9.595, 42.105]);
+    const activeConfig = selectPricingConfig(context.configs, 'intra_city', 'car');
+    expect(context.zoneId.toString()).toBe(zoneResponse.body.zone._id);
+    expect(activeConfig.baseFare).toBe(75);
+    expect(calculateFare('intra_city', 2, 10, 1, activeConfig).totalFare).toBe(137);
+
     const AuditLog = require('../src/models/AuditLog');
     expect(await AuditLog.countDocuments({
       entityType: 'pricing',
@@ -239,6 +253,7 @@ describe('End-to-End Ride Lifecycle', () => {
     expect(Array.isArray(res.body.geometry)).toBe(true);
     expect(res.body.paymentQuote.fareAmount).toBe(res.body.estimatedFare);
     expect(res.body.paymentQuote.totalAmount).toBeGreaterThan(res.body.paymentQuote.fareAmount);
+    expect(res.body.vehicleFares.car.totalFare).toBe(res.body.estimatedFare);
     estimatedFare = res.body.estimatedFare;
   });
 
@@ -257,6 +272,7 @@ describe('End-to-End Ride Lifecycle', () => {
 
     expect(createRes.statusCode).toEqual(201);
     rideRequestId = createRes.body.rideRequest._id;
+    expect(createRes.body.rideRequest.fareBreakdown.totalFare).toBe(estimatedFare);
 
     const driverProfile = await Driver.findOne({ user: driverUser._id });
     const selectDriverRes = await request(app)
@@ -337,6 +353,8 @@ describe('End-to-End Ride Lifecycle', () => {
     expect(concurrentPayments.some(res => res.statusCode === 200)).toBe(true);
     const payRes = concurrentPayments.find(res => res.statusCode === 200);
     expect(payRes.body.payment.status).toEqual('completed');
+    const paidTrip = await require('../src/models/Trip').findById(tripId);
+    expect(paidTrip.fare.totalFare).toBeCloseTo(estimatedFare, 2);
 
     const updatedPassenger = await User.findById(passengerUser._id);
     const balanceAfterPay = updatedPassenger.walletBalance;

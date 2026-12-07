@@ -3,10 +3,7 @@ const Trip = require('../../models/Trip');
 const Driver = require('../../models/Driver');
 const User = require('../../models/User');
 const FraudDetection = require('../../models/FraudDetection');
-const {
-  calculateTripPaymentBreakdown,
-  calculateTotalFare
-} = require('../../services/pricingService');
+const { calculateTripPaymentBreakdown } = require('../../services/pricingService');
 const { notifyRideUpdate } = require('../../services/notificationService');
 const { getIO } = require('../../sockets/socketManager');
 const axios = require('axios');
@@ -162,22 +159,6 @@ exports.processPayment = asyncHandler(async (req, res) => {
   if (pendingPayment) {
     await releasePaymentKey(idempotencyKey);
     return res.status(409).json({ error: 'A payment for this trip is already pending.' });
-  }
-
-  if (trip.route && trip.route.distance && trip.route.duration) {
-    const rideType = trip.rideType || 'intra_city';
-    const serverFare = calculateTotalFare(trip.route.distance, trip.route.duration, rideType);
-    const fareDifference = Math.abs(serverFare.totalFare - trip.fare.totalFare);
-    if (fareDifference > serverFare.totalFare * 0.1) {
-      logger.warn('Fare mismatch detected', {
-        tripId,
-        clientFare: trip.fare.totalFare,
-        serverFare: serverFare.totalFare,
-        userId: req.user._id
-      });
-      trip.fare = serverFare;
-      await trip.save();
-    }
   }
 
   const paymentBreakdown = calculateTripPaymentBreakdown(trip.fare.totalFare, method);

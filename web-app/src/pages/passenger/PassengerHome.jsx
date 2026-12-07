@@ -42,13 +42,10 @@ const SOS_TYPES = [
 // Import VEHICLE_CATEGORIES as the single source of truth for vehicle data
 import { VEHICLE_CATEGORIES } from '../../components/passenger/VehicleCategorySelector';
 
-// Normalise VEHICLE_CATEGORIES into the shape PassengerHome expects:
-// adds .label (= .name), .priceKm (= .perKm), .priceMin, .color
+// Normalise VEHICLE_CATEGORIES into the shape PassengerHome expects.
 const VEHICLES = VEHICLE_CATEGORIES.map(c => ({
   ...c,
   label: c.name,
-  priceKm: c.perKm,
-  priceMin: c.id === 'bajaj' ? 2 : c.id === 'car' ? 3 : c.id === 'minivan' ? 4 : c.id === 'bus' ? 5 : 2,
   color: c.id === 'bajaj' ? '#10b981' : c.id === 'car' ? '#2563eb' : c.id === 'minivan' ? '#8b5cf6' : c.id === 'bus' ? '#ef4444' : '#f59e0b',
 }));
 
@@ -728,6 +725,7 @@ const PassengerHome = () => {
             durationMin: res.data.duration,
             geometry: res.data.geometry || null,
             source: res.data.routeSource || 'haversine',
+            vehicleFares: res.data.vehicleFares || {},
             fareQuote: {
               ...(res.data.breakdown || {}),
               totalFare: Number(res.data.estimatedFare),
@@ -2069,8 +2067,8 @@ const PassengerHome = () => {
                 }
               }}
               getFareEstimate={(category) => {
-                const vehicle = VEHICLES.find(item => item.id === category.id);
-                return vehicle ? calcFare().total : 0;
+                const categoryFare = Number(roadRoute?.vehicleFares?.[category.id]?.totalFare);
+                return Number.isFinite(categoryFare) ? categoryFare.toFixed(0) : 0;
               }}
               rideType={rideType}
             />

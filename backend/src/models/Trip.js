@@ -58,11 +58,18 @@ const tripSchema = new mongoose.Schema({
     enum: ['intra_city', 'intercity'],
     default: 'intra_city'
   },
+  pricingConfigId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'PricingConfig',
+    default: null
+  },
   fare: {
     baseFare: Number,
     distanceFare: Number,
     timeFare: Number,
     surgeMultiplier: { type: Number, default: 1 },
+    minimumFare: Number,
+    maximumFare: { type: Number, default: null },
     totalFare: Number,
     currency: { type: String, default: 'ETB' }
   },

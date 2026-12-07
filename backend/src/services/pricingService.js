@@ -1,3 +1,6 @@
+const PricingConfigModel = require('../models/PricingConfig');
+const ServiceZone = require('../models/ServiceZone');
+
 const PricingConfig = {
   intra_city: {
     baseFare: parseFloat(process.env.BASE_FARE_INTRA_CITY) || 50,
@@ -26,6 +29,8 @@ const PricingConfig = {
   commission: parseFloat(process.env.PLATFORM_COMMISSION) || 15
 };
 
+const VEHICLE_TYPES = ['bajaj', 'car', 'minivan', 'minibus', 'bus'];
+
 const getNonNegativeEnvNumber = (key, fallback) => {
   const rawValue = process.env[key];
   if (rawValue === undefined || rawValue.trim() === '') return fallback;
@@ -44,22 +49,133 @@ const ChapaFeeConfig = {
 
 const roundMoney = (amount) => Math.round((amount + Number.EPSILON) * 100) / 100;
 
-const calculateFare = (rideType, distanceKm, durationMinutes, surgeMultiplier = 1) => {
-  const config = PricingConfig[rideType];
+const normalizeRideType = (rideType) => {
+  if (rideType === 'intraCity' || rideType === 'intra_city') return 'intra_city';
+  if (rideType === 'intercity' || rideType === 'inter_city') return 'intercity';
+  throw new Error(`Unsupported ride type: ${rideType}`);
+};
 
-  const baseFare = config.baseFare;
-  const distanceFare = distanceKm * config.perKmRate;
-  const timeFare = durationMinutes * config.perMinuteRate;
+const getPricingContext = async (coordinates) => {
+  if (
+    !Array.isArray(coordinates)
+    || coordinates.length !== 2
+    || !coordinates.every((coordinate) => Number.isFinite(Number(coordinate)))
+  ) {
+    return { zoneId: null, configs: [] };
+  }
+
+  const [latitude, longitude] = coordinates.map(Number);
+  const zone = await ServiceZone.findOne({
+    isActive: true,
+    isBlackoutZone: false,
+    boundaries: {
+      $geoIntersects: {
+        $geometry: {
+          type: 'Point',
+          coordinates: [longitude, latitude]
+        }
+      }
+    }
+  }).sort({ priority: -1 }).select('_id').lean();
+
+  if (!zone) return { zoneId: null, configs: [] };
+
+  const now = new Date();
+  const configs = await PricingConfigModel.find({
+    zoneId: zone._id,
+    vehicleType: { $in: [...VEHICLE_TYPES, 'all'] },
+    isActive: true,
+    effectiveFrom: { $lte: now },
+    $and: [
+      {
+        $or: [
+          { rideType: { $in: ['intra_city', 'intercity', 'all'] } },
+          { rideType: { $exists: false } }
+        ]
+      },
+      {
+        $or: [
+          { effectiveUntil: null },
+          { effectiveUntil: { $gt: now } }
+        ]
+      }
+    ]
+  }).sort({ effectiveFrom: -1, updatedAt: -1 }).lean();
+
+  return { zoneId: zone._id, configs };
+};
+
+const selectPricingConfig = (configs, rideType, vehicleType) => {
+  const normalizedRideType = normalizeRideType(rideType);
+  const matches = configs.filter((config) => {
+    const configRideType = config.rideType || 'all';
+    return (configRideType === normalizedRideType || configRideType === 'all')
+      && (config.vehicleType === vehicleType || config.vehicleType === 'all');
+  });
+
+  matches.sort((left, right) => {
+    const specificity = (config) =>
+      (config.vehicleType === vehicleType ? 2 : 0)
+      + ((config.rideType || 'all') === normalizedRideType ? 1 : 0);
+    return specificity(right) - specificity(left)
+      || new Date(right.effectiveFrom || 0) - new Date(left.effectiveFrom || 0);
+  });
+
+  return matches[0] || null;
+};
+
+const getSurgeMultiplierForConfig = (config) => (
+  config?.surgePricing?.enabled
+    ? Number(config.surgePricing.multiplier) || 1
+    : 1
+);
+
+const calculateFare = (rideType, distanceKm, durationMinutes, surgeMultiplier = 1, pricingConfig = null) => {
+  const normalizedRideType = normalizeRideType(rideType);
+  const defaults = PricingConfig[normalizedRideType];
+  const config = pricingConfig || {
+    baseFare: defaults.baseFare,
+    perKmRate: defaults.perKmRate,
+    perMinuteRate: defaults.perMinuteRate,
+    minimumFare: defaults.minimumFare
+  };
+  const baseFare = Number(config.baseFare);
+  const perKmRate = Number(config.perKmRate);
+  const isLegacyGenericConfig = pricingConfig
+    && (!pricingConfig.rideType || pricingConfig.rideType === 'all');
+  const perMinuteRate = config.perMinuteRate == null
+    || (isLegacyGenericConfig && Number(config.perMinuteRate) === 0)
+    ? defaults.perMinuteRate
+    : Number(config.perMinuteRate);
+  const minimumFare = Number(config.minimumFare);
+  const maximumFare = config.maximumFare == null ? null : Number(config.maximumFare);
+  const configuredSurge = pricingConfig ? getSurgeMultiplierForConfig(pricingConfig) : surgeMultiplier;
+  if (
+    ![baseFare, perKmRate, perMinuteRate, minimumFare, configuredSurge].every(Number.isFinite)
+    || (maximumFare !== null && !Number.isFinite(maximumFare))
+    || [baseFare, perKmRate, perMinuteRate, minimumFare].some((amount) => amount < 0)
+    || configuredSurge < 1
+    || (maximumFare !== null && maximumFare < minimumFare)
+  ) {
+    throw new Error('Pricing configuration contains invalid fare values');
+  }
+
+  const distanceFare = distanceKm * perKmRate;
+  const timeFare = durationMinutes * perMinuteRate;
   const subtotal = baseFare + distanceFare + timeFare;
-  const totalFare = Math.max(subtotal * surgeMultiplier, config.minimumFare);
+  const minimumAppliedFare = Math.max(subtotal * configuredSurge, minimumFare);
+  const totalFare = maximumFare === null
+    ? minimumAppliedFare
+    : Math.min(minimumAppliedFare, maximumFare);
 
   return {
     baseFare,
     distanceFare: Math.round(distanceFare * 100) / 100,
     timeFare: Math.round(timeFare * 100) / 100,
-    surgeMultiplier,
+    surgeMultiplier: configuredSurge,
     totalFare: Math.round(totalFare * 100) / 100,
-    minimumFare: config.minimumFare,
+    minimumFare,
+    maximumFare,
     currency: 'ETB'
   };
 };
@@ -117,6 +233,11 @@ const calculateTotalFare = (distanceMeters, durationSeconds, rideType) => {
 
 module.exports = {
   PricingConfig,
+  VEHICLE_TYPES,
+  getPricingContext,
+  selectPricingConfig,
+  getSurgeMultiplierForConfig,
+  normalizeRideType,
   ChapaFeeConfig,
   calculateFare,
   calculateTotalFare,

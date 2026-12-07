@@ -37,6 +37,21 @@ const rideRequestSchema = new mongoose.Schema({
     type: Number,
     required: true
   },
+  fareBreakdown: {
+    baseFare: Number,
+    distanceFare: Number,
+    timeFare: Number,
+    surgeMultiplier: { type: Number, default: 1 },
+    minimumFare: Number,
+    maximumFare: { type: Number, default: null },
+    totalFare: Number,
+    currency: { type: String, default: 'ETB' }
+  },
+  pricingConfigId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'PricingConfig',
+    default: null
+  },
   paymentMethod: {
     type: String,
     enum: ['cash', 'telebirr', 'chapa', 'wallet'],

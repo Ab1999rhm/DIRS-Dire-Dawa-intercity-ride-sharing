@@ -11,29 +11,39 @@ const pricingConfigSchema = new mongoose.Schema({
     enum: ['car', 'minivan', 'minibus', 'bajaj', 'bus', 'all'],
     required: true
   },
+  rideType: {
+    type: String,
+    enum: ['intra_city', 'intercity', 'all'],
+    default: 'all'
+  },
   baseFare: {
     type: Number,
     required: true,
-    default: 0
+    default: 0,
+    min: 0
   },
   perKmRate: {
     type: Number,
     required: true,
-    default: 0
+    default: 0,
+    min: 0
   },
   perMinuteRate: {
     type: Number,
     required: true,
-    default: 0
+    default: 2,
+    min: 0
   },
   minimumFare: {
     type: Number,
     required: true,
-    default: 0
+    default: 0,
+    min: 0
   },
   maximumFare: {
     type: Number,
-    default: null
+    default: null,
+    min: 0
   },
   surgePricing: {
     enabled: {
@@ -108,8 +118,15 @@ const pricingConfigSchema = new mongoose.Schema({
   }
 });
 
-pricingConfigSchema.index({ zoneId: 1, vehicleType: 1 });
+pricingConfigSchema.index({ zoneId: 1, vehicleType: 1, rideType: 1, isActive: 1 });
 pricingConfigSchema.index({ isActive: 1 });
 pricingConfigSchema.index({ effectiveFrom: 1, effectiveUntil: 1 });
+
+pricingConfigSchema.pre('validate', function (next) {
+  if (this.maximumFare != null && this.maximumFare < this.minimumFare) {
+    this.invalidate('maximumFare', 'Maximum fare must be greater than or equal to minimum fare');
+  }
+  next();
+});
 
 module.exports = mongoose.model('PricingConfig', pricingConfigSchema);
