@@ -413,7 +413,7 @@ const RealTimeMonitoring = () => {
               : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}
             url={mapLayer === 'satellite'
               ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
-              : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'}
+              : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'}
           />
           
           {/* Driver Markers */}

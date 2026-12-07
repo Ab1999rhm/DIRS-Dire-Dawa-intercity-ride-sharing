@@ -72,8 +72,8 @@ const MapControls = ({ onRecenter, onZoomIn, onZoomOut }) => {
 
 export const TILE_STYLES = {
   streets: {
-    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-    attribution: '&copy; OpenStreetMap'
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
   },
   satellite: {
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
@@ -158,7 +158,6 @@ const FlexibleMap = ({
         <TileLayer
           attribution={activeTile.attribution}
           url={activeTile.url}
-          referrerPolicy="no-referrer"
         />
 
         <AutoFitBounds

@@ -184,8 +184,8 @@ const AdminLiveMap = ({ drivers = [], trips = [], sosAlerts = [] }) => {
           <LayersControl position="topright">
             <LayersControl.BaseLayer checked={mapType === 'street'} name="Street">
               <TileLayer
-                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
               />
             </LayersControl.BaseLayer>
             <LayersControl.BaseLayer checked={mapType === 'satellite'} name="Satellite">

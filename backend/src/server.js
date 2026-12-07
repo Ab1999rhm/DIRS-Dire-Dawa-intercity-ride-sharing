@@ -31,8 +31,8 @@ app.use(helmet({
       scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'", "https://unpkg.com"],
       styleSrc: ["'self'", "'unsafe-inline'", "https://unpkg.com", "https://fonts.googleapis.com", "https://cdnjs.cloudflare.com"],
       fontSrc: ["'self'", "https://fonts.gstatic.com", "https://cdnjs.cloudflare.com"],
-      imgSrc: ["'self'", "data:", "https:", "blob:", "https://*.tile.openstreetmap.org"],
-      connectSrc: ["'self'", "ws:", "wss:", "https://*.tile.openstreetmap.org"],
+      imgSrc: ["'self'", "data:", "https:", "blob:", "https://tile.openstreetmap.org"],
+      connectSrc: ["'self'", "ws:", "wss:", "https://tile.openstreetmap.org"],
       frameSrc: ["'none'"],
       objectSrc: ["'none'"]
     },
