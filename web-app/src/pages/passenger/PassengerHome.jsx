@@ -193,6 +193,8 @@ const PassengerHome = () => {
   const [rideState, setRideState] = useState('idle');
   const [noDriverReason, setNoDriverReason] = useState('');
   const [availableVehicles, setAvailableVehicles] = useState([]);
+  const [availableDrivers, setAvailableDrivers] = useState([]);
+  const [selectingDriverId, setSelectingDriverId] = useState(null);
   const [bookingStep, setBookingStep] = useState(1);
 
   const [activeRide, setActiveRide] = useState(null);
@@ -263,7 +265,10 @@ const PassengerHome = () => {
   const pickupInputRef = useRef(null);
   const dropoffInputRef = useRef(null);
   const searchingIntervalRef = useRef(null);
+  const driverRequestTimeoutRef = useRef(null);
   const timerIntervalRef = useRef(null);
+
+  useEffect(() => () => clearTimeout(driverRequestTimeoutRef.current), []);
 
   useEffect(() => { fetchRecentTrips(); fetchStats(); }, []);
 
@@ -364,7 +369,16 @@ const PassengerHome = () => {
   }, []);
 
   useEffect(() => {
-    if (rideAccepted && activeRide && rideState === 'searching') {
+    const activeRideRequestId = activeRide?.rideRequestId ||
+      (activeRide?.status === 'pending' ? activeRide._id : null);
+    if (
+      rideAccepted &&
+      activeRideRequestId &&
+      String(rideAccepted.rideRequestId) === String(activeRideRequestId) &&
+      ['searching', 'no_driver', 'choosing_driver'].includes(rideState)
+    ) {
+      clearTimeout(driverRequestTimeoutRef.current);
+      driverRequestTimeoutRef.current = null;
       setFoundDriverInfo(rideAccepted.driver || {
         name: rideAccepted.driverName || 'Driver',
         phone: rideAccepted.driverPhone || '',
@@ -564,6 +578,8 @@ const PassengerHome = () => {
     setScheduledTime('');
     setNoDriverReason('');
     setAvailableVehicles([]);
+    setAvailableDrivers([]);
+    setSelectingDriverId(null);
     setPickupPlaceId(null);
     setDropoffPlaceId(null);
     setPaymentMethod(user?.paymentMethod || 'cash');
@@ -572,6 +588,8 @@ const PassengerHome = () => {
     setPaymentQuoteError('');
     clearInterval(searchingIntervalRef.current);
     clearInterval(timerIntervalRef.current);
+    clearTimeout(driverRequestTimeoutRef.current);
+    driverRequestTimeoutRef.current = null;
   };
 
   const fetchRecentTrips = async () => {
@@ -798,6 +816,8 @@ const PassengerHome = () => {
   const handleConfirmBooking = async () => {
     setShowBookingConfirm(false);
     setLoading(true);
+    clearTimeout(driverRequestTimeoutRef.current);
+    driverRequestTimeoutRef.current = null;
     setRideState('searching');
     setSearchingDrivers(1);
     setFoundDriverInfo(null);
@@ -872,39 +892,29 @@ const PassengerHome = () => {
         return;
       }
 
-      if (socket) {
-        socket.emit('ride_request', {
-          rideRequestId: rideRequest._id,
-          pickupLocation: { address: pickup, coordinates: pickupCoords },
-          dropoffLocation: { address: dropoff, coordinates: dropoffCoords },
-          vehicleType: backendVehicleType,
-          estimatedFare: fare.total,
-          passengerId: user?._id,
-        });
-      }
-
-      // If backend found no nearby drivers, show no_driver immediately
       const driversCount = rideResponse?.nearbyDriversCount ?? 0;
       const reason = rideResponse?.noDriverReason || '';
       const vehicles = rideResponse?.availableVehicles || [];
+      const drivers = rideResponse?.availableDrivers || [];
+      clearInterval(searchingIntervalRef.current);
+      setSearchingDrivers(0);
+
+      if (drivers.length > 0) {
+        setAvailableDrivers(drivers);
+        setAvailableVehicles(vehicles);
+        setRideState('choosing_driver');
+        return;
+      }
+
       if (driversCount === 0) {
-        clearInterval(searchingIntervalRef.current);
         setNoDriverReason(reason || 'No drivers available');
         setAvailableVehicles(vehicles);
         setRideState('no_driver');
         return;
       }
 
-      // Timeout after 30 seconds if no driver accepts
-      setTimeout(() => {
-        setRideState((currentState) => {
-          if (currentState === 'searching') {
-            clearInterval(searchingIntervalRef.current);
-            return 'no_driver';
-          }
-          return currentState;
-        });
-      }, 30000);
+      setNoDriverReason('No driver details were returned. Please try again.');
+      setRideState('no_driver');
 
     } catch (err) {
       console.warn('Backend API error:', err);
@@ -916,6 +926,40 @@ const PassengerHome = () => {
       setRideState('no_driver');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSelectDriver = async (driver) => {
+    if (!activeRide?._id || selectingDriverId) return;
+    setSelectingDriverId(String(driver.driverId));
+    try {
+      await ridesAPI.selectDriver(activeRide._id, driver.driverId);
+      setFoundDriverInfo({
+        name: driver.name,
+        rating: driver.rating,
+        profilePhoto: driver.profilePhoto,
+        vehicle: driver.vehicle
+      });
+      setNoDriverReason(t('passenger.selectedDriverTimeout') || 'The selected driver did not accept in time. Please choose another driver.');
+      setSearchingDrivers(99);
+      setRideState('searching');
+      clearTimeout(driverRequestTimeoutRef.current);
+      driverRequestTimeoutRef.current = setTimeout(() => {
+        driverRequestTimeoutRef.current = null;
+        setRideState(currentState => {
+          if (currentState === 'searching') {
+            clearInterval(searchingIntervalRef.current);
+            return 'no_driver';
+          }
+          return currentState;
+        });
+      }, 30000);
+    } catch (error) {
+      const message = error.response?.data?.error || 'Could not send the request to this driver.';
+      setNoDriverReason(message);
+      setRideState('no_driver');
+    } finally {
+      setSelectingDriverId(null);
     }
   };
 
@@ -1109,6 +1153,15 @@ const PassengerHome = () => {
   };
 
   const handleRetryFindDriver = () => {
+    if (availableDrivers.length > 0) {
+      clearTimeout(driverRequestTimeoutRef.current);
+      driverRequestTimeoutRef.current = null;
+      setRideState('choosing_driver');
+      setNoDriverReason('');
+      setFoundDriverInfo(null);
+      return;
+    }
+
     setRideState('searching');
     setSearchingDrivers(0);
     setFoundDriverInfo(null);
@@ -1202,6 +1255,85 @@ const PassengerHome = () => {
     return null;
   };
 
+  if (rideState === 'choosing_driver') {
+    return (
+      <div className="passenger-page">
+        <div className="driver-choice-header">
+          <h2>{t('passenger.chooseDriver') || 'Choose your driver'}</h2>
+          <p>{t('passenger.chooseDriverDescription') || 'Review nearby drivers and select who you want to send this ride request to.'}</p>
+        </div>
+        <div className="available-driver-list">
+          {availableDrivers.map(driver => (
+            <article className="available-driver-card" key={driver.driverId}>
+              <div className="available-driver-heading">
+                {driver.profilePhoto ? (
+                  <img className="available-driver-photo" src={driver.profilePhoto} alt="" />
+                ) : (
+                  <div className="available-driver-photo available-driver-placeholder">
+                    {(driver.name || 'D').charAt(0)}
+                  </div>
+                )}
+                <div className="available-driver-identity">
+                  <h3>{driver.name}</h3>
+                  <div className="available-driver-rating">
+                    <FaStar />
+                    {driver.rating > 0
+                      ? `${Number(driver.rating).toFixed(1)} (${driver.ratingCount} ${t('passenger.reviews') || 'reviews'})`
+                      : t('passenger.noRatingsYet') || 'No ratings yet'}
+                  </div>
+                </div>
+                <span className="available-driver-distance">
+                  {driver.distanceKm} km · {driver.etaMinutes} min
+                </span>
+              </div>
+              <div className="available-driver-details">
+                <span><FaCar /> {driver.vehicle?.color} {driver.vehicle?.make} {driver.vehicle?.model}</span>
+                <span>{driver.vehicle?.plateNumber}</span>
+                <span>{t('passenger.completedTripsLabel', { count: driver.completedTrips })}</span>
+                {driver.currentArea && <span><FaMapMarkerAlt /> {driver.currentArea}</span>}
+              </div>
+              <div className="available-driver-safety">
+                <span><FaUserShield /> {driver.safety?.verified
+                  ? t('passenger.verifiedDriver') || 'Verified driver'
+                  : t('passenger.verificationPending') || 'Verification pending'}</span>
+                <span>
+                  <FaShieldAlt />
+                  {driver.safety?.backgroundCheckStatus === 'cleared'
+                    ? t('passenger.backgroundCheckCleared') || 'Background check cleared'
+                    : driver.safety?.backgroundCheckStatus === 'failed'
+                      ? t('passenger.backgroundCheckFailed') || 'Background check failed'
+                      : driver.safety?.backgroundCheckStatus === 'not_required'
+                        ? t('passenger.backgroundCheckNotRequired') || 'Background check not required'
+                        : driver.safety?.backgroundCheckStatus === 'pending'
+                          ? t('passenger.backgroundCheckPending') || 'Background check pending'
+                          : t('passenger.backgroundCheckNotCleared') || 'Background check not cleared'}
+                </span>
+                <span>
+                  <FaCheck />
+                  {driver.safety?.safetyTrainingCompleted
+                    ? t('passenger.safetyTrainingCompleted') || 'Safety training completed'
+                    : t('passenger.safetyTrainingIncomplete') || 'Safety training not completed'}
+                </span>
+              </div>
+              <button
+                className="passenger-primary-btn available-driver-select"
+                onClick={() => handleSelectDriver(driver)}
+                disabled={Boolean(selectingDriverId)}
+              >
+                {selectingDriverId === String(driver.driverId)
+                  ? t('passenger.sendingRequest') || 'Sending request...'
+                  : t('passenger.selectThisDriver') || 'Select this driver'}
+              </button>
+            </article>
+          ))}
+        </div>
+        <button className="passenger-cancel-btn" onClick={handleCancelRide}>
+          {t('passenger.cancelRide') || 'Cancel'}
+        </button>
+      </div>
+    );
+  }
+
   // ─── STATE: SEARCHING ───────────────────────────────────────────────
   if (rideState === 'searching') {
     return (
@@ -1215,11 +1347,13 @@ const PassengerHome = () => {
               <FaCar />
             </div>
           </div>
-          <h3>{t('passenger.findingDriver') || 'Finding your driver...'}</h3>
+          <h3>{searchingDrivers >= 99
+            ? t('passenger.waitingSelectedDriver') || 'Waiting for selected driver...'
+            : t('passenger.findingDriver') || 'Finding your driver...'}</h3>
           <p style={{ color: 'var(--text-muted)', fontSize: 14, marginBottom: 8 }}>
-            {searchingDrivers < 99
-              ? `Contacting ${searchingDrivers} nearby driver${searchingDrivers !== 1 ? 's' : ''}...`
-              : 'Searching for available drivers...'}
+            {searchingDrivers >= 99
+              ? t('passenger.selectedDriverNotified', { name: foundDriverInfo?.name || 'Your selected driver' })
+              : `Contacting ${searchingDrivers} nearby driver${searchingDrivers !== 1 ? 's' : ''}...`}
           </p>
           <div className="searching-route-summary">
             <div className="searching-route-point">

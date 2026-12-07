@@ -33,6 +33,33 @@ const haversineDistance = (coords1, coords2) => {
   return R * c;
 };
 
+const toPublicDriverCandidate = ({ driver, vehicle, distance, eta, currentArea }) => ({
+  driverId: driver._id,
+  name: `${driver.user.firstName} ${driver.user.lastName}`,
+  profilePhoto: driver.user.profilePhoto || null,
+  rating: driver.user.averageRating || 0,
+  ratingCount: driver.user.totalRatings || 0,
+  completedTrips: driver.completedTrips || 0,
+  totalTrips: driver.totalTrips || 0,
+  distanceKm: Math.round((distance / 1000) * 10) / 10,
+  etaMinutes: eta,
+  currentArea,
+  safety: {
+    verified: driver.verificationStatus === 'approved',
+    backgroundCheckStatus: driver.backgroundCheckStatus,
+    safetyTrainingCompleted: driver.safetyTrainingCompleted
+  },
+  vehicle: {
+    vehicleType: vehicle.vehicleType,
+    make: vehicle.make,
+    model: vehicle.model,
+    color: vehicle.color,
+    plateNumber: vehicle.plateNumber,
+    year: vehicle.year,
+    capacity: vehicle.capacity
+  }
+});
+
 exports.estimateFare = asyncHandler(async (req, res) => {
   const { pickup, dropoff, vehicleType } = req.body;
 
@@ -115,7 +142,8 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
     promoCode,
     notes,
     vehicleType,
-    paymentMethod
+    paymentMethod,
+    driverSelectionPending: true
   });
 
   const recentBookings = await RideRequest.countDocuments({
@@ -333,26 +361,7 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
   const nearbyDrivers = matchResult.drivers || [];
   const noDriverReason = matchResult.noDriverReason || null;
   const availableVehicles = matchResult.availableVehicles || [];
-
-  const io = getIO();
-
-  if (nearbyDrivers.length > 0) {
-    const populated = await RideRequest.findById(rideRequest._id).populate('passenger', 'firstName lastName phoneNumber rating');
-    const rr = populated.toObject();
-    io.to('drivers').emit('new_ride_request', {
-      rideRequest: {
-        ...rr,
-        _id: rr._id,
-        passenger: rr.passenger,
-        pickup: rr.pickupLocation,
-        dropoff: rr.dropoffLocation,
-        fare: { totalFare: rr.estimatedFare, currency: 'ETB' },
-        distance: rr.route?.distance ? rr.route.distance / 1000 : 0,
-        duration: rr.route?.duration ? rr.route.duration / 60 : 0,
-      },
-      nearbyDriversCount: nearbyDrivers.length
-    });
-  }
+  const availableDrivers = nearbyDrivers.map(toPublicDriverCandidate);
 
   logger.info('Ride request created', {
     rideRequestId: rideRequest._id,
@@ -367,8 +376,97 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
     message: noDriverReason || 'Ride request created',
     rideRequest,
     nearbyDriversCount: nearbyDrivers.length,
+    availableDrivers,
     noDriverReason,
     availableVehicles
+  });
+});
+
+exports.selectRideDriver = asyncHandler(async (req, res) => {
+  const { rideRequestId } = req.params;
+  const { driverId } = req.body;
+
+  const rideRequest = await RideRequest.findOne({
+    _id: rideRequestId,
+    passenger: req.user._id,
+    status: 'pending',
+    driverSelectionPending: true
+  });
+  if (!rideRequest) {
+    return res.status(404).json({ error: 'Pending ride request not found' });
+  }
+
+  const matchResult = await findNearbyDrivers(
+    rideRequest.pickupLocation.coordinates.coordinates,
+    rideRequest.rideType,
+    15000,
+    rideRequest.dropoffLocation,
+    rideRequest.vehicleType
+  );
+  const candidate = (matchResult.drivers || []).find(
+    result => result.driver._id.toString() === String(driverId)
+  );
+  if (!candidate) {
+    return res.status(409).json({ error: 'Selected driver is no longer available. Please choose another driver.' });
+  }
+
+  const assignedRideRequest = await RideRequest.findOneAndUpdate(
+    {
+      _id: rideRequest._id,
+      passenger: req.user._id,
+      status: 'pending',
+      selectedDriver: rideRequest.selectedDriver || null,
+      driverSelectionPending: true
+    },
+    { $set: { selectedDriver: candidate.driver._id } },
+    { new: true }
+  );
+  if (!assignedRideRequest) {
+    return res.status(409).json({ error: 'Ride request was already assigned or is no longer available' });
+  }
+
+  if (rideRequest.selectedDriver && rideRequest.selectedDriver.toString() !== candidate.driver._id.toString()) {
+    const previousDriver = await Driver.findById(rideRequest.selectedDriver).select('user');
+    if (previousDriver) {
+      await notifyRideUpdate(previousDriver.user, 'ride_cancelled', {
+        rideRequestId: rideRequest._id,
+        reason: 'Passenger selected another driver'
+      });
+      getIO().to(`user_${previousDriver.user}`).emit('ride_cancelled', {
+        rideRequestId: rideRequest._id,
+        passengerId: req.user._id,
+        reason: 'Passenger selected another driver'
+      });
+    }
+  }
+
+  const populated = await RideRequest.findById(assignedRideRequest._id)
+    .populate('passenger', 'firstName lastName phoneNumber averageRating');
+  const rr = populated.toObject();
+  getIO().to(`user_${candidate.driver.user._id}`).emit('new_ride_request', {
+    rideRequest: {
+      ...rr,
+      _id: rr._id,
+      passenger: rr.passenger,
+      pickup: rr.pickupLocation,
+      dropoff: rr.dropoffLocation,
+      fare: { totalFare: rr.estimatedFare, currency: 'ETB' },
+      distance: rr.route?.distance ? rr.route.distance / 1000 : 0,
+      duration: rr.route?.duration ? rr.route.duration / 60 : 0
+    },
+    nearbyDriversCount: 1
+  });
+
+  await notifyRideUpdate(candidate.driver.user._id, 'ride_request', {
+    rideRequestId: assignedRideRequest._id,
+    passengerName: `${req.user.firstName} ${req.user.lastName}`,
+    fare: assignedRideRequest.estimatedFare
+  });
+
+  res.json({
+    message: 'Ride request sent to selected driver',
+    rideRequest: assignedRideRequest,
+    selectedDriver: toPublicDriverCandidate(candidate)
   });
 });
 
@@ -385,17 +483,60 @@ exports.acceptRideRequest = asyncHandler(async (req, res) => {
     return res.status(400).json({ error: 'No active vehicle found' });
   }
 
+  const requestFilter = {
+    _id: rideRequestId,
+    status: 'pending',
+    $or: [
+      { selectedDriver: driver._id },
+      { selectedDriver: null, driverSelectionPending: { $ne: true } }
+    ]
+  };
+  const pendingRequest = await RideRequest.findOne(requestFilter).select('_id');
+  if (!pendingRequest) {
+    const existingRequest = await RideRequest.findById(rideRequestId).select('selectedDriver driverSelectionPending');
+    const exists = Boolean(existingRequest);
+    if (existingRequest?.selectedDriver && existingRequest.selectedDriver.toString() !== driver._id.toString()) {
+      return res.status(403).json({ error: 'This ride request was assigned to another driver' });
+    }
+    if (existingRequest?.driverSelectionPending) {
+      return res.status(403).json({ error: 'Passenger must select a driver before this request can be accepted' });
+    }
+    return res.status(exists ? 400 : 404).json({
+      error: exists ? 'Ride request no longer available' : 'Ride request not found'
+    });
+  }
+
+  const lockedDriver = await Driver.findOneAndUpdate(
+    {
+      _id: driver._id,
+      isAvailable: true,
+      currentTrip: null,
+      isSuspended: { $ne: true },
+      isBanned: { $ne: true }
+    },
+    { $set: { isAvailable: false, currentTrip: rideRequestId } },
+    { new: true }
+  );
+  if (!lockedDriver) {
+    return res.status(409).json({ error: 'Driver is no longer available' });
+  }
+
   const rideRequest = await RideRequest.findOneAndUpdate(
-    { _id: rideRequestId, status: 'pending' },
-    { $set: { driver: driver._id, vehicle: vehicle._id, status: 'accepted' } },
+    requestFilter,
+    { $set: { driver: driver._id, vehicle: vehicle._id, status: 'accepted', driverSelectionPending: false } },
     { new: true }
   );
 
   if (!rideRequest) {
-    const exists = await RideRequest.exists({ _id: rideRequestId });
-    return res.status(exists ? 400 : 404).json({
-      error: exists ? 'Ride request no longer available' : 'Ride request not found'
-    });
+    await Driver.updateOne(
+      { _id: driver._id, currentTrip: rideRequestId },
+      { $set: { isAvailable: true, currentTrip: null } }
+    );
+    const existingRequest = await RideRequest.findById(rideRequestId).select('selectedDriver driverSelectionPending');
+    if (existingRequest?.selectedDriver && existingRequest.selectedDriver.toString() !== driver._id.toString()) {
+      return res.status(403).json({ error: 'This ride request was assigned to another driver' });
+    }
+    return res.status(400).json({ error: 'Ride request no longer available' });
   }
 
   // === SHARED RIDE: Create VehicleTrip if shared vehicle type ===
@@ -648,6 +789,19 @@ exports.cancelRideRequest = asyncHandler(async (req, res) => {
       passengerId: req.user._id,
       reason: cancellationReason
     });
+  } else if (rideRequest.selectedDriver) {
+    const selectedDriver = await Driver.findById(rideRequest.selectedDriver).select('user');
+    if (selectedDriver) {
+      await notifyRideUpdate(selectedDriver.user, 'ride_cancelled', {
+        rideRequestId: rideRequest._id,
+        reason: cancellationReason
+      });
+      getIO().to(`user_${selectedDriver.user}`).emit('ride_cancelled', {
+        rideRequestId: rideRequest._id,
+        passengerId: req.user._id,
+        reason: cancellationReason
+      });
+    }
   }
 
   logger.info('Ride cancelled', { rideRequestId, reason: cancellationReason });
@@ -657,8 +811,17 @@ exports.cancelRideRequest = asyncHandler(async (req, res) => {
 
 exports.getAvailableRides = asyncHandler(async (req, res) => {
   const { pickup, dropoff, rideType } = req.query;
-
-  const query = { status: 'pending' };
+  const driver = await Driver.findOne({ user: req.user._id }).select('_id');
+  if (!driver) {
+    return res.status(404).json({ error: 'Driver profile not found' });
+  }
+  const query = {
+    status: 'pending',
+    $or: [
+      { selectedDriver: driver._id },
+      { selectedDriver: null, driverSelectionPending: { $ne: true } }
+    ]
+  };
 
   if (rideType) {
     query.rideType = rideType;
@@ -701,6 +864,10 @@ exports.getRideRequest = asyncHandler(async (req, res) => {
     .populate({
       path: 'driver',
       populate: { path: 'user', select: 'firstName lastName phoneNumber averageRating' }
+    })
+    .populate({
+      path: 'selectedDriver',
+      populate: { path: 'user', select: 'firstName lastName' }
     });
 
   if (!rideRequest) {
@@ -709,7 +876,10 @@ exports.getRideRequest = asyncHandler(async (req, res) => {
 
   const isPassenger = rideRequest.passenger && rideRequest.passenger._id.toString() === req.user._id.toString();
   const isDriver = rideRequest.driver?.user?._id?.toString() === req.user._id.toString();
-  const isPendingDriverView = req.user.role === 'driver' && rideRequest.status === 'pending';
+  const isAssignedDriver = rideRequest.selectedDriver?.user?._id?.toString() === req.user._id.toString();
+  const isPendingDriverView = req.user.role === 'driver' &&
+    rideRequest.status === 'pending' &&
+    (isAssignedDriver || (!rideRequest.selectedDriver && !rideRequest.driverSelectionPending));
   if (!isPassenger && !isDriver && !isPendingDriverView && req.user.role !== 'admin') {
     return res.status(403).json({ error: 'Not authorized to view this ride request' });
   }

@@ -6,7 +6,7 @@ import { authAPI, documentsAPI, paymentsAPI } from '../../services/api';
 import { placesAPI } from '../../services/api';
 import { uploadToCloudinary } from '../../services/cloudinary';
 import { Card, Button, Input, Modal } from '../../components/common';
-import { FaUser, FaEnvelope, FaPhone, FaCalendar, FaCar, FaFileAlt, FaCog, FaGlobe, FaBell, FaClock, FaSignOutAlt, FaCheck, FaTimes, FaIdCard, FaShieldAlt, FaWallet, FaMobileAlt, FaCreditCard, FaUpload, FaSpinner, FaTrashAlt, FaMapMarkerAlt, FaHome, FaBuilding, FaStar } from 'react-icons/fa';
+import { FaUser, FaEnvelope, FaPhone, FaCalendar, FaCar, FaFileAlt, FaCog, FaGlobe, FaBell, FaSignOutAlt, FaCheck, FaTimes, FaIdCard, FaShieldAlt, FaWallet, FaMobileAlt, FaCreditCard, FaUpload, FaSpinner, FaTrashAlt, FaMapMarkerAlt, FaHome, FaBuilding, FaStar } from 'react-icons/fa';
 import { useToast } from '../../components/common/Toast';
 import './Driver.css';
 
@@ -48,9 +48,7 @@ const DriverProfile = () => {
   const [uploadingDoc, setUploadingDoc] = useState(null);
 
   const [settings, setSettings] = useState({
-    notifications: driverProfile?.settings?.notifications ?? true,
-    availabilityStart: driverProfile?.settings?.availabilityStart || '08:00',
-    availabilityEnd: driverProfile?.settings?.availabilityEnd || '18:00'
+    notifications: driverProfile?.settings?.notifications ?? true
   });
 
   const [withdrawAccounts, setWithdrawAccounts] = useState(user?.withdrawalAccounts || (user?.withdrawalAccount ? [{ ...user.withdrawalAccount, isDefault: true }] : []));
@@ -813,28 +811,6 @@ const DriverProfile = () => {
                 />
                 <span className="toggle-slider"></span>
               </label>
-            </div>
-          </Card>
-
-          <Card padding="lg">
-            <h2 className="section-title">{t('profile.availability')}</h2>
-            <div className="availability-times">
-              <div className="time-input">
-                <label>{t('profile.startTime')}</label>
-                <input
-                  type="time"
-                  value={settings.availabilityStart}
-                  onChange={(e) => setSettings({ ...settings, availabilityStart: e.target.value })}
-                />
-              </div>
-              <div className="time-input">
-                <label>{t('profile.endTime')}</label>
-                <input
-                  type="time"
-                  value={settings.availabilityEnd}
-                  onChange={(e) => setSettings({ ...settings, availabilityEnd: e.target.value })}
-                />
-              </div>
             </div>
             <Button onClick={handleSettingsUpdate} loading={loading} icon={<FaCheck />}>
               {t('common.save')}

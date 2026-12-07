@@ -56,9 +56,23 @@ const rideRequestSchema = new mongoose.Schema({
     ref: 'Driver',
     default: null
   },
+  selectedDriver: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Driver',
+    default: null
+  },
+  driverSelectionPending: {
+    type: Boolean,
+    default: false
+  },
   vehicle: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Vehicle',
+    default: null
+  },
+  vehicleType: {
+    type: String,
+    enum: ['car', 'minivan', 'minibus', 'bajaj', 'bus'],
     default: null
   },
   passengersCount: {

@@ -151,6 +151,7 @@ export const ridesAPI = {
   estimate: (data) => api.post('/rides/estimate', data),
   cancel: (id, reason) => api.post(`/rides/${id}/cancel`, { cancellationReason: reason }),
   get: (id) => api.get(`/rides/${id}`),
+  selectDriver: (id, driverId) => api.post(`/rides/${id}/select-driver`, { driverId }),
   passengerTrips: (params) => offlineFirst(
     () => api.get('/rides/passenger/trips', { params }),
     () => offlineService.getCachedTrips()

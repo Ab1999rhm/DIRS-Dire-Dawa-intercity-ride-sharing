@@ -120,7 +120,7 @@ const DriverDashboard = () => {
   const [currentLocation, setCurrentLocation] = useState(null);
   const [vehicleType, setVehicleType] = useState(null);
   const [vehicle, setVehicle] = useState(null);
-  const [serviceType, setServiceType] = useState('intra_city');
+  const [serviceType, setServiceType] = useState(user?.serviceType || 'intra_city');
   const [intendedDestination, setIntendedDestination] = useState(user?.intendedDestination?.city || null);
   const [currentArea, setCurrentArea] = useState(user?.currentArea?.name || null);
   const [showReportSection, setShowReportSection] = useState(false);
@@ -165,6 +165,18 @@ const DriverDashboard = () => {
   const [areaSearch, setAreaSearch] = useState('');
   const [areaSuggestions, setAreaSuggestions] = useState([]);
   const [showAreaSuggestions, setShowAreaSuggestions] = useState(false);
+
+  useEffect(() => {
+    if (!user) return;
+    setServiceType(user.serviceType || 'intra_city');
+    setIntendedDestination(user.intendedDestination?.city || null);
+    setCurrentArea(user.currentArea?.name || null);
+  }, [
+    user?._id,
+    user?.serviceType,
+    user?.intendedDestination?.city,
+    user?.currentArea?.name
+  ]);
 
   useEffect(() => {
     placesAPI.getAll({ type: 'intercity' }).then(res => {
@@ -309,6 +321,16 @@ const DriverDashboard = () => {
     socket.on('ride_request_taken', handleRideRequestTaken);
     return () => socket.off('ride_request_taken', handleRideRequestTaken);
   }, [socket, toast, user?._id]);
+
+  useEffect(() => {
+    if (!socket) return undefined;
+    const handleRideCancelled = ({ rideRequestId } = {}) => {
+      if (!rideRequestId) return;
+      setRideRequests(prev => prev.filter(request => String(request._id) !== String(rideRequestId)));
+    };
+    socket.on('ride_cancelled', handleRideCancelled);
+    return () => socket.off('ride_cancelled', handleRideCancelled);
+  }, [socket]);
 
   useEffect(() => {
     if (rideAccepted) {

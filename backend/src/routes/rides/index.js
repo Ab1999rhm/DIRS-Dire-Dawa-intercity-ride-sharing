@@ -23,6 +23,7 @@ router.get('/places', validateOptionalApiKey, async (req, res) => {
 router.post('/estimate', protect, rideController.estimateFare);
 
 router.post('/', protect, authorize('passenger'), validateRideRequest, rideController.createRideRequest);
+router.post('/:rideRequestId/select-driver', protect, authorize('passenger'), rideController.selectRideDriver);
 router.post('/:rideRequestId/accept', protect, authorize('driver'), rideController.acceptRideRequest);
 router.post('/:rideRequestId/decline', protect, authorize('driver'), rideController.declineRideRequest);
 router.post('/:rideRequestId/cancel', protect, authorize('passenger'), rideController.cancelRideRequest);

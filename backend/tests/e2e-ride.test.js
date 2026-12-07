@@ -255,6 +255,13 @@ describe('End-to-End Ride Lifecycle', () => {
     expect(createRes.statusCode).toEqual(201);
     rideRequestId = createRes.body.rideRequest._id;
 
+    const driverProfile = await Driver.findOne({ user: driverUser._id });
+    const selectDriverRes = await request(app)
+      .post(`/api/rides/${rideRequestId}/select-driver`)
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({ driverId: driverProfile._id });
+    expect(selectDriverRes.statusCode).toEqual(200);
+
     // 2. Driver accepts ride request atomically
     const acceptRes = await request(app)
       .post(`/api/rides/${rideRequestId}/accept`)
@@ -545,6 +552,7 @@ describe('End-to-End Ride Lifecycle', () => {
       isVerified: true,
       isOnline: true,
       serviceType: 'intercity',
+      intendedDestination: { city: 'harar', updatedAt: new Date() },
       currentLocation: { type: 'Point', coordinates: [41.8508, 9.6009], updatedAt: new Date() }
     });
 
@@ -590,7 +598,14 @@ describe('End-to-End Ride Lifecycle', () => {
       });
     expect(p1Req.statusCode).toEqual(201);
 
-    // 2. Driver accepts, creating a 16-seat VehicleTrip
+    // 2. Passenger selects the matching driver, who accepts and creates a 16-seat VehicleTrip
+    const minibusDriverProfile = await Driver.findOne({ user: minibusDriverUser._id });
+    const selectMinibusDriver = await request(app)
+      .post(`/api/rides/${p1Req.body.rideRequest._id}/select-driver`)
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({ driverId: minibusDriverProfile._id });
+    expect(selectMinibusDriver.statusCode).toEqual(200);
+
     const acceptRes = await request(app)
       .post(`/api/rides/${p1Req.body.rideRequest._id}/accept`)
       .set('Authorization', `Bearer ${minibusDriverToken}`);
@@ -659,5 +674,148 @@ describe('End-to-End Ride Lifecycle', () => {
       .set('Authorization', `Bearer ${otherPassengerToken}`)
       .send({ method: 'wallet' });
     expect(pay2.statusCode).toEqual(200);
+  });
+});
+
+describe('Passenger-selected driver workflow', () => {
+  it('lists driver details, removes availability-hour filtering, and only lets the selected driver accept', async () => {
+    const selectionPassenger = await User.create({
+      firstName: 'Selam',
+      lastName: 'Passenger',
+      phoneNumber: '+251911000019',
+      email: 'selam.selection@example.com',
+      password: 'password123',
+      role: 'passenger',
+      isVerified: true
+    });
+    const selectionPassengerToken = generateTokens(selectionPassenger._id).accessToken;
+
+    const createOnlineDriver = async (suffix, firstName) => {
+      const user = await User.create({
+        firstName,
+        lastName: 'Selection',
+        phoneNumber: `+251922000${suffix}`,
+        email: `${firstName.toLowerCase()}.selection@example.com`,
+        password: 'password123',
+        role: 'driver',
+        isVerified: true,
+        isOnline: true,
+        serviceType: 'both',
+        averageRating: 4.8,
+        totalRatings: 12,
+        currentLocation: {
+          type: 'Point',
+          coordinates: [41.8508, 9.6009],
+          updatedAt: new Date()
+        }
+      });
+      const driver = await Driver.create({
+        user: user._id,
+        licenseNumber: `DL-SELECT-${suffix}`,
+        licenseExpiry: new Date('2028-12-31'),
+        licensePhoto: 'https://example.com/license.jpg',
+        nationalId: `NID-SELECT-${suffix}`,
+        nationalIdPhoto: 'https://example.com/nid.jpg',
+        verificationStatus: 'approved',
+        backgroundCheckStatus: 'cleared',
+        safetyTrainingCompleted: true,
+        completedTrips: 23,
+        isOnline: true,
+        isAvailable: true,
+        settings: { availabilityStart: '00:00', availabilityEnd: '00:01' }
+      });
+      await Vehicle.create({
+        driver: driver._id,
+        vehicleType: 'car',
+        make: 'Toyota',
+        model: 'Vitz',
+        year: 2022,
+        color: 'Blue',
+        plateNumber: `DIR-SELECT-${suffix}`,
+        capacity: 4,
+        isActive: true
+      });
+      return { user, driver, token: generateTokens(user._id).accessToken };
+    };
+
+    const selected = await createOnlineDriver('019', 'Mimi');
+    const other = await createOnlineDriver('020', 'Hana');
+
+    const createResponse = await request(app)
+      .post('/api/rides')
+      .set('Authorization', `Bearer ${selectionPassengerToken}`)
+      .send({
+        rideType: 'intra_city',
+        vehicleType: 'car',
+        pickupLocation: { address: 'Dire Dawa Center', coordinates: [9.6009, 41.8508] },
+        dropoffLocation: { address: 'Sabian', coordinates: [9.5950, 41.8600] },
+        estimatedFare: 150,
+        paymentMethod: 'cash'
+      });
+
+    expect(createResponse.statusCode).toBe(201);
+    expect(createResponse.body.rideRequest.driverSelectionPending).toBe(true);
+    expect(createResponse.body.availableDrivers.map(driver => String(driver.driverId))).toEqual(
+      expect.arrayContaining([String(selected.driver._id), String(other.driver._id)])
+    );
+    const selectedSummary = createResponse.body.availableDrivers.find(
+      driver => String(driver.driverId) === String(selected.driver._id)
+    );
+    expect(selectedSummary).toMatchObject({
+      rating: 4.8,
+      ratingCount: 12,
+      completedTrips: 23,
+      safety: {
+        verified: true,
+        backgroundCheckStatus: 'cleared',
+        safetyTrainingCompleted: true
+      },
+      vehicle: { make: 'Toyota', model: 'Vitz', plateNumber: 'DIR-SELECT-019' }
+    });
+
+    const rideRequestId = createResponse.body.rideRequest._id;
+    const unavailableRequestList = await request(app)
+      .get('/api/rides/available')
+      .set('Authorization', `Bearer ${other.token}`);
+    expect(unavailableRequestList.statusCode).toBe(200);
+    expect(unavailableRequestList.body.rides.some(ride => ride._id === rideRequestId)).toBe(false);
+
+    const unauthorizedRequestView = await request(app)
+      .get(`/api/rides/${rideRequestId}`)
+      .set('Authorization', `Bearer ${other.token}`);
+    expect(unauthorizedRequestView.statusCode).toBe(403);
+
+    const selectResponse = await request(app)
+      .post(`/api/rides/${rideRequestId}/select-driver`)
+      .set('Authorization', `Bearer ${selectionPassengerToken}`)
+      .send({ driverId: selected.driver._id });
+
+    expect(selectResponse.statusCode).toBe(200);
+    const RideRequest = require('../src/models/RideRequest');
+    const assignedRequest = await RideRequest.findById(rideRequestId);
+    expect(assignedRequest.selectedDriver.toString()).toBe(String(selected.driver._id));
+
+    const wrongDriverAccept = await request(app)
+      .post(`/api/rides/${rideRequestId}/accept`)
+      .set('Authorization', `Bearer ${other.token}`);
+    expect(wrongDriverAccept.statusCode).toBe(403);
+
+    const reassignResponse = await request(app)
+      .post(`/api/rides/${rideRequestId}/select-driver`)
+      .set('Authorization', `Bearer ${selectionPassengerToken}`)
+      .send({ driverId: other.driver._id });
+    expect(reassignResponse.statusCode).toBe(200);
+    const reassignedRequest = await RideRequest.findById(rideRequestId);
+    expect(reassignedRequest.selectedDriver.toString()).toBe(String(other.driver._id));
+
+    const selectedDriverAccept = await request(app)
+      .post(`/api/rides/${rideRequestId}/accept`)
+      .set('Authorization', `Bearer ${selected.token}`);
+    expect(selectedDriverAccept.statusCode).toBe(403);
+
+    const reassignedDriverAccept = await request(app)
+      .post(`/api/rides/${rideRequestId}/accept`)
+      .set('Authorization', `Bearer ${other.token}`);
+    expect(reassignedDriverAccept.statusCode).toBe(200);
   });
 });

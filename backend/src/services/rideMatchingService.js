@@ -199,8 +199,7 @@ const findNearbyDrivers = async (pickupCoordinates, rideType, maxDistance = 1500
         spherical: true,
         query
       }
-    },
-    { $limit: 50 }
+    }
   ]);
 
   logger.info('Nearby users found', { count: nearbyUsers.length });
@@ -218,6 +217,8 @@ const findNearbyDrivers = async (pickupCoordinates, rideType, maxDistance = 1500
     user: { $in: driverUserIds },
     verificationStatus: 'approved',
     isAvailable: true,
+    isSuspended: { $ne: true },
+    isBanned: { $ne: true },
     currentTrip: null
   }).populate('user');
 
@@ -236,21 +237,6 @@ const findNearbyDrivers = async (pickupCoordinates, rideType, maxDistance = 1500
     const vehicle = await Vehicle.findOne({ driver: driver._id, isActive: true });
     if (!vehicle) continue;
     if (!isVehicleCompatible(vehicle, rideType)) continue;
-
-    if (driver.settings?.availabilityStart && driver.settings?.availabilityEnd) {
-      const now = new Date();
-      const currentMinutes = now.getHours() * 60 + now.getMinutes();
-      const [startH, startM] = (driver.settings.availabilityStart || '08:00').split(':').map(Number);
-      const [endH, endM] = (driver.settings.availabilityEnd || '18:00').split(':').map(Number);
-      const startMinutes = startH * 60 + startM;
-      const endMinutes = endH * 60 + endM;
-      
-      if (startMinutes <= endMinutes) {
-        if (currentMinutes < startMinutes || currentMinutes > endMinutes) continue;
-      } else {
-        if (currentMinutes < startMinutes && currentMinutes > endMinutes) continue;
-      }
-    }
 
     const userAgg = nearbyUsers.find(u => u._id.toString() === driver.user._id.toString());
     const distance = userAgg?.distance || 0;
