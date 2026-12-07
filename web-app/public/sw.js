@@ -1,4 +1,4 @@
-const STATIC_CACHE = 'dirs-static-v12';
+const STATIC_CACHE = 'dirs-static-v13';
 const API_CACHE = 'dirs-api-v11';
 const IMAGE_CACHE = 'dirs-images-v11';
 
@@ -92,16 +92,19 @@ async function networkFirst(request, cacheName) {
   try {
     const response = await fetch(request);
     if (response.ok) {
-      await storeCached(request, response.clone(), cacheName);
+      const cacheKey = request.mode === 'navigate' ? '/index.html' : request;
+      await storeCached(cacheKey, response.clone(), cacheName);
+      return response;
+    }
+    if (request.mode === 'navigate' && response.status >= 500) {
+      const appShell = await matchCached('/index.html', cacheName);
+      if (appShell) return appShell;
     }
     return response;
   } catch {
-    const cached = await matchCached(request, cacheName);
+    const cacheKey = request.mode === 'navigate' ? '/index.html' : request;
+    const cached = await matchCached(cacheKey, cacheName);
     if (cached) return cached;
-    if (request.mode === 'navigate') {
-      const appShell = await matchCached('/index.html', STATIC_CACHE);
-      if (appShell) return appShell;
-    }
     return new Response('', { status: 408 });
   }
 }
