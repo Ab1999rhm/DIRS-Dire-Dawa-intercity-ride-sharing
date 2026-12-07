@@ -46,6 +46,17 @@ const requestNavigation = async (listener) => {
   return responsePromise;
 };
 
+const requestManifest = async (listener, request) => {
+  let responsePromise;
+  listener({
+    request,
+    respondWith: (promise) => {
+      responsePromise = promise;
+    }
+  });
+  return responsePromise;
+};
+
 describe('service worker app-shell caching', () => {
   test('serves the cached app shell when a navigation gets a server error', async () => {
     const appShell = { source: 'cached-index' };
@@ -72,5 +83,26 @@ describe('service worker app-shell caching', () => {
 
     await expect(requestNavigation(listeners.fetch)).resolves.toBe(response);
     expect(cache.put).toHaveBeenCalledWith('/index.html', { cached: true });
+  });
+
+  test('serves the cached manifest when its request gets a server error', async () => {
+    const request = {
+      url: 'https://dirs.example/manifest.json',
+      mode: 'cors',
+      method: 'GET',
+      destination: 'manifest'
+    };
+    const manifest = { name: 'cached manifest' };
+    const cache = {
+      match: jest.fn(async (key) => key === request ? manifest : undefined),
+      put: jest.fn()
+    };
+    const listeners = createServiceWorker(
+      jest.fn(async () => ({ ok: false, status: 503 })),
+      cache
+    );
+
+    await expect(requestManifest(listeners.fetch, request)).resolves.toBe(manifest);
+    expect(cache.match).toHaveBeenCalledWith(request);
   });
 });

@@ -1,4 +1,4 @@
-const STATIC_CACHE = 'dirs-static-v13';
+const STATIC_CACHE = 'dirs-static-v14';
 const API_CACHE = 'dirs-api-v11';
 const IMAGE_CACHE = 'dirs-images-v11';
 
@@ -57,6 +57,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  if (url.pathname === '/manifest.json') {
+    event.respondWith(networkFirst(request, STATIC_CACHE));
+    return;
+  }
+
   if (request.destination === 'image' || url.pathname.match(/\.(jpg|jpeg|png|gif|svg|webp)$/)) {
     event.respondWith(networkFirst(request, IMAGE_CACHE));
     return;
@@ -96,9 +101,9 @@ async function networkFirst(request, cacheName) {
       await storeCached(cacheKey, response.clone(), cacheName);
       return response;
     }
-    if (request.mode === 'navigate' && response.status >= 500) {
-      const appShell = await matchCached('/index.html', cacheName);
-      if (appShell) return appShell;
+    if (response.status >= 500) {
+      const cachedResponse = await matchCached(cacheKey, cacheName);
+      if (cachedResponse) return cachedResponse;
     }
     return response;
   } catch {
