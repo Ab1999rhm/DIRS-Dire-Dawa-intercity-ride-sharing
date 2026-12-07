@@ -205,7 +205,8 @@ const PassengerHome = () => {
   const [stats, setStats] = useState({ totalTrips: 0, totalSpent: 0, favoriteRoutes: 0 });
   const [mapCenter, setMapCenter] = useState([9.6009, 41.8508]);
   const [promoCode, setPromoCode] = useState('');
-  const [surgeMultiplier, setSurgeMultiplier] = useState(1);
+  const [fareEstimateLoading, setFareEstimateLoading] = useState(false);
+  const [fareEstimateError, setFareEstimateError] = useState('');
   const [ratingComment, setRatingComment] = useState('');
   const [ratingTags, setRatingTags] = useState([]);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
@@ -382,7 +383,7 @@ const PassengerHome = () => {
       setFoundDriverInfo(rideAccepted.driver || {
         name: rideAccepted.driverName || 'Driver',
         phone: rideAccepted.driverPhone || '',
-        rating: rideAccepted.driverRating || 4.5,
+        rating: rideAccepted.driverRating || 0,
         vehicle: rideAccepted.vehicle || { make: 'Car', model: '', color: 'White', plateNumber: '--' },
       });
       setRideState('driver_found');
@@ -430,7 +431,7 @@ const PassengerHome = () => {
           id: rawDriver._id,
           name: (du.firstName ? `${du.firstName} ${du.lastName || ''}`.trim() : 'Driver'),
           phone: rawDriver.phoneNumber || du.phoneNumber || '',
-          rating: rawDriver.rating?.average ?? rawDriver.rating ?? '4.5',
+            rating: du.averageRating ?? rawDriver.averageRating ?? 0,
           profilePhoto: du.profilePhoto || '',
           vehicle: {
             make: rawDriver.vehicle?.make || 'Car',
@@ -702,30 +703,52 @@ const PassengerHome = () => {
   useEffect(() => {
     if (!pickupCoords || !dropoffCoords) {
       setRoadRoute(null);
+      setFareEstimateLoading(false);
+      setFareEstimateError('');
       return;
     }
     let cancelled = false;
     setRoadRoute(null);
+    setFareEstimateLoading(true);
+    setFareEstimateError('');
     ridesAPI.estimate({
       pickup: { coordinates: pickupCoords },
       dropoff: { coordinates: dropoffCoords },
-      vehicleType: rideType === 'intercity' ? 'intercity' : 'intra_city',
+      rideType,
+      vehicleType: rideType,
+      vehicleCategory: selectedVehicle?.id,
+      passengersCount,
+      selectedSeats,
+      paymentMethod,
     })
       .then((res) => {
-        if (!cancelled && res.data?.distance) {
+        if (!cancelled && Number.isFinite(Number(res.data?.estimatedFare))) {
           setRoadRoute({
             distKm: res.data.distance,
             durationMin: res.data.duration,
             geometry: res.data.geometry || null,
-            source: res.data.routeSource || 'haversine'
+            source: res.data.routeSource || 'haversine',
+            fareQuote: {
+              ...(res.data.breakdown || {}),
+              totalFare: Number(res.data.estimatedFare),
+            },
+            paymentQuote: res.data.paymentQuote || null,
           });
+        } else if (!cancelled) {
+          setFareEstimateError('The fare estimate was incomplete. Please try again.');
         }
       })
-      .catch(() => {
-        if (!cancelled) setRoadRoute(null);
+      .catch((error) => {
+        if (!cancelled) {
+          setRoadRoute(null);
+          setFareEstimateError(error.response?.data?.error || 'Unable to calculate a fare for this route.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setFareEstimateLoading(false);
       });
     return () => { cancelled = true; };
-  }, [pickupCoords, dropoffCoords, rideType]);
+  }, [pickupCoords, dropoffCoords, rideType, selectedVehicle?.id, passengersCount, selectedSeats, paymentMethod]);
 
   useEffect(() => {
     const driverCoords = driverLocationState?.coordinates;
@@ -773,30 +796,25 @@ const PassengerHome = () => {
     rideType
   ]);
 
-  const calcFare = (vehicle) => {
-    if (!vehicle) return { base: 0, distance: 0, time: 0, platform: 0, total: 0, promoDiscount: 0, distKm: 5 };
-    const base = vehicle.baseFare;
-    let distKm = 5;
-    if (pickupCoords && dropoffCoords) {
-      distKm = roadRoute?.distKm || haversineDistance(pickupCoords[0], pickupCoords[1], dropoffCoords[0], dropoffCoords[1]);
-    }
-    const distance = Math.round(vehicle.priceKm * distKm);
-    const time = Math.round(vehicle.priceMin * (roadRoute?.durationMin || Math.max(5, Math.round(distKm * 2))));
-    const platform = Math.round((base + distance + time) * 0.1);
-    let grossTotal = Math.round((base + distance + time + platform) * surgeMultiplier);
-    if (rideType === 'intercity') {
-      grossTotal = grossTotal * (passengersCount || 1);
-    }
-    let promoDiscount = 0;
-    if (promoCode && promoCode.toUpperCase() === 'DIRE2026') {
-      promoDiscount = 30;
-    }
-    const total = Math.max(20, grossTotal - promoDiscount);
-    return { base, distance, time, platform, total, promoDiscount, distKm };
+  const calcFare = () => {
+    const quote = roadRoute?.fareQuote || {};
+    const total = Number(quote.totalFare) || 0;
+    return {
+      base: Number(quote.baseFare) || 0,
+      distance: Number(quote.distanceFare) || 0,
+      time: Number(quote.timeFare) || 0,
+      total,
+      payableTotal: Number(roadRoute?.paymentQuote?.totalAmount) || total,
+      tax: Number(roadRoute?.paymentQuote?.taxAmount) || 0,
+      paymentFee: Number(roadRoute?.paymentQuote?.paymentProcessingFee) || 0,
+      promoDiscount: 0,
+      distKm: Number(roadRoute?.distKm) || 0,
+      surgeMultiplier: Number(quote.surgeMultiplier) || 1,
+    };
   };
 
-  const hasBothLocations = pickupCoords && dropoffCoords;
-  const fare = calcFare(selectedVehicle || VEHICLES[0]);
+  const fare = calcFare();
+  const fareEstimateReady = Number.isFinite(Number(roadRoute?.fareQuote?.totalFare));
 
   const handleOpenBookingConfirm = () => {
     if (!pickup.trim() || !dropoff.trim()) {
@@ -807,6 +825,14 @@ const PassengerHome = () => {
       toast.error('Please select addresses from suggestions');
       return;
     }
+    if (fareEstimateLoading || !fareEstimateReady) {
+      toast.error(fareEstimateError || 'Please wait for the fare estimate before booking.');
+      return;
+    }
+    if (promoCode.trim()) {
+      toast.error('Promo codes are not currently supported for ride bookings. Clear the code to continue.');
+      return;
+    }
     if (!selectedVehicle) {
       setSelectedVehicle(VEHICLES[0]);
     }
@@ -814,6 +840,10 @@ const PassengerHome = () => {
   };
 
   const handleConfirmBooking = async () => {
+    if (!fareEstimateReady || fareEstimateLoading || promoCode.trim()) {
+      toast.error('Please review the route and fare before booking.');
+      return;
+    }
     setShowBookingConfirm(false);
     setLoading(true);
     clearTimeout(driverRequestTimeoutRef.current);
@@ -854,7 +884,6 @@ const PassengerHome = () => {
         vehicleType: backendVehicleType,
         paymentMethod,
         estimatedFare: fare.total,
-        promoCode: promoCode || undefined,
         passengersCount: passengersCount || 1,
         selectedSeats: selectedSeats.length > 0 ? selectedSeats : undefined,
         scheduledTime: scheduleEnabled ? scheduledTime : undefined,
@@ -880,6 +909,8 @@ const PassengerHome = () => {
         setRideState('driver_found');
         setFoundDriverInfo({
           name: vehicleTripInfo.driver,
+          rating: vehicleTripInfo.rating || 0,
+          profilePhoto: vehicleTripInfo.profilePhoto || '',
           vehicle: vehicleTripInfo.vehicle,
           plateNumber: vehicleTripInfo.plateNumber,
           seats: vehicleTripInfo.seats,
@@ -1488,7 +1519,7 @@ const PassengerHome = () => {
               <p>{vehicleInfo.color} {vehicleInfo.make || ''} {vehicleInfo.model || ''}</p>
               <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>{vehicleInfo.plateNumber || '--'}</p>
               <span>
-                <FaStar /> {driver.rating || '4.5'}
+                <FaStar /> {Number(driver.rating) > 0 ? Number(driver.rating).toFixed(1) : 'No ratings yet'}
               </span>
               {driver.isShared && driver.seats && (
                 <div style={{ marginTop: 8, padding: '8px 12px', background: 'var(--primary-50)', borderRadius: 8, fontSize: 12 }}>
@@ -1634,7 +1665,7 @@ const PassengerHome = () => {
             <div className="driver-info">
               <h4>{driver.name || 'Driver'}</h4>
               <p>{driver.vehicle?.plateNumber || '--'}</p>
-              <span><FaStar /> {driver.rating || '4.5'}</span>
+              <span><FaStar /> {Number(driver.rating) > 0 ? Number(driver.rating).toFixed(1) : 'No ratings yet'}</span>
             </div>
           </div>
 
@@ -1653,20 +1684,10 @@ const PassengerHome = () => {
             </button>
           </div>
 
-          <button className="passenger-cancel-btn" onClick={() => setShowCancelConfirm(true)}>
-            {t('passenger.cancelRide') || 'Cancel Ride'}
-          </button>
+          <p className="trip-cancellation-locked">
+            This trip has started and can no longer be cancelled. Use SOS if you need urgent help.
+          </p>
         </div>
-
-        <ConfirmModal
-          isOpen={showCancelConfirm}
-          onClose={() => setShowCancelConfirm(false)}
-          onConfirm={() => { setShowCancelConfirm(false); handleCancelRide(); }}
-          title="Cancel Ride"
-          message="Are you sure you want to cancel this ride? A cancellation fee may apply."
-          confirmText="Cancel Ride"
-          danger
-        />
 
         <InAppChat
           isOpen={showChat}
@@ -2049,7 +2070,7 @@ const PassengerHome = () => {
               }}
               getFareEstimate={(category) => {
                 const vehicle = VEHICLES.find(item => item.id === category.id);
-                return vehicle ? calcFare(vehicle).total : 0;
+                return vehicle ? calcFare().total : 0;
               }}
               rideType={rideType}
             />
@@ -2067,8 +2088,9 @@ const PassengerHome = () => {
               <span style={{ fontWeight: 600, fontSize: 14 }}>Estimated Total</span>
               <button
                 type="button"
+                disabled={!fareEstimateReady || fareEstimateLoading}
                 onClick={() => setShowFareBreakdown(true)}
-                style={{ background: 'none', border: 'none', color: '#2563eb', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
+                style={{ background: 'none', border: 'none', color: '#2563eb', fontSize: '12px', fontWeight: 'bold', cursor: fareEstimateReady && !fareEstimateLoading ? 'pointer' : 'not-allowed', opacity: fareEstimateReady && !fareEstimateLoading ? 1 : 0.5, display: 'flex', alignItems: 'center', gap: '4px' }}
               >
                 <FaCalculator /> View Itemized Breakdown
               </button>
@@ -2086,23 +2108,21 @@ const PassengerHome = () => {
                 <span>{t('passenger.timeFare') || 'Time'}</span>
                 <span>ETB {fare.time}</span>
               </div>
-              <div className="fare-row">
-                <span>{t('passenger.platformFee') || 'Platform Fee'}</span>
-                <span>ETB {fare.platform}</span>
-              </div>
-              {surgeMultiplier > 1 && (
+              {fare.surgeMultiplier > 1 && (
                 <div className="fare-row surge">
-                  <span>Surge ({surgeMultiplier}x)</span>
+                  <span>Demand adjustment ({fare.surgeMultiplier}x)</span>
                   <span style={{ color: 'var(--danger)' }}>Applied</span>
                 </div>
               )}
               <div className="fare-total">
-                <span>{t('passenger.totalFare') || 'Total'}</span>
+                <span>{t('passenger.totalFare') || 'Ride fare'}</span>
                 <span>ETB {fare.total}</span>
               </div>
             </div>
+            {fareEstimateLoading && <p className="fare-estimate-status">Calculating the server fare quote…</p>}
+            {fareEstimateError && <p className="fare-estimate-error" role="alert">{fareEstimateError}</p>}
             {bookingStep === 3 && (
-              <button className="booking-continue-btn" onClick={() => {
+              <button className="booking-continue-btn" disabled={!fareEstimateReady || fareEstimateLoading} onClick={() => {
                 const hasSeats = rideType === 'intercity' && ['minibus', 'bus'].includes(selectedVehicle?.id);
                 if (hasSeats) {
                   setBookingStep(4); // Go to seat picker for shared vehicles
@@ -2190,9 +2210,16 @@ const PassengerHome = () => {
                 onChange={(e) => setPromoCode(e.target.value)}
               />
             </div>
+            <p className="fare-estimate-status">Promo codes are not currently available for ride bookings.</p>
             {bookingStep === 5 && (
-              <button className="booking-continue-btn" onClick={() => setBookingStep(6)}>
-                {promoCode ? 'Apply & Continue' : 'Skip'} <FaArrowRight />
+              <button className="booking-continue-btn" onClick={() => {
+                if (promoCode.trim()) {
+                  toast.error('Promo codes are not currently supported. Clear the code to continue.');
+                  return;
+                }
+                setBookingStep(6);
+              }}>
+                Continue <FaArrowRight />
               </button>
             )}
           </div>
@@ -2268,37 +2295,53 @@ const PassengerHome = () => {
 
         {/* STEP 8: Book Now */}
         {bookingStep >= 8 && (
-          <div className="booking-step">
+          <div className="booking-step booking-final-step">
             <div className="booking-step-header">
               <span className="booking-step-number">8</span>
-              <span className="booking-step-label">Confirm & Book</span>
-            </div>
-            <div className="booking-summary">
-              <div className="booking-summary-row">
-                <span>Route</span>
-                <span>{pickup} → {dropoff}</span>
-              </div>
-              <div className="booking-summary-row">
-                <span>Vehicle</span>
-                <span>{selectedVehicle?.name}</span>
-              </div>
-              <div className="booking-summary-row">
-                <span>Payment</span>
-                <span style={{ textTransform: 'capitalize' }}>{paymentMethod}</span>
-              </div>
-              <div className="booking-summary-row total">
-                <span>Total</span>
-                <span>ETB {fare.total}</span>
+              <div>
+                <span className="booking-step-label">Review your booking</span>
+                <p className="booking-final-subtitle">Check your trip details and payment total before requesting a driver.</p>
               </div>
             </div>
+            <div className="booking-final-route">
+              <div className="booking-final-route-point">
+                <span className="booking-route-dot pickup"></span>
+                <div><small>Pickup</small><strong>{pickup}</strong></div>
+              </div>
+              <div className="booking-final-route-line"></div>
+              <div className="booking-final-route-point">
+                <span className="booking-route-dot dropoff"></span>
+                <div><small>Drop-off</small><strong>{dropoff}</strong></div>
+              </div>
+            </div>
+            <div className="booking-final-details">
+              <div><span>Vehicle</span><strong>{selectedVehicle?.label || selectedVehicle?.name || '—'}</strong></div>
+              <div><span>Passengers</span><strong>{rideType === 'intercity' ? (selectedSeats.length || passengersCount || 1) : passengersCount || 1}</strong></div>
+              <div><span>Payment method</span><strong style={{ textTransform: 'capitalize' }}>{paymentMethod}</strong></div>
+            </div>
+            <div className="booking-final-fare">
+              <div className="booking-final-fare-row"><span>Ride fare</span><strong>ETB {fare.total.toFixed(2)}</strong></div>
+              {paymentMethod === 'chapa' && (
+                <>
+                  <div className="booking-final-fare-row"><span>Tax</span><strong>ETB {fare.tax.toFixed(2)}</strong></div>
+                  <div className="booking-final-fare-row"><span>Chapa processing fee</span><strong>ETB {fare.paymentFee.toFixed(2)}</strong></div>
+                </>
+              )}
+              <div className="booking-final-fare-row total">
+                <span>Total to pay</span>
+                <strong>ETB {fare.payableTotal.toFixed(2)}</strong>
+              </div>
+            </div>
+            <p className="booking-final-note">The fare is calculated by DIRS. Payment-provider charges are shown separately when applicable.</p>
+            {fareEstimateError && <p className="fare-estimate-error" role="alert">{fareEstimateError}</p>}
             <button
               className="passenger-primary-btn"
-              disabled={loading || !selectedVehicle}
+              disabled={loading || !selectedVehicle || !fareEstimateReady || fareEstimateLoading}
               onClick={handleOpenBookingConfirm}
               aria-label="Book ride"
-              style={{ marginTop: 12 }}
+              style={{ marginTop: 16 }}
             >
-              <FaCar /> {t('passenger.bookNow') || 'Book Ride'} — ETB {fare.total}
+              <FaCar /> {t('passenger.bookNow') || 'Book Ride'} — ETB {fare.payableTotal.toFixed(2)}
             </button>
           </div>
         )}
@@ -2364,67 +2407,63 @@ const PassengerHome = () => {
       </div>
 
       {/* ─── BOOKING CONFIRMATION MODAL ─── */}
-      <ConfirmModal
+      <Modal
         isOpen={showBookingConfirm}
         onClose={() => setShowBookingConfirm(false)}
-        onConfirm={handleConfirmBooking}
-        title="Confirm Booking"
-        message={
-          <div className="booking-confirm-content">
-            <div className="confirm-route">
-              <div className="confirm-route-point">
-                <div className="loc-dot pickup"></div>
-                <div>
-                  <span className="confirm-route-label">Pickup</span>
-                  <span className="confirm-route-address">{pickup}</span>
-                </div>
-              </div>
-              <div className="confirm-route-divider">
-                <div className="confirm-route-line"></div>
-                <FaChevronRight style={{ color: 'var(--text-muted)', fontSize: 12 }} />
-                <div className="confirm-route-line"></div>
-              </div>
-              <div className="confirm-route-point">
-                <div className="loc-dot dropoff"></div>
-                <div>
-                  <span className="confirm-route-label">Dropoff</span>
-                  <span className="confirm-route-address">{dropoff}</span>
-                </div>
-              </div>
-            </div>
-            <div className="confirm-details">
-              <div className="confirm-detail-row">
-                <span>Vehicle</span>
-                <span>{selectedVehicle?.label || '--'}</span>
-              </div>
-              <div className="confirm-detail-row">
-                <span>{roadRoute?.source === 'osrm' ? 'Road distance' : 'Approx. straight-line distance'}</span>
-                <span>{hasBothLocations
-                  ? `${(roadRoute?.distKm ?? haversineDistance(pickupCoords[0], pickupCoords[1], dropoffCoords[0], dropoffCoords[1])).toFixed(1)} km`
-                  : '~5 km'}</span>
-              </div>
-              <div className="confirm-detail-row">
-                <span>Estimated travel time</span>
-                <span>{roadRoute?.durationMin ? `${roadRoute.durationMin} min` : 'Approximate'}</span>
-              </div>
-              <div className="confirm-detail-row">
-                <span>Payment</span>
-                <span style={{ textTransform: 'capitalize' }}>{paymentMethod}</span>
-              </div>
-              {paymentMethod === 'chapa' && (
-                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-                  Secure Chapa checkout is available after the trip is completed.
-                </div>
-              )}
-              <div className="confirm-detail-row total">
-                <span>Estimated Fare</span>
-                <span>ETB {fare.total}</span>
-              </div>
+        title="Review your ride request"
+        size="md"
+      >
+        <div className="booking-review-modal">
+          <div className="booking-review-intro">
+            <FaCar />
+            <div>
+              <strong>Everything look right?</strong>
+              <span>Your request will be sent to the driver you selected.</span>
             </div>
           </div>
-        }
-        confirmText="Confirm Booking"
-      />
+          <div className="booking-review-route">
+            <div className="booking-review-location">
+              <span className="booking-route-dot pickup"></span>
+              <div><small>Pickup</small><strong>{pickup}</strong></div>
+            </div>
+            <div className="booking-review-location">
+              <span className="booking-route-dot dropoff"></span>
+              <div><small>Drop-off</small><strong>{dropoff}</strong></div>
+            </div>
+          </div>
+          <div className="booking-review-meta">
+            <span>{selectedVehicle?.label || selectedVehicle?.name || 'Vehicle'}</span>
+            <span>{roadRoute?.distKm?.toFixed(1) || '—'} km</span>
+            <span style={{ textTransform: 'capitalize' }}>{paymentMethod}</span>
+          </div>
+          <div className="booking-review-price">
+            <div><span>Ride fare</span><strong>ETB {fare.total.toFixed(2)}</strong></div>
+            {paymentMethod === 'chapa' && (
+              <>
+                <div><span>Tax</span><strong>ETB {fare.tax.toFixed(2)}</strong></div>
+                <div><span>Chapa processing fee</span><strong>ETB {fare.paymentFee.toFixed(2)}</strong></div>
+              </>
+            )}
+            <div className="booking-review-grand-total"><span>Total to pay</span><strong>ETB {fare.payableTotal.toFixed(2)}</strong></div>
+          </div>
+          <p className="booking-review-footnote">
+            {paymentMethod === 'chapa'
+              ? 'Chapa charges are included in the total above. Secure checkout is available after the trip.'
+              : 'No additional payment-provider fee is included for this payment method.'}
+          </p>
+          <div className="booking-review-actions">
+            <button type="button" className="btn btn-ghost" onClick={() => setShowBookingConfirm(false)}>Back to edit</button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={loading || !fareEstimateReady || fareEstimateLoading}
+              onClick={handleConfirmBooking}
+            >
+              Confirm booking
+            </button>
+          </div>
+        </div>
+      </Modal>
 
       {/* Real-World Modals */}
       <SeatPickerModal
@@ -2448,10 +2487,11 @@ const PassengerHome = () => {
         isOpen={showFareBreakdown}
         onClose={() => setShowFareBreakdown(false)}
         fareDetails={{
-          baseFare: (selectedVehicle || VEHICLES[0]).baseFare,
+          baseFare: fare.base,
+          distanceFare: fare.distance,
+          timeFare: fare.time,
           distanceKm: fare.distKm,
-          perKmRate: (selectedVehicle || VEHICLES[0]).priceKm,
-          surgeMultiplier: surgeMultiplier,
+          surgeMultiplier: fare.surgeMultiplier,
           promoDiscount: fare.promoDiscount,
           totalFare: fare.total,
           categoryName: (selectedVehicle || VEHICLES[0]).label

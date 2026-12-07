@@ -7,7 +7,7 @@ const Payment = require('../../models/Payment');
 const User = require('../../models/User');
 const SuspiciousActivity = require('../../models/SuspiciousActivity');
 const { findNearbyDrivers } = require('../../services/rideMatchingService');
-const { calculateFare } = require('../../services/pricingService');
+const { calculateFare, calculateTripPaymentBreakdown } = require('../../services/pricingService');
 const { getRoadRoute } = require('../../services/routingService');
 const { notifyRideUpdate } = require('../../services/notificationService');
 const { dispatchWebhooks } = require('../../services/webhookService');
@@ -31,6 +31,24 @@ const haversineDistance = (coords1, coords2) => {
       Math.sin(dLon / 2);
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   return R * c;
+};
+
+const SHARED_VEHICLE_TYPES = ['minivan', 'minibus', 'bus'];
+
+const scaleFare = (fare, multiplier) => ({
+  ...fare,
+  baseFare: Math.round(fare.baseFare * multiplier * 100) / 100,
+  distanceFare: Math.round(fare.distanceFare * multiplier * 100) / 100,
+  timeFare: Math.round(fare.timeFare * multiplier * 100) / 100,
+  totalFare: Math.round(fare.totalFare * multiplier * 100) / 100
+});
+
+const getFareMultiplier = (rideType, vehicleType, passengersCount, selectedSeats = []) => {
+  if (rideType !== 'intercity') return 1;
+  if (SHARED_VEHICLE_TYPES.includes(vehicleType)) {
+    return Math.max(selectedSeats.length || Number(passengersCount) || 1, 1);
+  }
+  return Math.max(Number(passengersCount) || 1, 1);
 };
 
 const toPublicDriverCandidate = ({ driver, vehicle, distance, eta, currentArea }) => ({
@@ -61,21 +79,37 @@ const toPublicDriverCandidate = ({ driver, vehicle, distance, eta, currentArea }
 });
 
 exports.estimateFare = asyncHandler(async (req, res) => {
-  const { pickup, dropoff, vehicleType } = req.body;
+  const {
+    pickup,
+    dropoff,
+    vehicleType,
+    rideType,
+    vehicleCategory,
+    passengersCount,
+    selectedSeats,
+    paymentMethod = 'cash'
+  } = req.body;
 
   if (!pickup || !pickup.coordinates || !dropoff || !dropoff.coordinates) {
     return res.status(400).json({ error: 'Pickup and dropoff coordinates are required' });
   }
 
-  const rideType = vehicleType || 'intra_city';
+  const normalizedRideType = rideType || vehicleType || 'intra_city';
   const { distanceKm, durationMinutes, geometry, source: routeSource } = await getRoadRoute(
     pickup.coordinates,
     dropoff.coordinates,
-    rideType
+    normalizedRideType
   );
-  const fareResult = calculateFare(rideType, distanceKm, durationMinutes);
-
+  const baseFare = calculateFare(normalizedRideType, distanceKm, durationMinutes);
+  const multiplier = getFareMultiplier(
+    normalizedRideType,
+    vehicleCategory,
+    passengersCount,
+    Array.isArray(selectedSeats) ? selectedSeats : []
+  );
+  const fareResult = scaleFare(baseFare, multiplier);
   const estimatedFare = fareResult.totalFare;
+  const paymentBreakdown = calculateTripPaymentBreakdown(estimatedFare, paymentMethod);
 
   res.json({
     distance: Math.round(distanceKm * 100) / 100,
@@ -87,7 +121,15 @@ exports.estimateFare = asyncHandler(async (req, res) => {
       baseFare: fareResult.baseFare,
       distanceFare: fareResult.distanceFare,
       timeFare: fareResult.timeFare,
+      surgeMultiplier: fareResult.surgeMultiplier,
+      minimumFare: fareResult.minimumFare,
       total: estimatedFare
+    },
+    paymentQuote: {
+      fareAmount: paymentBreakdown.fareAmount,
+      taxAmount: paymentBreakdown.taxAmount,
+      paymentProcessingFee: paymentBreakdown.paymentProcessingFee,
+      totalAmount: paymentBreakdown.totalAmount
     }
   });
 });
@@ -95,7 +137,7 @@ exports.estimateFare = asyncHandler(async (req, res) => {
 exports.createRideRequest = asyncHandler(async (req, res) => {
   const {
     rideType, pickupLocation, dropoffLocation,
-    estimatedFare, passengersCount,
+    passengersCount,
     scheduledTime, isScheduled, promoCode, notes,
     vehicleType, paymentMethod, selectedSeats: inputSeats
   } = req.body;
@@ -111,6 +153,18 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
     duration: Math.round(roadRoute.durationMinutes * 60),
     source: roadRoute.source
   };
+  const baseFare = calculateFare(
+    normalizedRideType,
+    route.distance / 1000,
+    route.duration / 60
+  );
+  const fareMultiplier = getFareMultiplier(
+    normalizedRideType,
+    vehicleType,
+    passengersCount,
+    Array.isArray(inputSeats) ? inputSeats : []
+  );
+  const fare = scaleFare(baseFare, fareMultiplier);
 
   // Frontend sends [lat, lon], MongoDB GeoJSON needs [lng, lat]
   const toLngLat = (coords) => coords && coords.length === 2 ? [coords[1], coords[0]] : coords;
@@ -135,7 +189,7 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
       placeId: dropoffLocation.placeId
     },
     route,
-    estimatedFare,
+    estimatedFare: fare.totalFare,
     passengersCount,
     scheduledTime,
     isScheduled: isScheduled || !!scheduledTime,
@@ -169,7 +223,6 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
   }
 
   // === SHARED RIDE POOLING ===
-  const SHARED_VEHICLE_TYPES = ['minibus', 'bus', 'minivan'];
   const isSharedType = SHARED_VEHICLE_TYPES.includes(vehicleType);
 
   if (isSharedType && normalizedRideType === 'intercity' && inputSeats && inputSeats.length > 0) {
@@ -193,6 +246,7 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
     for (const trip of availableTrips) {
       const availableSeats = trip.seats.filter(s => s.status === 'available');
       if (availableSeats.length < inputSeats.length) continue;
+      if (Math.abs(Number(trip.farePerSeat || 0) - baseFare.totalFare) >= 0.01) continue;
 
       // 3. Atomically reserve seats using findOneAndUpdate
       let reservationSuccess = true;
@@ -261,13 +315,7 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
           : Math.max((distanceKm / 30) * 60, 5);
         const basePooledFare = calculateFare('intercity', distanceKm, durationMin);
         const seatCount = Math.max(inputSeats.length, 1);
-        const scaledFare = {
-          ...basePooledFare,
-          baseFare: Math.round(basePooledFare.baseFare * seatCount * 100) / 100,
-          distanceFare: Math.round(basePooledFare.distanceFare * seatCount * 100) / 100,
-          timeFare: Math.round(basePooledFare.timeFare * seatCount * 100) / 100,
-          totalFare: Math.round(basePooledFare.totalFare * seatCount * 100) / 100,
-        };
+        const scaledFare = scaleFare(basePooledFare, seatCount);
 
         const newTrip = await Trip.create({
           rideRequest: rideRequest._id,
@@ -338,6 +386,8 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
             plateNumber: trip.vehicle.plateNumber,
             vehicle: `${trip.vehicle.color} ${trip.vehicle.make} ${trip.vehicle.model}`,
             driver: `${trip.driver.firstName} ${trip.driver.lastName}`,
+            rating: trip.driver.averageRating || 0,
+            profilePhoto: trip.driver.profilePhoto || null,
             seats: inputSeats,
             availableSeats: availableSeats.length - inputSeats.length
           }
@@ -538,7 +588,6 @@ exports.acceptRideRequest = asyncHandler(async (req, res) => {
   }
 
   // === SHARED RIDE: Create VehicleTrip if shared vehicle type ===
-  const SHARED_VEHICLE_TYPES = ['minibus', 'bus', 'minivan'];
   let vehicleTrip = null;
   if (SHARED_VEHICLE_TYPES.includes(vehicle.vehicleType) && rideRequest.rideType === 'intercity') {
     const toLngLatInner = (coords) => coords && coords.length === 2 ? [coords[1], coords[0]] : coords;
@@ -580,7 +629,7 @@ exports.acceptRideRequest = asyncHandler(async (req, res) => {
       status: 'boarding',
       capacity,
       seats,
-      farePerSeat: rideRequest.estimatedFare || 0,
+      farePerSeat: (rideRequest.estimatedFare || 0) / Math.max(rideRequest.selectedSeats?.length || 1, 1),
       passengers: [rideRequest._id],
       totalCollected: rideRequest.estimatedFare || 0
     });
@@ -631,10 +680,14 @@ exports.acceptRideRequest = asyncHandler(async (req, res) => {
       address: rideRequest.dropoffLocation.address,
       coordinates: rideRequest.dropoffLocation.coordinates.coordinates
     },
-    fare: calculateFare(
-      rideRequest.rideType || 'intra_city',
-      distanceKm,
-      durationMin
+    fare: scaleFare(
+      calculateFare(rideRequest.rideType || 'intra_city', distanceKm, durationMin),
+      getFareMultiplier(
+        rideRequest.rideType || 'intra_city',
+        rideRequest.vehicleType,
+        rideRequest.passengersCount,
+        rideRequest.selectedSeats || []
+      )
     )
   });
 
@@ -706,6 +759,18 @@ exports.cancelRideRequest = asyncHandler(async (req, res) => {
     return res.json({ message: 'Ride already cancelled' });
   }
 
+  if (existingRideRequest.status === 'in_progress') {
+    return res.status(409).json({ error: 'A trip cannot be cancelled after it has started' });
+  }
+
+  const activeTrip = await Trip.exists({
+    rideRequest: existingRideRequest._id,
+    status: 'in_progress'
+  });
+  if (activeTrip) {
+    return res.status(409).json({ error: 'A trip cannot be cancelled after it has started' });
+  }
+
   if (!['pending', 'accepted'].includes(existingRideRequest.status)) {
     return res.status(400).json({ error: 'Cannot cancel this ride' });
   }
@@ -731,19 +796,23 @@ exports.cancelRideRequest = asyncHandler(async (req, res) => {
     if (latestRideRequest?.status === 'cancelled' && latestRideRequest.cancelledBy === 'passenger') {
       return res.json({ message: 'Ride already cancelled' });
     }
+    if (latestRideRequest?.status === 'in_progress') {
+      return res.status(409).json({ error: 'A trip cannot be cancelled after it has started' });
+    }
     return res.status(400).json({ error: 'Cannot cancel this ride' });
   }
 
   // === SHARED RIDE: Release seats on VehicleTrip ===
   if (rideRequest.vehicleTrip) {
     const seatIds = rideRequest.selectedSeats || [];
+    const farePerSeat = (rideRequest.estimatedFare || 0) / Math.max(seatIds.length, 1);
     for (const seatId of seatIds) {
       await VehicleTrip.findOneAndUpdate(
         { _id: rideRequest.vehicleTrip, 'seats.seatId': seatId },
         {
           $set: { 'seats.$.status': 'available', 'seats.$.passenger': null, 'seats.$.rideRequest': null },
           $pull: { passengers: rideRequest._id },
-          $inc: { totalCollected: -(rideRequest.estimatedFare || 0) }
+          $inc: { totalCollected: -farePerSeat }
         }
       );
     }
@@ -923,27 +992,37 @@ exports.startTrip = asyncHandler(async (req, res) => {
     }
   }
 
-  trip.status = 'in_progress';
-  trip.startTime = new Date();
-  await trip.save();
+  const startTime = new Date();
+  const startedTrip = await Trip.findOneAndUpdate(
+    { _id: tripId, status: { $in: ['driver_arriving', 'driver_arrived'] } },
+    { $set: { status: 'in_progress', startTime } },
+    { new: true }
+  );
+  if (!startedTrip) {
+    return res.status(409).json({ error: 'Trip is no longer available to start' });
+  }
 
   // === SHARED RIDE: Update VehicleTrip status and notify all passengers ===
   const rideRequest = await RideRequest.findById(trip.rideRequest);
   if (rideRequest?.vehicleTrip) {
+    await RideRequest.updateMany(
+      { vehicleTrip: rideRequest.vehicleTrip, status: { $in: ['accepted', 'pending'] } },
+      { $set: { status: 'in_progress' } }
+    );
     await VehicleTrip.findByIdAndUpdate(rideRequest.vehicleTrip, {
       status: 'in_progress',
-      departureTime: new Date()
+      departureTime: startTime
     });
 
     // Start & notify ALL trips/passengers on this VehicleTrip
     const allPassengers = await RideRequest.find({
       vehicleTrip: rideRequest.vehicleTrip,
-      status: { $in: ['accepted', 'pending'] }
+      status: 'in_progress'
     });
     const allRrIds = allPassengers.map(rr => rr._id);
     await Trip.updateMany(
       { rideRequest: { $in: allRrIds }, _id: { $ne: trip._id }, status: { $in: ['driver_arriving', 'driver_arrived'] } },
-      { $set: { status: 'in_progress', startTime: trip.startTime } }
+      { $set: { status: 'in_progress', startTime } }
     );
     const pooledTrips = await Trip.find({ rideRequest: { $in: allRrIds } }).select('_id passenger rideRequest').lean();
     const tripByRr = new Map(pooledTrips.map(t => [t.rideRequest.toString(), t._id]));
@@ -952,7 +1031,7 @@ exports.startTrip = asyncHandler(async (req, res) => {
     io.to(`trip_${tripId}`).emit('trip_status', {
       tripId: trip._id,
       status: 'in_progress',
-      startTime: trip.startTime
+      startTime
     });
     for (const rr of allPassengers) {
       const passengerTripId = tripByRr.get(rr._id.toString()) || trip._id;
@@ -960,7 +1039,7 @@ exports.startTrip = asyncHandler(async (req, res) => {
         tripId: passengerTripId,
         vehicleTripId: rideRequest.vehicleTrip,
         status: 'in_progress',
-        startTime: trip.startTime
+        startTime
       });
       await notifyRideUpdate(rr.passenger, 'trip_started', {
         tripId: passengerTripId,
@@ -968,6 +1047,10 @@ exports.startTrip = asyncHandler(async (req, res) => {
       });
     }
   } else {
+    if (rideRequest && rideRequest.status !== 'in_progress') {
+      rideRequest.status = 'in_progress';
+      await rideRequest.save();
+    }
     await notifyRideUpdate(trip.passenger, 'trip_started', {
       tripId: trip._id
     });
@@ -976,18 +1059,18 @@ exports.startTrip = asyncHandler(async (req, res) => {
     io.to(`trip_${tripId}`).emit('trip_status', {
       tripId: trip._id,
       status: 'in_progress',
-      startTime: trip.startTime
+      startTime
     });
     io.to(`user_${trip.passenger}`).emit('trip_status', {
       tripId: trip._id,
       status: 'in_progress',
-      startTime: trip.startTime
+      startTime
     });
   }
 
   logger.info('Trip started', { tripId });
 
-  res.json({ message: 'Trip started', trip });
+  res.json({ message: 'Trip started', trip: startedTrip });
 });
 
 exports.completeTrip = asyncHandler(async (req, res) => {
@@ -1023,7 +1106,7 @@ exports.completeTrip = asyncHandler(async (req, res) => {
       remainingPassengers = await RideRequest.find({
         vehicleTrip: vehicleTrip._id,
         _id: { $ne: rideRequest._id },
-        status: { $in: ['accepted', 'pending'] }
+        status: { $in: ['accepted', 'pending', 'in_progress'] }
       });
 
       // Mark all reserved seats on this VehicleTrip as occupied and clear active passengers list
@@ -1148,8 +1231,9 @@ exports.getPassengerTrips = asyncHandler(async (req, res) => {
     .populate('driver', 'user')
     .populate({
       path: 'driver',
-      populate: { path: 'user', select: 'firstName lastName averageRating' }
+      populate: { path: 'user', select: 'firstName lastName phoneNumber averageRating totalRatings profilePhoto' }
     })
+    .populate('passengerRating', 'rating comment')
     .populate('vehicle', 'make model color plateNumber')
     .sort({ createdAt: -1 })
     .skip((page - 1) * limit)
@@ -1238,20 +1322,29 @@ exports.confirmArrival = asyncHandler(async (req, res) => {
     }
   }
 
-  trip.status = 'driver_arrived';
-  await trip.save();
+  const arrivedTrip = await Trip.findOneAndUpdate(
+    { _id: tripId, status: 'driver_arriving' },
+    { $set: { status: 'driver_arrived' } },
+    { new: true }
+  );
+  if (!arrivedTrip) {
+    if (trip.status === 'driver_arrived') {
+      return res.json({ message: 'Arrival already confirmed' });
+    }
+    return res.status(409).json({ error: 'Trip is no longer waiting for driver arrival' });
+  }
 
-  await notifyRideUpdate(trip.passenger, 'driver_arrived', {
-    tripId: trip._id
+  await notifyRideUpdate(arrivedTrip.passenger, 'driver_arrived', {
+    tripId: arrivedTrip._id
   });
 
   const io = getIO();
   io.to(`trip_${tripId}`).emit('trip_status', {
-    tripId: trip._id,
+    tripId: arrivedTrip._id,
     status: 'driver_arrived'
   });
-  io.to(`user_${trip.passenger}`).emit('trip_status', {
-    tripId: trip._id,
+  io.to(`user_${arrivedTrip.passenger}`).emit('trip_status', {
+    tripId: arrivedTrip._id,
     status: 'driver_arrived'
   });
 
@@ -1264,13 +1357,13 @@ exports.cancelTrip = asyncHandler(async (req, res) => {
   const { tripId } = req.params;
   const { reason, cancelledBy } = req.body;
 
-  const trip = await Trip.findById(tripId);
+  let trip = await Trip.findById(tripId);
   if (!trip) {
     return res.status(404).json({ error: 'Trip not found' });
   }
 
+  const isPassenger = trip.passenger?.toString() === req.user._id.toString();
   if (req.user.role !== 'admin') {
-    const isPassenger = trip.passenger?.toString() === req.user._id.toString();
     const driver = isPassenger ? null : await Driver.findOne({ user: req.user._id }).select('_id');
     const isDriver = driver && trip.driver?.toString() === driver._id.toString();
     if (!isPassenger && !isDriver) {
@@ -1278,30 +1371,49 @@ exports.cancelTrip = asyncHandler(async (req, res) => {
     }
   }
 
+  const rideRequest = await RideRequest.findById(trip.rideRequest);
+  if (isPassenger && (trip.status === 'in_progress' || rideRequest?.status === 'in_progress')) {
+    return res.status(409).json({ error: 'A trip cannot be cancelled after it has started' });
+  }
+
   if (trip.status === 'completed' || trip.status === 'cancelled') {
     return res.status(400).json({ error: 'Cannot cancel this trip' });
   }
 
-  trip.status = 'cancelled';
-  await trip.save();
+  const cancellableStatuses = isPassenger
+    ? ['driver_arriving', 'driver_arrived']
+    : ['driver_arriving', 'driver_arrived', 'in_progress'];
+  const cancelledTrip = await Trip.findOneAndUpdate(
+    { _id: tripId, status: { $in: cancellableStatuses } },
+    { $set: { status: 'cancelled' } },
+    { new: true }
+  );
+  if (!cancelledTrip) {
+    const latestTrip = await Trip.findById(tripId).select('status');
+    if (isPassenger && latestTrip?.status === 'in_progress') {
+      return res.status(409).json({ error: 'A trip cannot be cancelled after it has started' });
+    }
+    return res.status(400).json({ error: 'Cannot cancel this trip' });
+  }
+  trip = cancelledTrip;
 
-  const rideRequest = await RideRequest.findById(trip.rideRequest);
   if (rideRequest) {
     rideRequest.status = 'cancelled';
-    rideRequest.cancelledBy = cancelledBy || 'driver';
+    rideRequest.cancelledBy = cancelledBy || (isPassenger ? 'passenger' : req.user.role === 'admin' ? 'system' : 'driver');
     rideRequest.cancellationReason = reason;
     await rideRequest.save();
 
     // === SHARED RIDE: Release seats on VehicleTrip ===
     if (rideRequest.vehicleTrip) {
       const seatIds = rideRequest.selectedSeats || [];
+      const farePerSeat = (rideRequest.estimatedFare || 0) / Math.max(seatIds.length, 1);
       for (const seatId of seatIds) {
         await VehicleTrip.findOneAndUpdate(
           { _id: rideRequest.vehicleTrip, 'seats.seatId': seatId },
           {
             $set: { 'seats.$.status': 'available', 'seats.$.passenger': null, 'seats.$.rideRequest': null },
             $pull: { passengers: rideRequest._id },
-            $inc: { totalCollected: -(rideRequest.estimatedFare || 0) }
+            $inc: { totalCollected: -farePerSeat }
           }
         );
       }

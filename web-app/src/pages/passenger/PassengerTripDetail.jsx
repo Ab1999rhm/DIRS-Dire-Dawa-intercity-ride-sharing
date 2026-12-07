@@ -59,6 +59,11 @@ const getVehicleIcon = (type) => {
   }
 };
 
+const getDriverAverageRating = (driver) => {
+  const value = Number(driver?.user?.averageRating ?? driver?.averageRating ?? driver?.rating);
+  return Number.isFinite(value) && value > 0 ? value : null;
+};
+
 const PassengerTripDetail = () => {
   const { tripId } = useParams();
   const { t } = useLanguage();
@@ -455,6 +460,7 @@ const PassengerTripDetail = () => {
   const handleDownloadReceipt = () => {
     const fare = trip.fare || {};
     const driver = trip.driver || {};
+    const driverRating = getDriverAverageRating(driver);
     const pickup = trip.pickupLocation?.address || 'N/A';
     const dropoff = trip.dropoffLocation?.address || 'N/A';
     const date = new Date(trip.createdAt).toLocaleString();
@@ -481,8 +487,8 @@ Fare Breakdown:
 ----------------------------------------
 TOTAL:           ETB ${fare.total || trip.estimatedFare || 0}
 ----------------------------------------
-Driver: ${driver.firstName || 'N/A'} ${driver.lastName || ''}
-Rating: ${trip.rating?.rating || 'N/A'}/5
+Driver: ${driver.user?.firstName || driver.firstName || 'N/A'} ${driver.user?.lastName || driver.lastName || ''}
+Driver rating: ${driverRating ? `${driverRating.toFixed(1)}/5` : 'No ratings yet'}
 ========================================
         Thank you for riding!
 ========================================
@@ -711,7 +717,7 @@ Rating: ${trip.rating?.rating || 'N/A'}/5
                 {getVehicleIcon(trip.vehicleType)} {trip.vehicleType || 'Car'} {driver.vehiclePlate && `• ${driver.vehiclePlate}`}
               </p>
               <span style={{ fontSize: 12, color: 'var(--accent)', display: 'flex', alignItems: 'center', gap: 4 }}>
-                <FaStar /> {driver.rating || '4.8'}
+                <FaStar /> {getDriverAverageRating(driver)?.toFixed(1) || 'No ratings yet'}
               </span>
             </div>
             <a href={`tel:${driver.phone}`} className="call-btn-sm" onClick={callDriver}>

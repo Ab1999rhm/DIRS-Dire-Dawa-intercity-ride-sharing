@@ -230,12 +230,15 @@ describe('End-to-End Ride Lifecycle', () => {
       .send({
         pickup: { coordinates: [9.6009, 41.8508] },
         dropoff: { coordinates: [9.5950, 41.8600] },
-        vehicleType: 'intra_city'
+        vehicleType: 'intra_city',
+        paymentMethod: 'chapa'
       });
 
     expect(res.statusCode).toEqual(200);
     expect(res.body.estimatedFare).toBeGreaterThan(0);
     expect(Array.isArray(res.body.geometry)).toBe(true);
+    expect(res.body.paymentQuote.fareAmount).toBe(res.body.estimatedFare);
+    expect(res.body.paymentQuote.totalAmount).toBeGreaterThan(res.body.paymentQuote.fareAmount);
     estimatedFare = res.body.estimatedFare;
   });
 
@@ -269,6 +272,7 @@ describe('End-to-End Ride Lifecycle', () => {
 
     expect(acceptRes.statusCode).toEqual(200);
     tripId = acceptRes.body.trip._id;
+    expect(acceptRes.body.trip.fare.totalFare).toBeCloseTo(createRes.body.rideRequest.estimatedFare, 2);
 
     // Duplicate accept must fail
     const duplicateAccept = await request(app)
@@ -298,6 +302,20 @@ describe('End-to-End Ride Lifecycle', () => {
       .post(`/api/rides/trip/${tripId}/start`)
       .set('Authorization', `Bearer ${driverToken}`);
     expect(startRes.statusCode).toEqual(200);
+
+    const cancelStartedTrip = await request(app)
+      .post(`/api/rides/trip/${tripId}/cancel`)
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({ reason: 'Too late to cancel' });
+    expect(cancelStartedTrip.statusCode).toEqual(409);
+
+    const cancelStartedRequest = await request(app)
+      .post(`/api/rides/${rideRequestId}/cancel`)
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({ cancellationReason: 'Too late to cancel' });
+    expect(cancelStartedRequest.statusCode).toEqual(409);
+    const startedTrip = await require('../src/models/Trip').findById(tripId);
+    expect(startedTrip.status).toEqual('in_progress');
 
     const completeRes = await request(app)
       .post(`/api/rides/trip/${tripId}/complete`)

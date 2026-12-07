@@ -72,10 +72,12 @@ const PassengerHistory = () => {
       const totalFromApi = Number(responseData?.total);
       setTotalPages(Math.max(1, totalPagesFromApi || Math.ceil((totalFromApi || tripsData.length) / limit)));
       const totalSpent = tripsData.reduce((sum, trip) => sum + (Number(trip.fare?.total) || Number(trip.fare?.totalFare) || trip.estimatedFare || 0), 0);
-      const ratedTrips = tripsData.filter(trip => trip.rating);
+      const ratedTrips = tripsData
+        .map(trip => Number(trip.passengerRating?.rating ?? trip.rating?.rating ?? trip.rating))
+        .filter(rating => Number.isFinite(rating) && rating > 0);
       const avgRating = ratedTrips.length > 0
-        ? (ratedTrips.reduce((sum, trip) => sum + trip.rating, 0) / ratedTrips.length).toFixed(1)
-        : '4.9';
+        ? (ratedTrips.reduce((sum, rating) => sum + rating, 0) / ratedTrips.length).toFixed(1)
+        : '—';
       setStats({ totalTrips: totalFromApi || tripsData.length, totalSpent, avgRating });
     } catch (err) {
       toast.error('Failed to load history');
@@ -253,14 +255,20 @@ const PassengerHistory = () => {
 
               {trip.driver && (
                 <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, color: 'var(--text-secondary)' }}>
-                  {trip.driver.profilePhoto ? (
-                    <img src={trip.driver.profilePhoto} alt="Driver" style={{ width: 28, height: 28, borderRadius: '50%', objectFit: 'cover' }} />
+                  {(trip.driver.user?.profilePhoto || trip.driver.profilePhoto) ? (
+                    <img src={trip.driver.user?.profilePhoto || trip.driver.profilePhoto} alt="Driver" style={{ width: 28, height: 28, borderRadius: '50%', objectFit: 'cover' }} />
                   ) : (
                     <div className="cell-avatar" style={{ width: 28, height: 28, fontSize: 10 }}>
-                      {trip.driver.firstName?.[0]}{trip.driver.lastName?.[0]}
+                      {(trip.driver.user?.firstName || trip.driver.firstName)?.[0]}{(trip.driver.user?.lastName || trip.driver.lastName)?.[0]}
                     </div>
                   )}
-                  {trip.driver.firstName} {trip.driver.lastName}
+                  {trip.driver.user?.firstName || trip.driver.firstName} {trip.driver.user?.lastName || trip.driver.lastName}
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
+                    <FaStar size={12} style={{ color: 'var(--accent)' }} />
+                    {Number(trip.driver.user?.averageRating) > 0
+                      ? Number(trip.driver.user.averageRating).toFixed(1)
+                      : 'No ratings yet'}
+                  </span>
                 </div>
               )}
 

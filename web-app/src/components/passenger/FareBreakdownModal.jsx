@@ -6,17 +6,17 @@ const FareBreakdownModal = ({ isOpen, onClose, fareDetails }) => {
   if (!isOpen || !fareDetails) return null;
 
   const {
-    baseFare = 50,
-    distanceKm = 5,
-    perKmRate = 15,
+    baseFare = 0,
+    distanceKm = 0,
+    distanceFare = 0,
+    timeFare = 0,
     surgeMultiplier = 1.0,
     promoDiscount = 0,
-    totalFare = 125,
-    categoryName = 'Economy'
+    totalFare = 0,
+    categoryName = 'Vehicle'
   } = fareDetails;
 
-  const distanceTotal = Math.round(distanceKm * perKmRate);
-  const subtotal = baseFare + distanceTotal;
+  const subtotal = baseFare + distanceFare + timeFare;
 
   return (
     <div className="modal-overlay">
@@ -35,8 +35,13 @@ const FareBreakdownModal = ({ isOpen, onClose, fareDetails }) => {
           </div>
 
           <div className="breakdown-row">
-            <span>Distance ({distanceKm.toFixed(1)} km @ {perKmRate} ETB/km)</span>
-            <span>{distanceTotal} ETB</span>
+            <span>Distance ({distanceKm.toFixed(1)} km)</span>
+            <span>{distanceFare.toFixed(2)} ETB</span>
+          </div>
+
+          <div className="breakdown-row">
+            <span>Estimated time</span>
+            <span>{timeFare.toFixed(2)} ETB</span>
           </div>
 
           {surgeMultiplier > 1 && (
