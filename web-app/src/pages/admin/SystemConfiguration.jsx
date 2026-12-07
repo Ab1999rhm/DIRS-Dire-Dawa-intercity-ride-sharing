@@ -17,7 +17,10 @@ import './Admin.css';
 
 const opts = (arr) => arr.map(s => ({ v: s, l: s.replace(/_/g, ' ') }));
 
-const cap = (s) => String(s || '').replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
+const cap = (s) => String(s || '')
+  .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+  .replace(/_/g, ' ')
+  .replace(/^./, c => c.toUpperCase());
 
 const fmtDate = (iso) => {
   if (!iso) return '—';
@@ -639,6 +642,32 @@ const SystemConfiguration = () => {
   };
 
   const detailRows = (item) => {
+    if (activeTab === 'audit') {
+      const snapshotRow = (label, value) => ({
+        label,
+        val: value == null ? '—' : JSON.stringify(value, null, 2),
+        isJson: value != null,
+      });
+
+      return [
+        { label: 'Entity Type', val: cap(item.entityType) || '—' },
+        { label: 'Entity ID', val: String(item.entityId || '—') },
+        { label: 'Action', val: cap(item.action) || '—' },
+        { label: 'Performed By', val: getAuditPerformerLabel(item.performedBy) },
+        snapshotRow('Previous Values', item.previousValues),
+        snapshotRow('New Values', item.newValues),
+        {
+          label: 'Changed Fields',
+          val: Array.isArray(item.changedFields) && item.changedFields.length
+            ? item.changedFields.map(cap).join(', ')
+            : '—',
+        },
+        { label: 'IP Address', val: item.ipAddress || '—' },
+        { label: 'User Agent', val: item.userAgent || '—' },
+        { label: 'Timestamp', val: fmtDateTime(item.timestamp) },
+      ];
+    }
+
     const rows = [];
     const skip = ['_id', '__v', 'createdBy', 'updatedBy', 'version', 'keyHash', 'secret'];
     Object.entries(item || {}).forEach(([key, val]) => {
@@ -1061,14 +1090,44 @@ const SystemConfiguration = () => {
         <div className="modal-overlay" onClick={() => setShowDetailModal(false)}>
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h3>{selectedItem.name || selectedItem.displayName || selectedItem.title || 'Details'}</h3>
+              <h3>
+                {activeTab === 'audit'
+                  ? `${cap(selectedItem.action)} ${cap(selectedItem.entityType)}`.trim()
+                  : selectedItem.name || selectedItem.displayName || selectedItem.title || 'Details'}
+              </h3>
               <button className="modal-close" onClick={() => setShowDetailModal(false)}><FaTimes /></button>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               {detailRows(selectedItem).map((r, i) => (
-                <div key={i} className="detail-row">
+                <div
+                  key={i}
+                  className="detail-row"
+                  style={r.isJson ? { flexDirection: 'column', alignItems: 'stretch', gap: 8 } : undefined}
+                >
                   <span className="detail-key">{r.label}</span>
-                  <span className="detail-val">{r.val}</span>
+                  {r.isJson ? (
+                    <pre
+                      className="detail-val"
+                      style={{
+                        maxWidth: '100%',
+                        maxHeight: 280,
+                        overflow: 'auto',
+                        margin: 0,
+                        padding: 12,
+                        border: '1px solid var(--border-light)',
+                        borderRadius: 8,
+                        textAlign: 'left',
+                        whiteSpace: 'pre-wrap',
+                        wordBreak: 'break-word',
+                        fontSize: 12,
+                        fontWeight: 400,
+                      }}
+                    >
+                      {r.val}
+                    </pre>
+                  ) : (
+                    <span className="detail-val">{r.val}</span>
+                  )}
                 </div>
               ))}
             </div>
