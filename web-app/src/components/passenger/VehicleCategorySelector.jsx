@@ -67,10 +67,12 @@ export const VEHICLE_CATEGORIES = [
   }
 ];
 
-const VehicleCategorySelector = ({ selectedCategory, onSelectCategory, getFareEstimate, rideType, categories = VEHICLE_CATEGORIES }) => {
+const VehicleCategorySelector = ({ selectedCategory, onSelectCategory, getFareEstimate, rideType, passengersCount = 1, categories = VEHICLE_CATEGORIES }) => {
   const availableCategories = categories.filter((cat) => {
-    if (rideType === 'intercity' || rideType === 'interCity') return cat.rideType === 'intercity' || cat.rideType === 'both';
-    return cat.rideType === 'intra_city' || cat.rideType === 'both';
+    const supportsRideType = rideType === 'intercity' || rideType === 'interCity'
+      ? cat.rideType === 'intercity' || cat.rideType === 'both'
+      : cat.rideType === 'intra_city' || cat.rideType === 'both';
+    return supportsRideType && Number(cat.capacity) >= Number(passengersCount || 1);
   });
 
   return (
@@ -78,7 +80,8 @@ const VehicleCategorySelector = ({ selectedCategory, onSelectCategory, getFareEs
       <h4 className="tier-title">Select Ride Category</h4>
       <div className="tier-grid">
         {availableCategories.map((cat) => {
-          const estimatedCost = getFareEstimate(cat);
+          const fareEstimate = getFareEstimate(cat);
+          const estimatedCost = fareEstimate == null ? NaN : Number(fareEstimate);
           const isSelected = selectedCategory?.id === cat.id;
 
           return (
@@ -91,9 +94,16 @@ const VehicleCategorySelector = ({ selectedCategory, onSelectCategory, getFareEs
               <div className="tier-details">
                 <div className="tier-name-row">
                   <strong className="tier-name">{cat.name}</strong>
-                  <span className="tier-price">{estimatedCost} ETB</span>
+                  <span className="tier-price">
+                    {Number.isFinite(estimatedCost) ? `ETB ${estimatedCost.toFixed(2)}` : '—'}
+                  </span>
                 </div>
                 <span className="tier-sub">{cat.capacityLabel || `${cat.capacity} Seats`} • ETA {cat.eta}</span>
+                {Number(passengersCount) > 1 && Number.isFinite(estimatedCost) && (
+                  <span className="tier-price-per-person">
+                    ETB {(estimatedCost / Number(passengersCount)).toFixed(2)} per passenger
+                  </span>
+                )}
                 <p className="tier-desc">{cat.desc}</p>
               </div>
             </div>

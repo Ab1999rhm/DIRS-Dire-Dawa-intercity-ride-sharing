@@ -847,11 +847,17 @@ const PassengerHome = () => {
   const calcFare = () => {
     const quote = roadRoute?.fareQuote || {};
     const total = Number(quote.totalFare) || 0;
+    const passengerCount = Math.max(
+      1,
+      Number(rideType === 'intercity' && selectedSeats.length ? selectedSeats.length : passengersCount) || 1
+    );
     return {
       base: Number(quote.baseFare) || 0,
       distance: Number(quote.distanceFare) || 0,
       time: Number(quote.timeFare) || 0,
       total,
+      passengerCount,
+      perPassengerTotal: total / passengerCount,
       payableTotal: Number(roadRoute?.paymentQuote?.totalAmount) || total,
       tax: Number(roadRoute?.paymentQuote?.taxAmount) || 0,
       paymentFee: Number(roadRoute?.paymentQuote?.paymentProcessingFee) || 0,
@@ -863,6 +869,33 @@ const PassengerHome = () => {
 
   const fare = calcFare();
   const fareEstimateReady = Number.isFinite(Number(roadRoute?.fareQuote?.totalFare));
+
+  const maxPassengerCount = Math.max(1, ...vehicleCategories
+    .filter(category => (
+      rideType === 'intercity'
+        ? category.rideType === 'intercity' || category.rideType === 'both'
+        : category.rideType === 'intra_city' || category.rideType === 'both'
+    ))
+    .map(category => Number(category.capacity) || 1));
+
+  const handlePassengerCountChange = (nextCount) => {
+    const count = Math.min(maxPassengerCount, Math.max(1, Math.trunc(Number(nextCount) || 1)));
+    if (count === passengersCount) return;
+    setPassengersCount(count);
+    setSelectedSeats([]);
+
+    if (selectedVehicle && Number(selectedVehicle.capacity) < count) {
+      setSelectedVehicle(null);
+      setBookingStep(2);
+      return;
+    }
+
+    if (selectedVehicle) {
+      setBookingStep(selectedVehicle.supportsSeatSelection && rideType === 'intercity' ? 4 : 3);
+    } else {
+      setBookingStep(2);
+    }
+  };
 
   const handleOpenBookingConfirm = () => {
     if (!pickup.trim() || !dropoff.trim()) {
@@ -1848,7 +1881,7 @@ const PassengerHome = () => {
                 <span>Tax</span><span>ETB {paymentQuote.taxAmount.toFixed(2)}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 5 }}>
-                <span>Chapa processing fee</span><span>ETB {paymentQuote.paymentProcessingFee.toFixed(2)}</span>
+                <span>Chapa processing fee (per transaction)</span><span>ETB {paymentQuote.paymentProcessingFee.toFixed(2)}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, borderTop: '1px solid #cbd5e1', paddingTop: 7 }}>
                 <span>Total to pay</span><span>ETB {paymentQuote.totalAmount.toFixed(2)}</span>
@@ -2207,6 +2240,45 @@ const PassengerHome = () => {
                 {t('passenger.intercity') || 'Intercity'}
               </button>
             </div>
+            <div style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 12,
+              padding: '12px 14px',
+              marginBottom: 12,
+              border: '1px solid var(--border-light, #e2e8f0)',
+              borderRadius: 10,
+              background: 'var(--bg-secondary, #f8fafc)'
+            }}>
+              <div>
+                <strong style={{ display: 'flex', alignItems: 'center', gap: 7 }}><FaUsers /> Passengers</strong>
+                <small style={{ color: 'var(--text-muted)' }}>Fare is calculated per passenger.</small>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <button
+                  type="button"
+                  onClick={() => handlePassengerCountChange(passengersCount - 1)}
+                  disabled={passengersCount <= 1}
+                  aria-label="Remove one passenger"
+                  style={{ width: 34, height: 34, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--card, #fff)', cursor: passengersCount <= 1 ? 'not-allowed' : 'pointer' }}
+                >
+                  −
+                </button>
+                <output aria-live="polite" style={{ minWidth: 18, textAlign: 'center', fontWeight: 700 }}>
+                  {passengersCount}
+                </output>
+                <button
+                  type="button"
+                  onClick={() => handlePassengerCountChange(passengersCount + 1)}
+                  disabled={passengersCount >= maxPassengerCount}
+                  aria-label="Add one passenger"
+                  style={{ width: 34, height: 34, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--card, #fff)', cursor: passengersCount >= maxPassengerCount ? 'not-allowed' : 'pointer' }}
+                >
+                  +
+                </button>
+              </div>
+            </div>
             <VehicleCategorySelector
               selectedCategory={selectedVehicle || null}
               onSelectCategory={(cat) => {
@@ -2216,9 +2288,10 @@ const PassengerHome = () => {
               }}
               getFareEstimate={(category) => {
                 const categoryFare = Number(roadRoute?.vehicleFares?.[category.id]?.totalFare);
-                return Number.isFinite(categoryFare) ? categoryFare.toFixed(0) : 0;
+                return Number.isFinite(categoryFare) ? categoryFare : null;
               }}
               rideType={rideType}
+              passengersCount={passengersCount}
               categories={vehicleCategories}
             />
           </div>
@@ -2262,9 +2335,15 @@ const PassengerHome = () => {
                 </div>
               )}
               <div className="fare-total">
-                <span>{t('passenger.totalFare') || 'Ride fare'}</span>
+                <span>{fare.passengerCount > 1 ? `Ride fare (${fare.passengerCount} passengers)` : t('passenger.totalFare') || 'Ride fare'}</span>
                 <span>ETB {fare.total}</span>
               </div>
+              {fare.passengerCount > 1 && (
+                <div className="fare-row">
+                  <span>Per passenger</span>
+                  <span>ETB {fare.perPassengerTotal.toFixed(2)}</span>
+                </div>
+              )}
             </div>
             {fareEstimateLoading && <p className="fare-estimate-status">Calculating the server fare quote…</p>}
             {fareEstimateError && <p className="fare-estimate-error" role="alert">{fareEstimateError}</p>}
@@ -2463,15 +2542,18 @@ const PassengerHome = () => {
             </div>
             <div className="booking-final-details">
               <div><span>Vehicle</span><strong>{selectedVehicle?.label || selectedVehicle?.name || '—'}</strong></div>
-              <div><span>Passengers</span><strong>{rideType === 'intercity' ? (selectedSeats.length || passengersCount || 1) : passengersCount || 1}</strong></div>
+              <div><span>Passengers</span><strong>{fare.passengerCount}</strong></div>
               <div><span>Payment method</span><strong style={{ textTransform: 'capitalize' }}>{paymentMethod}</strong></div>
             </div>
             <div className="booking-final-fare">
-              <div className="booking-final-fare-row"><span>Ride fare</span><strong>ETB {fare.total.toFixed(2)}</strong></div>
+              {fare.passengerCount > 1 && (
+                <div className="booking-final-fare-row"><span>Fare per passenger</span><strong>ETB {fare.perPassengerTotal.toFixed(2)}</strong></div>
+              )}
+              <div className="booking-final-fare-row"><span>{fare.passengerCount > 1 ? `Ride fare (${fare.passengerCount} passengers)` : 'Ride fare'}</span><strong>ETB {fare.total.toFixed(2)}</strong></div>
               {paymentMethod === 'chapa' && (
                 <>
                   <div className="booking-final-fare-row"><span>Tax</span><strong>ETB {fare.tax.toFixed(2)}</strong></div>
-                  <div className="booking-final-fare-row"><span>Chapa processing fee</span><strong>ETB {fare.paymentFee.toFixed(2)}</strong></div>
+                  <div className="booking-final-fare-row"><span>Chapa processing fee (per transaction)</span><strong>ETB {fare.paymentFee.toFixed(2)}</strong></div>
                 </>
               )}
               <div className="booking-final-fare-row total">
@@ -2479,7 +2561,11 @@ const PassengerHome = () => {
                 <strong>ETB {fare.payableTotal.toFixed(2)}</strong>
               </div>
             </div>
-            <p className="booking-final-note">The fare is calculated by DIRS. Payment-provider charges are shown separately when applicable.</p>
+            <p className="booking-final-note">
+              {paymentMethod === 'chapa'
+                ? 'Chapa charges one processing fee per checkout: a percentage of the combined fare plus one fixed fee.'
+                : 'The fare is calculated by DIRS. Payment-provider charges are shown separately when applicable.'}
+            </p>
             {fareEstimateError && <p className="fare-estimate-error" role="alert">{fareEstimateError}</p>}
             <button
               className="passenger-primary-btn"
@@ -2580,22 +2666,26 @@ const PassengerHome = () => {
           </div>
           <div className="booking-review-meta">
             <span>{selectedVehicle?.label || selectedVehicle?.name || 'Vehicle'}</span>
+            <span>{fare.passengerCount} passenger{fare.passengerCount === 1 ? '' : 's'}</span>
             <span>{roadRoute?.distKm?.toFixed(1) || '—'} km</span>
             <span style={{ textTransform: 'capitalize' }}>{paymentMethod}</span>
           </div>
           <div className="booking-review-price">
-            <div><span>Ride fare</span><strong>ETB {fare.total.toFixed(2)}</strong></div>
+            {fare.passengerCount > 1 && (
+              <div><span>Fare per passenger</span><strong>ETB {fare.perPassengerTotal.toFixed(2)}</strong></div>
+            )}
+            <div><span>{fare.passengerCount > 1 ? `Ride fare (${fare.passengerCount} passengers)` : 'Ride fare'}</span><strong>ETB {fare.total.toFixed(2)}</strong></div>
             {paymentMethod === 'chapa' && (
               <>
                 <div><span>Tax</span><strong>ETB {fare.tax.toFixed(2)}</strong></div>
-                <div><span>Chapa processing fee</span><strong>ETB {fare.paymentFee.toFixed(2)}</strong></div>
+                <div><span>Chapa processing fee (per transaction)</span><strong>ETB {fare.paymentFee.toFixed(2)}</strong></div>
               </>
             )}
             <div className="booking-review-grand-total"><span>Total to pay</span><strong>ETB {fare.payableTotal.toFixed(2)}</strong></div>
           </div>
           <p className="booking-review-footnote">
             {paymentMethod === 'chapa'
-              ? 'Chapa charges are included in the total above. Secure checkout is available after the trip.'
+              ? 'Chapa charges one processing fee per checkout. Its percentage is based on the combined fare; the fixed fee is added once.'
               : 'No additional payment-provider fee is included for this payment method.'}
           </p>
           <div className="booking-review-actions">
@@ -2641,6 +2731,8 @@ const PassengerHome = () => {
           surgeMultiplier: fare.surgeMultiplier,
           promoDiscount: fare.promoDiscount,
           totalFare: fare.total,
+          passengerCount: fare.passengerCount,
+          perPassengerFare: fare.perPassengerTotal,
           categoryName: (selectedVehicle || vehicleCategories[0] || VEHICLES[0]).label
         }}
       />

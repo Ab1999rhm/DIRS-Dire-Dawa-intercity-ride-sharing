@@ -71,9 +71,8 @@ const getRideRequestFareSnapshot = (rideRequest) => {
   };
 };
 
-const getFareMultiplier = (rideType, category, passengersCount, selectedSeats = []) => {
-  if (rideType !== 'intercity') return 1;
-  const passengerCount = category?.supportsSharedSeats
+const getFareMultiplier = (category, passengersCount, selectedSeats = []) => {
+  const passengerCount = category?.supportsSeatSelection
     ? selectedSeats.length || Number(passengersCount)
     : Number(passengersCount);
   return Math.max(passengerCount || 1, 1);
@@ -100,7 +99,6 @@ const calculateRideFare = ({
     pricingConfig
   );
   const passengerMultiplier = getFareMultiplier(
-    rideType,
     vehicleCategory,
     passengersCount,
     selectedSeats
@@ -164,21 +162,30 @@ exports.estimateFare = asyncHandler(async (req, res) => {
     normalizedRideType
   );
   const pricingContext = await getPricingContext(pickup.coordinates);
+  const requestedSeats = Array.isArray(selectedSeats) ? selectedSeats : [];
+  const passengerCount = Number(passengersCount ?? (requestedSeats.length || 1));
+  if (!Number.isInteger(passengerCount) || passengerCount < 1 || passengerCount > 30) {
+    return res.status(400).json({ error: 'Passenger count must be between 1 and 30' });
+  }
+  if (requestedSeats.length > 0 && requestedSeats.length !== passengerCount) {
+    return res.status(400).json({ error: 'Select one seat for each passenger' });
+  }
   const availableCategories = pricingContext.vehicleCategories.filter((category) => (
     supportsRideType(category, normalizedRideType)
+    && Number(category.capacity?.passengers) >= passengerCount
   ));
   const selectedVehicleType = vehicleCategory
-    || (availableCategories.some((category) => category.name === vehicleType) ? vehicleType : 'car');
+    || (availableCategories.some((category) => category.name === vehicleType) ? vehicleType : availableCategories[0]?.name);
   if (!availableCategories.some((category) => category.name === selectedVehicleType)) {
-    return res.status(400).json({ error: 'Select an active vehicle category available for this ride type' });
+    return res.status(400).json({ error: 'Select an active vehicle category with enough seats for all passengers' });
   }
   const fareForVehicle = (category) => calculateRideFare({
     rideType: normalizedRideType,
     distanceKm,
     durationMinutes,
     vehicleType: category,
-    passengersCount,
-    selectedSeats: Array.isArray(selectedSeats) ? selectedSeats : [],
+    passengersCount: passengerCount,
+    selectedSeats: requestedSeats,
     pricingContext
   }).fare;
   const vehicleFares = Object.fromEntries(
@@ -229,6 +236,14 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
     return res.status(400).json({ error: 'Select an active vehicle category available for this ride type' });
   }
   const selectedSeats = Array.isArray(inputSeats) ? inputSeats : [];
+  const passengerCount = Number(passengersCount ?? (selectedSeats.length || 1));
+  if (
+    !Number.isInteger(passengerCount)
+    || passengerCount < 1
+    || passengerCount > vehicleCategory.capacity.passengers
+  ) {
+    return res.status(400).json({ error: `Passenger count must be between 1 and ${vehicleCategory.capacity.passengers} for this vehicle` });
+  }
   if (
     selectedSeats.length > 0
     && (!vehicleCategory.supportsSeatSelection || normalizedRideType !== 'intercity')
@@ -243,6 +258,13 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
   }
   if (vehicleCategory.supportsSeatSelection && normalizedRideType === 'intercity' && !selectedSeats.length) {
     return res.status(400).json({ error: 'Select at least one seat before booking this vehicle category' });
+  }
+  if (
+    vehicleCategory.supportsSeatSelection
+    && normalizedRideType === 'intercity'
+    && selectedSeats.length !== passengerCount
+  ) {
+    return res.status(400).json({ error: 'Select one seat for each passenger' });
   }
   const selectedVehicleType = vehicleCategory.name;
   const roadRoute = await getRoadRoute(
@@ -261,7 +283,7 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
     distanceKm: route.distance / 1000,
     durationMinutes: route.duration / 60,
     vehicleType: selectedVehicleType,
-    passengersCount,
+    passengersCount: passengerCount,
     selectedSeats,
     pricingContext
   });
@@ -297,7 +319,7 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
     estimatedFare: fare.totalFare,
     fareBreakdown: fare,
     pricingConfigId: pricingConfig?._id || null,
-    passengersCount,
+    passengersCount: passengerCount,
     selectedSeats,
     scheduledTime,
     isScheduled: isScheduled || !!scheduledTime,

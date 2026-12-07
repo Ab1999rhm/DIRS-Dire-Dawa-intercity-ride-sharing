@@ -255,6 +255,22 @@ describe('End-to-End Ride Lifecycle', () => {
     expect(res.body.paymentQuote.totalAmount).toBeGreaterThan(res.body.paymentQuote.fareAmount);
     expect(res.body.vehicleFares.car.totalFare).toBe(res.body.estimatedFare);
     estimatedFare = res.body.estimatedFare;
+
+    const twoPassengerEstimate = await request(app)
+      .post('/api/rides/estimate')
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({
+        pickup: { coordinates: [9.6009, 41.8508] },
+        dropoff: { coordinates: [9.5950, 41.8600] },
+        rideType: 'intra_city',
+        vehicleCategory: 'car',
+        passengersCount: 2,
+        paymentMethod: 'chapa'
+      });
+
+    expect(twoPassengerEstimate.statusCode).toBe(200);
+    expect(twoPassengerEstimate.body.estimatedFare).toBeCloseTo(estimatedFare * 2, 2);
+    expect(twoPassengerEstimate.body.paymentQuote.fareAmount).toBeCloseTo(estimatedFare * 2, 2);
   });
 
   it('completes full ride -> atomic accept -> IDOR checks -> trip -> wallet payment -> rating', async () => {
@@ -266,13 +282,15 @@ describe('End-to-End Ride Lifecycle', () => {
         rideType: 'intra_city',
         pickupLocation: { address: 'Dire Dawa Center', coordinates: [9.6009, 41.8508] },
         dropoffLocation: { address: 'Sabian', coordinates: [9.5950, 41.8600] },
-        estimatedFare,
+        estimatedFare: estimatedFare * 2,
+        passengersCount: 2,
         paymentMethod: 'wallet'
       });
 
     expect(createRes.statusCode).toEqual(201);
     rideRequestId = createRes.body.rideRequest._id;
-    expect(createRes.body.rideRequest.fareBreakdown.totalFare).toBe(estimatedFare);
+    expect(createRes.body.rideRequest.passengersCount).toBe(2);
+    expect(createRes.body.rideRequest.fareBreakdown.totalFare).toBeCloseTo(estimatedFare * 2, 2);
 
     const driverProfile = await Driver.findOne({ user: driverUser._id });
     const selectDriverRes = await request(app)
@@ -354,7 +372,7 @@ describe('End-to-End Ride Lifecycle', () => {
     const payRes = concurrentPayments.find(res => res.statusCode === 200);
     expect(payRes.body.payment.status).toEqual('completed');
     const paidTrip = await require('../src/models/Trip').findById(tripId);
-    expect(paidTrip.fare.totalFare).toBeCloseTo(estimatedFare, 2);
+    expect(paidTrip.fare.totalFare).toBeCloseTo(estimatedFare * 2, 2);
 
     const updatedPassenger = await User.findById(passengerUser._id);
     const balanceAfterPay = updatedPassenger.walletBalance;

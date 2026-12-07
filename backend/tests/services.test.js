@@ -103,6 +103,15 @@ describe('Pricing Service', () => {
       });
     });
 
+    it('applies the Chapa fixed processing fee once to a multi-passenger transaction', () => {
+      const result = calculateTripPaymentBreakdown(56.16, 'chapa');
+
+      expect(result.fareAmount).toBe(56.16);
+      expect(result.taxAmount).toBe(5.62);
+      expect(result.paymentProcessingFee).toBe(3.4);
+      expect(result.totalAmount).toBe(65.18);
+    });
+
     it('does not apply Chapa surcharges to other payment methods', () => {
       const result = calculateTripPaymentBreakdown(1000, 'wallet');
       expect(result.totalAmount).toEqual(1000);

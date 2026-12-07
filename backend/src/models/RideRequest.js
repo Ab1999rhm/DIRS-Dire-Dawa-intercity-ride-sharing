@@ -96,7 +96,7 @@ const rideRequestSchema = new mongoose.Schema({
     type: Number,
     default: 1,
     min: 1,
-    max: 6
+    max: 30
   },
   selectedSeats: [{
     type: String

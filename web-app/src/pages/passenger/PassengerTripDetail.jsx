@@ -897,7 +897,7 @@ Driver rating: ${driverRating ? `${driverRating.toFixed(1)}/5` : 'No ratings yet
                 <span>Tax</span><span>ETB {Number(paymentQuote.taxAmount || 0).toFixed(2)}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 5 }}>
-                <span>Chapa processing fee</span><span>ETB {Number(paymentQuote.paymentProcessingFee || 0).toFixed(2)}</span>
+                <span>Chapa processing fee (per transaction)</span><span>ETB {Number(paymentQuote.paymentProcessingFee || 0).toFixed(2)}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, borderTop: '1px solid var(--border-light, #cbd5e1)', paddingTop: 7 }}>
                 <span>Total to pay</span><span>ETB {Number(paymentQuote.totalAmount || 0).toFixed(2)}</span>

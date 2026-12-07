@@ -13,6 +13,8 @@ const FareBreakdownModal = ({ isOpen, onClose, fareDetails }) => {
     surgeMultiplier = 1.0,
     promoDiscount = 0,
     totalFare = 0,
+    passengerCount = 1,
+    perPassengerFare = totalFare / passengerCount,
     categoryName = 'Vehicle'
   } = fareDetails;
 
@@ -60,8 +62,15 @@ const FareBreakdownModal = ({ isOpen, onClose, fareDetails }) => {
 
           <div className="divider"></div>
 
+          {passengerCount > 1 && (
+            <div className="breakdown-row">
+              <span>Fare per passenger</span>
+              <span>{perPassengerFare.toFixed(2)} ETB</span>
+            </div>
+          )}
+
           <div className="breakdown-row total">
-            <span>Estimated Total</span>
+            <span>{passengerCount > 1 ? `Estimated Total (${passengerCount} passengers)` : 'Estimated Total'}</span>
             <span>{totalFare} ETB</span>
           </div>
         </div>
