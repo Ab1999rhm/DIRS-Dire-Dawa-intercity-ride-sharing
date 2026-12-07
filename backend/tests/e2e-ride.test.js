@@ -230,6 +230,41 @@ describe('Admin system configuration endpoints', () => {
     expect(getResponse.statusCode).toBe(200);
     expect(getResponse.body.config.languages[0].name).toBe('English');
   });
+
+  it('lets admins control tax rates used by passenger payment quotes', async () => {
+    const updateTaxes = (taxes) => request(app)
+      .put('/api/admin/config/platform')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ taxes });
+
+    const enabledResponse = await updateTaxes({
+      vatEnabled: true,
+      vatRate: 5,
+      serviceTaxEnabled: true,
+      serviceTaxRate: 2
+    });
+    expect(enabledResponse.statusCode).toBe(200);
+    expect(enabledResponse.body.settings.taxes.vatEnabled).toBe(true);
+
+    const { calculateTripPaymentBreakdown, getPlatformTaxSettings } = require('../src/services/pricingService');
+    const taxSettings = await getPlatformTaxSettings();
+    expect(calculateTripPaymentBreakdown(100, 'wallet', taxSettings).totalAmount).toBe(107);
+    expect(calculateTripPaymentBreakdown(100, 'chapa', taxSettings).totalAmount).toBe(111.5);
+
+    const invalidResponse = await updateTaxes({
+      vatEnabled: true,
+      vatRate: 101
+    });
+    expect(invalidResponse.statusCode).toBe(400);
+
+    const disabledResponse = await updateTaxes({
+      vatEnabled: false,
+      vatRate: 0,
+      serviceTaxEnabled: false,
+      serviceTaxRate: 0
+    });
+    expect(disabledResponse.statusCode).toBe(200);
+  });
 });
 
 describe('End-to-End Ride Lifecycle', () => {

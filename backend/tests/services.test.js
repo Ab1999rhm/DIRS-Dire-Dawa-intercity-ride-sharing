@@ -91,8 +91,11 @@ describe('Pricing Service', () => {
   });
 
   describe('calculateTripPaymentBreakdown', () => {
-    it('adds Chapa tax and processing fee to the passenger total without reducing driver earnings', () => {
-      const result = calculateTripPaymentBreakdown(1000, 'chapa');
+    it('adds admin-enabled VAT and Chapa processing fee without reducing driver earnings', () => {
+      const result = calculateTripPaymentBreakdown(1000, 'chapa', {
+        vatEnabled: true,
+        vatRate: 10
+      });
       expect(result).toEqual({
         fareAmount: 1000,
         platformCommission: 150,
@@ -104,7 +107,10 @@ describe('Pricing Service', () => {
     });
 
     it('applies the Chapa fixed processing fee once to a multi-passenger transaction', () => {
-      const result = calculateTripPaymentBreakdown(56.16, 'chapa');
+      const result = calculateTripPaymentBreakdown(56.16, 'chapa', {
+        vatEnabled: true,
+        vatRate: 10
+      });
 
       expect(result.fareAmount).toBe(56.16);
       expect(result.taxAmount).toBe(5.62);
@@ -112,12 +118,28 @@ describe('Pricing Service', () => {
       expect(result.totalAmount).toBe(65.18);
     });
 
-    it('does not apply Chapa surcharges to other payment methods', () => {
-      const result = calculateTripPaymentBreakdown(1000, 'wallet');
-      expect(result.totalAmount).toEqual(1000);
-      expect(result.taxAmount).toEqual(0);
+    it('applies enabled taxes to all payment methods but charges Chapa fees only for Chapa', () => {
+      const result = calculateTripPaymentBreakdown(1000, 'wallet', {
+        vatEnabled: true,
+        vatRate: 10,
+        serviceTaxEnabled: true,
+        serviceTaxRate: 2
+      });
+      expect(result.totalAmount).toEqual(1120);
+      expect(result.taxAmount).toEqual(120);
       expect(result.paymentProcessingFee).toEqual(0);
       expect(result.driverEarnings).toEqual(850);
+    });
+
+    it('does not add tax when all admin tax settings are disabled', () => {
+      const result = calculateTripPaymentBreakdown(1000, 'chapa', {
+        vatEnabled: false,
+        vatRate: 10,
+        serviceTaxEnabled: false,
+        serviceTaxRate: 5
+      });
+      expect(result.taxAmount).toBe(0);
+      expect(result.totalAmount).toBe(1027);
     });
   });
 

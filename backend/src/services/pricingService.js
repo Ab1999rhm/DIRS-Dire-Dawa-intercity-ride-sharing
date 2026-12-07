@@ -1,4 +1,5 @@
 const PricingConfigModel = require('../models/PricingConfig');
+const PlatformSettings = require('../models/PlatformSettings');
 const ServiceZone = require('../models/ServiceZone');
 const { getVehicleCategories } = require('./vehicleCategoryService');
 
@@ -41,9 +42,15 @@ const getNonNegativeEnvNumber = (key, fallback) => {
 };
 
 const ChapaFeeConfig = {
-  taxRate: getNonNegativeEnvNumber('CHAPA_TAX_RATE', 10),
   processingFeeRate: getNonNegativeEnvNumber('CHAPA_FEE_PERCENT', 2.5),
   processingFeeFixed: getNonNegativeEnvNumber('CHAPA_FEE_FIXED_ETB', 2)
+};
+
+const getPlatformTaxSettings = async () => {
+  const settings = await PlatformSettings.findOne({ isActive: true })
+    .select('taxes')
+    .lean();
+  return settings?.taxes || {};
 };
 
 const roundMoney = (amount) => Math.round((amount + Number.EPSILON) * 100) / 100;
@@ -192,7 +199,7 @@ const calculateCommission = (totalFare) => {
   };
 };
 
-const calculateTripPaymentBreakdown = (fareAmount, method) => {
+const calculateTripPaymentBreakdown = (fareAmount, method, taxes = {}) => {
   const fare = Number(fareAmount);
   if (!Number.isFinite(fare) || fare < 0) {
     throw new Error('Trip fare must be a non-negative number');
@@ -200,7 +207,9 @@ const calculateTripPaymentBreakdown = (fareAmount, method) => {
 
   const { platformCommission, driverEarnings } = calculateCommission(fare);
   const isChapa = method === 'chapa';
-  const taxAmount = isChapa ? roundMoney(fare * ChapaFeeConfig.taxRate / 100) : 0;
+  const vatRate = taxes.vatEnabled ? Number(taxes.vatRate) || 0 : 0;
+  const serviceTaxRate = taxes.serviceTaxEnabled ? Number(taxes.serviceTaxRate) || 0 : 0;
+  const taxAmount = roundMoney(fare * (vatRate + serviceTaxRate) / 100);
   const paymentProcessingFee = isChapa
     ? roundMoney(fare * ChapaFeeConfig.processingFeeRate / 100 + ChapaFeeConfig.processingFeeFixed)
     : 0;
@@ -242,5 +251,6 @@ module.exports = {
   calculateTotalFare,
   calculateCommission,
   calculateTripPaymentBreakdown,
+  getPlatformTaxSettings,
   getSurgeMultiplier
 };

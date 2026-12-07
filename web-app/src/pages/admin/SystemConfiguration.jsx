@@ -147,6 +147,13 @@ const SystemConfiguration = () => {
   const [formData, setFormData] = useState({});
   const [generatedApiKey, setGeneratedApiKey] = useState(null);
 
+  const updatePlatformTax = (key, value) => {
+    setPlatformSettings((current) => ({
+      ...current,
+      taxes: { ...current?.taxes, [key]: value }
+    }));
+  };
+
   const ZONE_TYPE = opts(['city', 'region', 'highway', 'intercity']);
   const VEHICLE_TYPE = Array.from(new Set([
     'car', 'minivan', 'minibus', 'bajaj', 'bus',
@@ -905,6 +912,51 @@ const SystemConfiguration = () => {
                   <input type="text" value={platformSettings.currency?.symbol || 'Br'}
                     onChange={(e) => setPlatformSettings({ ...platformSettings, currency: { ...platformSettings.currency, symbol: e.target.value } })} />
                 </div>
+                <div className="config-field">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={platformSettings.taxes?.vatEnabled ?? false}
+                      onChange={(e) => updatePlatformTax('vatEnabled', e.target.checked)}
+                    />
+                    Enable VAT
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.1"
+                    aria-label="VAT rate percent"
+                    value={platformSettings.taxes?.vatRate ?? 0}
+                    disabled={!platformSettings.taxes?.vatEnabled}
+                    onChange={(e) => updatePlatformTax('vatRate', Number(e.target.value))}
+                  />
+                  <span>%</span>
+                </div>
+                <div className="config-field">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={platformSettings.taxes?.serviceTaxEnabled ?? false}
+                      onChange={(e) => updatePlatformTax('serviceTaxEnabled', e.target.checked)}
+                    />
+                    Enable Service Tax
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.1"
+                    aria-label="Service tax rate percent"
+                    value={platformSettings.taxes?.serviceTaxRate ?? 0}
+                    disabled={!platformSettings.taxes?.serviceTaxEnabled}
+                    onChange={(e) => updatePlatformTax('serviceTaxRate', Number(e.target.value))}
+                  />
+                  <span>%</span>
+                </div>
+                <p className="config-field-hint">
+                  Enabled taxes apply to all payment methods. Chapa processing fees are separate.
+                </p>
               </>
             ) : (
               <div className="content-empty-card">

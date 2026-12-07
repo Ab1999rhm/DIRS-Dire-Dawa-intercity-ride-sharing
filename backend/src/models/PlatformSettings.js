@@ -60,7 +60,9 @@ const platformSettingsSchema = new mongoose.Schema({
     },
     vatRate: {
       type: Number,
-      default: 0
+      default: 0,
+      min: 0,
+      max: 100
     },
     serviceTaxEnabled: {
       type: Boolean,
@@ -68,7 +70,9 @@ const platformSettingsSchema = new mongoose.Schema({
     },
     serviceTaxRate: {
       type: Number,
-      default: 0
+      default: 0,
+      min: 0,
+      max: 100
     }
   },
   wallet: {

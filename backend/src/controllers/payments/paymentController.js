@@ -3,7 +3,10 @@ const Trip = require('../../models/Trip');
 const Driver = require('../../models/Driver');
 const User = require('../../models/User');
 const FraudDetection = require('../../models/FraudDetection');
-const { calculateTripPaymentBreakdown } = require('../../services/pricingService');
+const {
+  calculateTripPaymentBreakdown,
+  getPlatformTaxSettings
+} = require('../../services/pricingService');
 const { notifyRideUpdate } = require('../../services/notificationService');
 const { getIO } = require('../../sockets/socketManager');
 const axios = require('axios');
@@ -161,7 +164,8 @@ exports.processPayment = asyncHandler(async (req, res) => {
     return res.status(409).json({ error: 'A payment for this trip is already pending.' });
   }
 
-  const paymentBreakdown = calculateTripPaymentBreakdown(trip.fare.totalFare, method);
+  const taxSettings = await getPlatformTaxSettings();
+  const paymentBreakdown = calculateTripPaymentBreakdown(trip.fare.totalFare, method, taxSettings);
   const {
     fareAmount,
     platformCommission,
@@ -1057,7 +1061,8 @@ exports.getTripPaymentStatus = asyncHandler(async (req, res) => {
     : await Payment.findOne({ trip: tripId, type: 'trip_payment' }).sort({ createdAt: -1 });
 
   const method = payment?.method || trip.paymentMethod || 'cash';
-  const calculatedQuote = calculateTripPaymentBreakdown(trip.fare?.totalFare || 0, method);
+  const taxSettings = await getPlatformTaxSettings();
+  const calculatedQuote = calculateTripPaymentBreakdown(trip.fare?.totalFare || 0, method, taxSettings);
   const hasStoredBreakdown = payment && Number(payment.fareAmount) > 0;
   const quote = hasStoredBreakdown
     ? {

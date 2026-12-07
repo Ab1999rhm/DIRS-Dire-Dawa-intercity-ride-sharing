@@ -6445,11 +6445,29 @@ exports.getPlatformSettings = asyncHandler(async (req, res) => {
 });
 
 exports.updatePlatformSettings = asyncHandler(async (req, res) => {
+  const taxes = req.body.taxes;
+  if (taxes) {
+    const validRate = (rate) => Number.isFinite(rate) && rate >= 0 && rate <= 100;
+    if (
+      (taxes.vatEnabled !== undefined && typeof taxes.vatEnabled !== 'boolean')
+      || (taxes.vatRate !== undefined && !validRate(taxes.vatRate))
+      || (taxes.serviceTaxEnabled !== undefined && typeof taxes.serviceTaxEnabled !== 'boolean')
+      || (taxes.serviceTaxRate !== undefined && !validRate(taxes.serviceTaxRate))
+    ) {
+      return res.status(400).json({ error: 'Tax rates must be between 0 and 100, and tax switches must be boolean.' });
+    }
+  }
+
   const oldSettings = await PlatformSettings.findOne({ isActive: true });
   const settings = await PlatformSettings.findOneAndUpdate(
     { isActive: true },
-    { ...req.body, updatedBy: req.user._id, updatedAt: new Date(), version: mongoose.Types.ObjectId() },
-    { new: true, upsert: true }
+    {
+      ...req.body,
+      updatedBy: req.user._id,
+      updatedAt: new Date(),
+      version: (oldSettings?.version || 0) + 1
+    },
+    { new: true, upsert: true, runValidators: true }
   );
   await createAuditLog('platform_settings', settings._id, 'update', req.user._id, oldSettings, settings);
   res.json({ message: 'Platform settings updated', settings });

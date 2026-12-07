@@ -10,6 +10,7 @@ const { findNearbyDrivers } = require('../../services/rideMatchingService');
 const {
   calculateFare,
   calculateTripPaymentBreakdown,
+  getPlatformTaxSettings,
   getPricingContext,
   selectPricingConfig,
   getSurgeMultiplierForConfig,
@@ -193,7 +194,8 @@ exports.estimateFare = asyncHandler(async (req, res) => {
   );
   const fareResult = vehicleFares[selectedVehicleType];
   const estimatedFare = fareResult.totalFare;
-  const paymentBreakdown = calculateTripPaymentBreakdown(estimatedFare, paymentMethod);
+  const taxSettings = await getPlatformTaxSettings();
+  const paymentBreakdown = calculateTripPaymentBreakdown(estimatedFare, paymentMethod, taxSettings);
 
   res.json({
     distance: Math.round(distanceKm * 100) / 100,
