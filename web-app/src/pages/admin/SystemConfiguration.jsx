@@ -378,7 +378,7 @@ const SystemConfiguration = () => {
         };
       case 'audit':
         return {
-          title: `${item.action || '—'} ${item.entityType || ''}`.trim(),
+          title: `${cap(item.action || '—')} ${cap(item.entityType || '')}`.trim(),
           sub: getAuditPerformerLabel(item.performedBy),
           stats: [{ icon: <FaHistory />, text: fmtDateTime(item.timestamp) }],
         };
@@ -732,7 +732,8 @@ const SystemConfiguration = () => {
 
   const renderCardItem = (item) => {
     const info = cardInfo(item);
-    const status = getStatus(item);
+    const hasStatusBadge = activeTab !== 'audit';
+    const status = hasStatusBadge ? getStatus(item) : null;
     const displayStatus = activeTab === 'features' ? (item.enabled ? 'Enabled' : 'Disabled') : (item.isActive ? 'Active' : 'Inactive');
     return (
       <div key={item._id} className="config-card">
@@ -742,7 +743,7 @@ const SystemConfiguration = () => {
             <div className="config-card-title">{info.title}</div>
             <div className="config-card-subtitle">{info.sub}</div>
           </div>
-          <span className={`status-badge ${status}`}>{displayStatus}</span>
+          {hasStatusBadge && <span className={`status-badge ${status}`}>{displayStatus}</span>}
         </div>
         {info.stats.length > 0 && (
           <div className="config-card-stats">
