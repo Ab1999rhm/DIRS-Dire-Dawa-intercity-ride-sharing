@@ -26,6 +26,9 @@ const DriverManagement = () => {
   const [driverWithdrawalsLoading, setDriverWithdrawalsLoading] = useState(false);
   const [drivers, setDrivers] = useState([]);
   const [selectedDriver, setSelectedDriver] = useState(null);
+  const [backgroundCheckStatus, setBackgroundCheckStatus] = useState('pending');
+  const [safetyTrainingCompleted, setSafetyTrainingCompleted] = useState(false);
+  const [safetyReviewSaving, setSafetyReviewSaving] = useState(false);
   const [filterStatus, setFilterStatus] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -379,6 +382,38 @@ const DriverManagement = () => {
     }
   };
 
+  const handleSaveSafetyChecks = async () => {
+    if (!selectedDriver) return;
+    setSafetyReviewSaving(true);
+    try {
+      const response = await adminAPI.updateDriverSafetyChecks(selectedDriver._id, {
+        backgroundCheckStatus,
+        safetyTrainingCompleted
+      });
+      const updatedDriver = response.data.driver;
+      const safetyFields = {
+        backgroundCheckStatus: updatedDriver.backgroundCheckStatus,
+        backgroundCheckDate: updatedDriver.backgroundCheckDate,
+        backgroundCheckReviewedBy: updatedDriver.backgroundCheckReviewedBy,
+        backgroundCheckReviewedAt: updatedDriver.backgroundCheckReviewedAt,
+        safetyTrainingCompleted: updatedDriver.safetyTrainingCompleted,
+        safetyTrainingDate: updatedDriver.safetyTrainingDate,
+        safetyTrainingVerifiedBy: updatedDriver.safetyTrainingVerifiedBy,
+        safetyTrainingReviewedAt: updatedDriver.safetyTrainingReviewedAt
+      };
+      setSelectedDriver(current => current ? { ...current, ...safetyFields } : current);
+      setDrivers(current => current.map(driver => (
+        driver._id === selectedDriver._id ? { ...driver, ...safetyFields } : driver
+      )));
+      toast.success('Driver safety checks updated');
+    } catch (error) {
+      console.error('Failed to update driver safety checks:', error);
+      toast.error(error.response?.data?.error || 'Failed to update safety checks');
+    } finally {
+      setSafetyReviewSaving(false);
+    }
+  };
+
   const handleAdjustCommission = async (id) => {
     try {
       await adminAPI.adjustCommissionRate(id, commissionRate);
@@ -409,6 +444,8 @@ const DriverManagement = () => {
 
   const openDetail = (driver, tab = 'overview') => {
     setSelectedDriver(driver);
+    setBackgroundCheckStatus(driver.backgroundCheckStatus || 'pending');
+    setSafetyTrainingCompleted(Boolean(driver.safetyTrainingCompleted));
     setDetailTab(tab);
     setShowDetailModal(true);
   };
@@ -1024,8 +1061,8 @@ const DriverManagement = () => {
               <button className="modal-close" onClick={() => setShowDetailModal(false)}><FaTimes /></button>
             </div>
             <div style={{ display: 'flex', gap: 6, marginBottom: 16, overflowX: 'auto', paddingBottom: 4 }}>
-              {['overview', 'documents', 'performance', 'financial', 'actions'].map(tab => (
-                <button key={tab} onClick={() => setDetailTab(tab)} style={{ padding: '6px 14px', borderRadius: 14, border: 'none', fontSize: 11, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap', background: detailTab === tab ? 'linear-gradient(135deg, #3b82f6, #7c3aed)' : '#f3f4f6', color: detailTab === tab ? 'white' : '#6b7280', transition: 'all 0.2s ease' }}>{tab.charAt(0).toUpperCase() + tab.slice(1)}</button>
+              {['overview', 'documents', 'safety', 'performance', 'financial', 'actions'].map(tab => (
+                <button key={tab} onClick={() => setDetailTab(tab)} style={{ padding: '6px 14px', borderRadius: 14, border: 'none', fontSize: 11, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap', background: detailTab === tab ? 'linear-gradient(135deg, #3b82f6, #7c3aed)' : '#f3f4f6', color: detailTab === tab ? 'white' : '#6b7280', transition: 'all 0.2s ease' }}>{tab === 'safety' ? 'Safety Checks' : tab.charAt(0).toUpperCase() + tab.slice(1)}</button>
               ))}
             </div>
 
@@ -1077,6 +1114,63 @@ const DriverManagement = () => {
                     </div>
                   </div>
                 ))}
+              </div>
+            )}
+
+            {detailTab === 'safety' && (
+              <div className="driver-detail">
+                <p style={{ margin: '0 0 14px', color: '#6b7280', fontSize: 12 }}>
+                  Review official background-check results and training evidence before updating these passenger-visible statuses.
+                </p>
+                <label style={{ display: 'block', fontWeight: 600, fontSize: 13, marginBottom: 6 }} htmlFor="driver-background-check">
+                  Background check
+                </label>
+                <select
+                  id="driver-background-check"
+                  value={backgroundCheckStatus}
+                  onChange={event => setBackgroundCheckStatus(event.target.value)}
+                  style={{ width: '100%', padding: 10, border: '1px solid #d1d5db', borderRadius: 8, marginBottom: 8 }}
+                >
+                  <option value="pending">Pending review</option>
+                  <option value="cleared">Cleared</option>
+                  <option value="failed">Failed</option>
+                  <option value="not_required">Not required</option>
+                </select>
+                {selectedDriver.backgroundCheckReviewedAt && (
+                  <div style={{ fontSize: 11, color: '#6b7280', marginBottom: 14 }}>
+                    Last reviewed: {new Date(selectedDriver.backgroundCheckReviewedAt).toLocaleDateString()}
+                    {selectedDriver.backgroundCheckReviewedBy?.firstName
+                      ? ` by ${selectedDriver.backgroundCheckReviewedBy.firstName} ${selectedDriver.backgroundCheckReviewedBy.lastName || ''}`
+                      : ''}
+                  </div>
+                )}
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: 13, margin: '14px 0' }}>
+                  <input
+                    type="checkbox"
+                    checked={safetyTrainingCompleted}
+                    onChange={event => setSafetyTrainingCompleted(event.target.checked)}
+                  />
+                  Safety training completed and verified
+                </label>
+                {selectedDriver.safetyTrainingReviewedAt && (
+                  <div style={{ fontSize: 11, color: '#6b7280', marginBottom: 14 }}>
+                    Last reviewed: {new Date(selectedDriver.safetyTrainingReviewedAt).toLocaleDateString()}
+                    {selectedDriver.safetyTrainingVerifiedBy?.firstName
+                      ? ` by ${selectedDriver.safetyTrainingVerifiedBy.firstName} ${selectedDriver.safetyTrainingVerifiedBy.lastName || ''}`
+                      : ''}
+                    {selectedDriver.safetyTrainingDate
+                      ? ` · Completed ${new Date(selectedDriver.safetyTrainingDate).toLocaleDateString()}`
+                      : ''}
+                  </div>
+                )}
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  disabled={safetyReviewSaving}
+                  onClick={handleSaveSafetyChecks}
+                >
+                  {safetyReviewSaving ? 'Saving…' : 'Save Safety Checks'}
+                </button>
               </div>
             )}
 

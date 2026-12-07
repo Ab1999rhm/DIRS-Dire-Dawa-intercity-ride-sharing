@@ -864,3 +864,48 @@ describe('Passenger-selected driver workflow', () => {
     expect(retryCancel.body.message).toBe('Ride already cancelled');
   });
 });
+
+describe('Admin driver safety checks', () => {
+  it('lets admins record audited background-check and training results only', async () => {
+    const driver = await Driver.findOne({ user: driverUser._id });
+
+    const updateResponse = await request(app)
+      .put(`/api/admin/safety/drivers/${driver._id}/checks`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        backgroundCheckStatus: 'cleared',
+        safetyTrainingCompleted: true
+      });
+
+    expect(updateResponse.statusCode).toBe(200);
+    expect(updateResponse.body.driver.backgroundCheckStatus).toBe('cleared');
+    expect(updateResponse.body.driver.backgroundCheckDate).toBeTruthy();
+    expect(updateResponse.body.driver.backgroundCheckReviewedAt).toBeTruthy();
+    expect(updateResponse.body.driver.backgroundCheckReviewedBy.firstName).toBe('Admin');
+    expect(updateResponse.body.driver.safetyTrainingCompleted).toBe(true);
+    expect(updateResponse.body.driver.safetyTrainingDate).toBeTruthy();
+    expect(updateResponse.body.driver.safetyTrainingReviewedAt).toBeTruthy();
+    expect(updateResponse.body.driver.safetyTrainingVerifiedBy.firstName).toBe('Admin');
+
+    const driversResponse = await request(app)
+      .get('/api/admin/drivers')
+      .set('Authorization', `Bearer ${adminToken}`);
+    const listedDriver = driversResponse.body.drivers.find(
+      item => String(item._id) === String(driver._id)
+    );
+    expect(listedDriver.backgroundCheckReviewedBy.firstName).toBe('Admin');
+    expect(listedDriver.safetyTrainingVerifiedBy.firstName).toBe('Admin');
+
+    const forbiddenUpdate = await request(app)
+      .put(`/api/admin/safety/drivers/${driver._id}/checks`)
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({ backgroundCheckStatus: 'failed' });
+    expect(forbiddenUpdate.statusCode).toBe(403);
+
+    const invalidUpdate = await request(app)
+      .put(`/api/admin/safety/drivers/${driver._id}/checks`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ backgroundCheckStatus: 'self_approved' });
+    expect(invalidUpdate.statusCode).toBe(400);
+  });
+});

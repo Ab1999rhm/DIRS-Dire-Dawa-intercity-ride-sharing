@@ -52,11 +52,23 @@ const driverSchema = new mongoose.Schema({
     default: 'pending'
   },
   backgroundCheckDate: Date,
+  backgroundCheckReviewedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
+  },
+  backgroundCheckReviewedAt: Date,
   safetyTrainingCompleted: {
     type: Boolean,
     default: false
   },
   safetyTrainingDate: Date,
+  safetyTrainingVerifiedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
+  },
+  safetyTrainingReviewedAt: Date,
   documents: {
     licensePhoto: { data: String, status: { type: String, default: 'pending' }, updatedAt: Date },
     librePhoto: { data: String, status: { type: String, default: 'pending' }, updatedAt: Date },

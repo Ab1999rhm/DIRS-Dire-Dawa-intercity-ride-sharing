@@ -391,6 +391,7 @@ export const adminAPI = {
   unblockUser: (userId) => api.put(`/admin/safety/users/${userId}/unblock`),
   // Safety Verification
   getPendingVerifications: () => api.get('/admin/safety/pending-verifications'),
+  updateDriverSafetyChecks: (driverId, checks) => api.put(`/admin/safety/drivers/${driverId}/checks`, checks),
   approveDriverVerification: (driverId, notes) => api.put(`/admin/safety/drivers/${driverId}/approve`, { notes }),
   rejectDriverVerification: (driverId, reason) => api.put(`/admin/safety/drivers/${driverId}/reject`, { reason }),
   // Emergency Services Integration

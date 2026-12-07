@@ -453,6 +453,8 @@ exports.getAllDrivers = asyncHandler(async (req, res) => {
 
   const drivers = await Driver.find(filter)
     .populate('user', 'firstName lastName phoneNumber email profilePhoto isOnline nationalId')
+    .populate('backgroundCheckReviewedBy', 'firstName lastName')
+    .populate('safetyTrainingVerifiedBy', 'firstName lastName')
     .sort({ createdAt: -1 })
     .skip((page - 1) * limit)
     .limit(parseInt(limit));
@@ -2612,6 +2614,58 @@ exports.getPendingVerifications = asyncHandler(async (req, res) => {
     .populate('user', 'firstName lastName phoneNumber email')
     .sort({ createdAt: -1 });
   res.json({ drivers });
+});
+
+exports.updateDriverSafetyChecks = asyncHandler(async (req, res) => {
+  const { driverId } = req.params;
+  const { backgroundCheckStatus, safetyTrainingCompleted } = req.body;
+  const updates = {};
+  const now = new Date();
+
+  if (Object.prototype.hasOwnProperty.call(req.body, 'backgroundCheckStatus')) {
+    if (!['pending', 'cleared', 'failed', 'not_required'].includes(backgroundCheckStatus)) {
+      return res.status(400).json({ error: 'Invalid background check status' });
+    }
+    updates.backgroundCheckStatus = backgroundCheckStatus;
+    updates.backgroundCheckDate = backgroundCheckStatus === 'pending' ? null : now;
+    updates.backgroundCheckReviewedBy = req.user._id;
+    updates.backgroundCheckReviewedAt = now;
+  }
+
+  if (Object.prototype.hasOwnProperty.call(req.body, 'safetyTrainingCompleted')) {
+    if (typeof safetyTrainingCompleted !== 'boolean') {
+      return res.status(400).json({ error: 'safetyTrainingCompleted must be a boolean' });
+    }
+    updates.safetyTrainingCompleted = safetyTrainingCompleted;
+    updates.safetyTrainingDate = safetyTrainingCompleted ? now : null;
+    updates.safetyTrainingVerifiedBy = req.user._id;
+    updates.safetyTrainingReviewedAt = now;
+  }
+
+  if (Object.keys(updates).length === 0) {
+    return res.status(400).json({ error: 'At least one safety check update is required' });
+  }
+
+  const driver = await Driver.findByIdAndUpdate(
+    driverId,
+    { $set: updates },
+    { new: true, runValidators: true }
+  )
+    .populate('backgroundCheckReviewedBy', 'firstName lastName')
+    .populate('safetyTrainingVerifiedBy', 'firstName lastName');
+
+  if (!driver) {
+    return res.status(404).json({ error: 'Driver not found' });
+  }
+
+  logger.info('Driver safety checks updated', {
+    driverId,
+    adminId: req.user._id,
+    backgroundCheckStatus: updates.backgroundCheckStatus,
+    safetyTrainingCompleted: updates.safetyTrainingCompleted
+  });
+
+  res.json({ message: 'Driver safety checks updated', driver });
 });
 
 exports.approveDriverVerification = asyncHandler(async (req, res) => {

@@ -63,6 +63,7 @@ router.put('/safety/users/:userId/unblock', protect, authorize('admin'), adminCo
 
 // Safety Verification
 router.get('/safety/pending-verifications', protect, authorize('admin'), adminController.getPendingVerifications);
+router.put('/safety/drivers/:driverId/checks', protect, authorize('admin'), adminController.updateDriverSafetyChecks);
 router.put('/safety/drivers/:driverId/approve', protect, authorize('admin'), adminController.approveDriverVerification);
 router.put('/safety/drivers/:driverId/reject', protect, authorize('admin'), adminController.rejectDriverVerification);
 
