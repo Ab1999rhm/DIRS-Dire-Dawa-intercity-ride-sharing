@@ -151,6 +151,8 @@ const AdminTariffs = () => {
     setSaving(true);
     try {
       const entries = Object.entries(tariffs);
+      const savedConfigIds = {};
+      const payloadsByKey = {};
       if (!zoneId) {
         throw new Error('Create a service zone before adding pricing configurations');
       }
@@ -165,19 +167,50 @@ const AdminTariffs = () => {
           minimumFare: tr.minimumFare,
           surgePricing: { enabled: surgeActive, multiplier: surgeMultiplier },
         };
+        payloadsByKey[key] = payload;
+        let response;
         if (configIds[key]) {
-          const res = await adminAPI.updatePricingConfig(configIds[key], payload);
-          setConfigs((prev) => prev.map((config) => (
-            config._id === configIds[key] ? res.data.config : config
-          )));
+          response = await adminAPI.updatePricingConfig(configIds[key], payload);
         } else {
-          const res = await adminAPI.createPricingConfig({ ...payload, zoneId });
-          const createdId = res.data?.config?._id;
-          if (!createdId) throw new Error('Pricing config was created without an ID');
-          setConfigIds(prev => ({ ...prev, [key]: createdId }));
-          setConfigs((prev) => [...prev, res.data.config]);
+          response = await adminAPI.createPricingConfig({ ...payload, zoneId });
         }
+
+        const savedConfig = response.data?.config;
+        if (!savedConfig?._id) {
+          throw new Error(`Tariff save response did not include a configuration for ${key}`);
+        }
+        savedConfigIds[key] = savedConfig._id;
       }
+
+      const refreshedResponse = await adminAPI.getPricingConfigs({ zoneId, limit: 1000 });
+      const refreshedConfigs = refreshedResponse.data?.configs;
+      if (!Array.isArray(refreshedConfigs)) {
+        throw new Error('Could not verify the saved tariffs. Refresh the page and try again.');
+      }
+
+      const verifiedConfigs = [];
+      for (const [key] of entries) {
+        const savedId = savedConfigIds[key];
+        const config = refreshedConfigs.find((item) => String(item._id) === String(savedId));
+        const expected = payloadsByKey[key];
+        const valuesMatch = config
+          && ['baseFare', 'perKmRate', 'perMinuteRate', 'minimumFare'].every(
+            (field) => Number(config[field]) === Number(expected[field])
+          )
+          && Boolean(config.surgePricing?.enabled) === expected.surgePricing.enabled
+          && Number(config.surgePricing?.multiplier) === Number(expected.surgePricing.multiplier);
+        if (!valuesMatch) {
+          throw new Error(`Saved tariff could not be verified for ${key}. Check the backend response and try again.`);
+        }
+        verifiedConfigs.push(config);
+      }
+
+      setConfigIds((prev) => ({ ...prev, ...savedConfigIds }));
+      setConfigs((prev) => {
+        const configsById = new Map(prev.map((config) => [String(config._id), config]));
+        verifiedConfigs.forEach((config) => configsById.set(String(config._id), config));
+        return Array.from(configsById.values());
+      });
       toast.success('Tariff configuration saved and applied to new fare quotes.');
     } catch (err) {
       toast.error(
@@ -204,10 +237,17 @@ const AdminTariffs = () => {
   const previewFare = (v, distKm = 5, durationMinutes = 10) => {
     const tr = tariffs[v];
     const surge = surgeActive ? surgeMultiplier : 1.0;
-    return Math.max(
-      (tr.baseFare + (distKm * tr.priceKm) + (durationMinutes * tr.perMinuteRate)) * surge,
-      tr.minimumFare
-    ).toFixed(0);
+    const baseFare = Number(tr.baseFare) || 0;
+    const distanceFare = distKm * (Number(tr.priceKm) || 0);
+    const timeFare = durationMinutes * (Number(tr.perMinuteRate) || 0);
+    const subtotal = baseFare + distanceFare + timeFare;
+    return {
+      baseFare,
+      distanceFare,
+      timeFare,
+      subtotal,
+      total: Math.max(subtotal * surge, Number(tr.minimumFare) || 0),
+    };
   };
 
   return (
@@ -344,10 +384,13 @@ const AdminTariffs = () => {
               <div style={{ textAlign: 'right' }}>
                 <div style={{ fontSize: 11, color: '#94a3b8' }}>5 km / 10 min preview</div>
                 <div style={{ fontSize: 18, fontWeight: 800, color: surgeActive ? '#f59e0b' : '#2563eb' }}>
-                  ETB {previewFare(key, 5)}
+                  ETB {previewFare(key, 5).total.toFixed(0)}
                   {surgeActive && <span style={{ fontSize: 11, marginLeft: 4, color: '#f59e0b' }}>⚡ surge</span>}
                 </div>
               </div>
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: -10, marginBottom: 14 }}>
+              ETB {vehicle.baseFare} + (5 × {vehicle.priceKm}) + (10 × {vehicle.perMinuteRate}) = ETB {previewFare(key, 5).subtotal.toFixed(2)} before surge/minimum
             </div>
 
             {[
