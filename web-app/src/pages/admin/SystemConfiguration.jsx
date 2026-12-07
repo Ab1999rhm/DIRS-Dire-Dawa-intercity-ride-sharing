@@ -12,6 +12,7 @@ import {
 import { useLanguage } from '../../context/LanguageContext';
 import { adminAPI } from '../../services/api';
 import { useToast } from '../../components/common/Toast';
+import { getAuditPerformerLabel } from './auditLogUtils';
 import './Admin.css';
 
 const opts = (arr) => arr.map(s => ({ v: s, l: s.replace(/_/g, ' ') }));
@@ -375,7 +376,7 @@ const SystemConfiguration = () => {
       case 'audit':
         return {
           title: `${item.action || '—'} ${item.entityType || ''}`.trim(),
-          sub: item.performedBy?.name || item.performedBy || 'System',
+          sub: getAuditPerformerLabel(item.performedBy),
           stats: [{ icon: <FaHistory />, text: fmtDateTime(item.timestamp) }],
         };
       case 'api':
