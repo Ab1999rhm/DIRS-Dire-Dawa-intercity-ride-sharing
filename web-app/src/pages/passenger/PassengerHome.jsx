@@ -1456,6 +1456,13 @@ const PassengerHome = () => {
                 <span>{t('passenger.completedTripsLabel', { count: driver.completedTrips })}</span>
                 {driver.currentArea && <span><FaMapMarkerAlt /> {driver.currentArea}</span>}
               </div>
+              {driver.recentReview?.comment && (
+                <div className="available-driver-review">
+                  <strong>{t('passenger.latestReview') || 'Latest passenger review'}</strong>
+                  <span><FaStar /> {Number(driver.recentReview.rating).toFixed(1)}/5</span>
+                  <p>{driver.recentReview.comment}</p>
+                </div>
+              )}
               <div className="available-driver-safety">
                 <span><FaUserShield /> {driver.safety?.verified
                   ? t('passenger.verifiedDriver') || 'Verified driver'

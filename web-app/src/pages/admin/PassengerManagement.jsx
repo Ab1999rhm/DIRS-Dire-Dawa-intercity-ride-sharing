@@ -11,6 +11,7 @@ import {
 import { useLanguage } from '../../context/LanguageContext';
 import { adminAPI } from '../../services/api';
 import { useToast } from '../../components/common/Toast';
+import { getRatingValue } from '../../utils/ratingDisplay';
 import './Admin.css';
 
 const PassengerManagement = () => {
@@ -268,10 +269,12 @@ const PassengerManagement = () => {
   };
 
   const getRating = (p) => {
-    if (typeof p.rating === 'number') return p.rating;
-    if (p.rating && typeof p.rating === 'object') return p.rating.average || 0;
-    return 0;
+    return getRatingValue(p) || 0;
   };
+  const ratedPassengers = passengers.filter((passenger) => getRatingValue(passenger) !== null);
+  const averagePassengerRating = ratedPassengers.length
+    ? (ratedPassengers.reduce((total, passenger) => total + getRating(passenger), 0) / ratedPassengers.length).toFixed(1)
+    : 'No ratings yet';
 
   const getStatus = (p) => {
     if (p.status) return p.status;
@@ -347,7 +350,7 @@ const PassengerManagement = () => {
           { icon: <FaUserCheck />, val: passengers.filter(p => getStatus(p) === 'active').length, label: t('admin.active') || 'Active', color: '#10b981' },
           { icon: <FaBan />, val: passengers.filter(p => getStatus(p) === 'suspended' || getStatus(p) === 'banned' || getStatus(p) === 'inactive').length, label: t('admin.suspended') || 'Suspended', color: '#ef4444' },
           { icon: <FaWallet />, val: `ETB ${passengers.reduce((a, p) => a + (p.walletBalance || 0), 0).toLocaleString()}`, label: t('admin.totalWalletBalance') || 'Total Balance', color: '#3b82f6' },
-          { icon: <FaStar />, val: passengers.length > 0 ? (passengers.reduce((a, p) => a + getRating(p), 0) / passengers.length).toFixed(1) : '0.0', label: t('admin.avgRating') || 'Avg Rating', color: '#f59e0b' },
+          { icon: <FaStar />, val: averagePassengerRating, label: t('admin.avgRating') || 'Avg Rating', color: '#f59e0b' },
         ].map((s, i) => (
           <div key={i} className="admin-stat-card" style={{ animationDelay: `${i * 0.1}s` }}>
             <div className="admin-stat-icon" style={{ background: `${s.color}12`, color: s.color }}>{s.icon}</div>
@@ -383,7 +386,7 @@ const PassengerManagement = () => {
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 12, fontWeight: 600, color: '#f59e0b' }}>
-                  <FaStar style={{ fontSize: 11 }} /> {getRating(passenger).toFixed(1)}
+                  <FaStar style={{ fontSize: 11 }} /> {getRating(passenger) ? getRating(passenger).toFixed(1) : 'No ratings yet'}
                 </span>
                 <span style={{ background: getPassengerStatusBg(getStatus(passenger)), color: getPassengerStatusColor(getStatus(passenger)), fontSize: 10, padding: '4px 10px', borderRadius: 12, fontWeight: 700, textTransform: 'capitalize' }}>{getStatus(passenger)}</span>
                 {passenger.fraudFlags > 0 && <span style={{ fontSize: 9, color: '#dc2626', display: 'flex', alignItems: 'center', gap: 2 }}><FaExclamationTriangle style={{ fontSize: 8 }} /> {passenger.fraudFlags}</span>}
@@ -520,7 +523,7 @@ const PassengerManagement = () => {
             </div>
             <div className="admin-stat-card">
               <div className="admin-stat-icon" style={{ background: 'rgba(139, 92, 246, 0.08)', color: '#8b5cf6' }}><FaStar /></div>
-              <div><div className="admin-stat-value">{passengers.length > 0 ? (passengers.reduce((acc, p) => acc + getRating(p), 0) / passengers.length).toFixed(1) : '0.0'}</div><div className="admin-stat-label">Avg Rating</div></div>
+              <div><div className="admin-stat-value">{averagePassengerRating}</div><div className="admin-stat-label">Avg Rating</div></div>
             </div>
           </div>
         </div>
@@ -560,10 +563,10 @@ const PassengerManagement = () => {
               <div className="driver-detail">
                 <div className="detail-row"><span className="detail-key">Name</span><span className="detail-val">{selectedPassenger.firstName} {selectedPassenger.lastName}</span></div>
                 <div className="detail-row"><span className="detail-key">Phone</span><span className="detail-val">{selectedPassenger.phoneNumber}</span></div>
-                <div className="detail-row"><span className="detail-key">Email</span><span className="detail-val">{selectedPassenger.email || 'N/A'}</span></div>
-                <div className="detail-row"><span className="detail-key">FAN (National ID)</span><span className="detail-val">{selectedPassenger.nationalId || 'N/A'}</span></div>
+                <div className="detail-row"><span className="detail-key">Email</span><span className="detail-val">{selectedPassenger.email || 'Not provided'}</span></div>
+                <div className="detail-row"><span className="detail-key">FAN (National ID)</span><span className="detail-val">{selectedPassenger.nationalId || 'Not provided'}</span></div>
                 <div className="detail-row"><span className="detail-key">Status</span><span className="detail-val" style={{ color: getPassengerStatusColor(getStatus(selectedPassenger)), fontWeight: 600 }}>{getStatus(selectedPassenger)}</span></div>
-                <div className="detail-row"><span className="detail-key">Rating</span><span className="detail-val">⭐ {getRating(selectedPassenger).toFixed(1)}</span></div>
+                <div className="detail-row"><span className="detail-key">Rating</span><span className="detail-val">{getRating(selectedPassenger) ? `⭐ ${getRating(selectedPassenger).toFixed(1)}` : 'No ratings yet'}</span></div>
                 <div className="detail-row"><span className="detail-key">Total Trips</span><span className="detail-val">{selectedPassenger.totalTrips || 0}</span></div>
                 <div className="detail-row"><span className="detail-key">Total Spent</span><span className="detail-val">ETB {(selectedPassenger.totalSpent || 0).toLocaleString()}</span></div>
                 <div className="detail-row"><span className="detail-key">Wallet Balance</span><span className="detail-val" style={{ color: '#10b981', fontWeight: 600 }}>ETB {(selectedPassenger.walletBalance || 0).toLocaleString()}</span></div>

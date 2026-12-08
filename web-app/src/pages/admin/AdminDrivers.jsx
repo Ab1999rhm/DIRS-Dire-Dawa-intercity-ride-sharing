@@ -6,6 +6,7 @@ import { adminAPI } from '../../services/api';
 import { EmptyStateIllustration } from '../../components/common/Backgrounds';
 import Badge, { StatusBadge } from '../../components/common/Badge';
 import { useToast } from '../../components/common/Toast';
+import { formatRating, getRatingValue } from '../../utils/ratingDisplay';
 import './Admin.css';
 
 const REJECTION_REASONS = [
@@ -272,7 +273,7 @@ const AdminDrivers = () => {
 
                 {/* Rating & Trips */}
                 <div style={{ display: 'flex', gap: 16, marginBottom: 14, fontSize: 12, color: 'var(--text-muted)' }}>
-                  <span><FaStar style={{ color: 'var(--warning, #f59e0b)' }} /> {driver.rating?.average?.toFixed(1) || '0.0'}</span>
+                  <span>{getRatingValue(driver) !== null && <FaStar style={{ color: 'var(--warning, #f59e0b)' }} />} {formatRating(driver)}</span>
                   <span>🚗 {driver.totalTrips || 0} trips</span>
                 </div>
 

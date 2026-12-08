@@ -65,6 +65,14 @@
 .available-driver-details span, .available-driver-safety span {
   display: inline-flex; align-items: center; gap: 5px;
 }
+.available-driver-review {
+  margin-top: 12px; padding: 10px 12px; border-radius: 10px;
+  background: var(--primary-50); color: var(--text-secondary); font-size: 12px;
+}
+.available-driver-review strong { color: var(--text); }
+.available-driver-review > span { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; }
+.available-driver-review > span svg { color: #f59e0b; }
+.available-driver-review p { margin: 6px 0 0; overflow-wrap: anywhere; }
 .available-driver-safety { padding-top: 10px; border-top: 1px solid var(--border-light); }
 .available-driver-safety svg { color: #059669; }
 .available-driver-select { width: 100%; margin-top: 14px; }

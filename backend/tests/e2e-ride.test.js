@@ -846,6 +846,7 @@ describe('Passenger-selected driver workflow', () => {
         serviceType: 'both',
         averageRating: 4.8,
         totalRatings: 12,
+        lastSeen: new Date(),
         currentLocation: {
           type: 'Point',
           coordinates,
@@ -884,6 +885,35 @@ describe('Passenger-selected driver workflow', () => {
     const selected = await createOnlineDriver('019', 'Mimi');
     const other = await createOnlineDriver('020', 'Hana');
     const farther = await createOnlineDriver('021', 'Sara', [42.1508, 9.6009]);
+    const Rating = require('../src/models/Rating');
+    await Rating.create([
+      {
+        trip: new mongoose.Types.ObjectId(),
+        rater: selectionPassenger._id,
+        ratee: selected.user._id,
+        rating: 4,
+        comment: 'Friendly driver',
+        createdAt: new Date('2026-01-01T00:00:00.000Z')
+      },
+      {
+        trip: new mongoose.Types.ObjectId(),
+        rater: selectionPassenger._id,
+        ratee: selected.user._id,
+        rating: 5,
+        comment: 'Latest passenger review',
+        createdAt: new Date('2026-02-01T00:00:00.000Z')
+      }
+    ]);
+
+    const adminDriversResponse = await request(app)
+      .get('/api/admin/drivers')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(adminDriversResponse.statusCode).toBe(200);
+    const selectedAdminDriver = adminDriversResponse.body.drivers.find(
+      driver => String(driver._id) === String(selected.driver._id)
+    );
+    expect(selectedAdminDriver.user.lastSeen).toBeDefined();
+    expect(selectedAdminDriver.createdAt).toBeDefined();
 
     const createResponse = await request(app)
       .post('/api/rides')
@@ -912,6 +942,10 @@ describe('Passenger-selected driver workflow', () => {
     expect(selectedSummary).toMatchObject({
       rating: 4.8,
       ratingCount: 12,
+      recentReview: {
+        rating: 5,
+        comment: 'Latest passenger review'
+      },
       completedTrips: 23,
       safety: {
         verified: true,

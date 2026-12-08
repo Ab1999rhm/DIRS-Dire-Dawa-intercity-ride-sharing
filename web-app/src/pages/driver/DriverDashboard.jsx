@@ -6,6 +6,7 @@ import { ridesAPI, paymentsAPI, vehiclesAPI, authAPI, sosAPI, reportAPI, notific
 import { placesAPI } from '../../services/api';
 import { Card } from '../../components/common';
 import { useToast } from '../../components/common/Toast';
+import { formatRating, getRatingValue } from '../../utils/ratingDisplay';
 import L from 'leaflet';
 import {
   FaCar, FaPowerOff, FaMapMarkerAlt, FaPhone, FaCheck, FaTimes,
@@ -788,7 +789,7 @@ const DriverDashboard = () => {
         {isOnline && (
           <div className="driver-online-stats">
             <span><FaMoneyBillWave /> ETB {earnings.today?.toFixed(0) || 0}</span>
-            <span><FaStar /> {stats.rating?.toFixed(1) || 'N/A'}</span>
+            <span>{getRatingValue({ rating: stats.rating }) !== null && <FaStar />} {formatRating({ rating: stats.rating })}</span>
           </div>
         )}
       </div>
@@ -1009,7 +1010,11 @@ const DriverDashboard = () => {
               </div>
               <div className="passenger-details">
                 <h4>{activeTrip.passenger?.firstName} {activeTrip.passenger?.lastName}</h4>
-                <div className="passenger-rating"><FaStar /> {activeTrip.passenger?.rating?.average?.toFixed(1) || 'N/A'}</div>
+                <div className="passenger-rating">
+                  {getRatingValue(activeTrip.passenger) !== null
+                    ? <><FaStar /> {formatRating(activeTrip.passenger)}</>
+                    : 'No ratings yet'}
+                </div>
               </div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 <button
@@ -1197,7 +1202,11 @@ const DriverDashboard = () => {
                   <div className="passenger-avatar">{ride.passenger?.firstName?.[0]}{ride.passenger?.lastName?.[0]}</div>
                   <div>
                     <h4>{ride.passenger?.firstName} {ride.passenger?.lastName}</h4>
-                    <div className="passenger-rating"><FaStar /> {ride.passenger?.rating?.average?.toFixed(1) || 'N/A'}</div>
+                    <div className="passenger-rating">
+                      {getRatingValue(ride.passenger) !== null
+                        ? <><FaStar /> {formatRating(ride.passenger)}</>
+                        : 'No ratings yet'}
+                    </div>
                   </div>
                 </div>
                 <div className="request-fare">

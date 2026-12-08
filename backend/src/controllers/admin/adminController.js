@@ -453,7 +453,7 @@ exports.getAllDrivers = asyncHandler(async (req, res) => {
   }
 
   const drivers = await Driver.find(filter)
-    .populate('user', 'firstName lastName phoneNumber email profilePhoto isOnline nationalId')
+    .populate('user', 'firstName lastName phoneNumber email profilePhoto isOnline nationalId lastSeen')
     .populate('backgroundCheckReviewedBy', 'firstName lastName')
     .populate('safetyTrainingVerifiedBy', 'firstName lastName')
     .sort({ createdAt: -1 })

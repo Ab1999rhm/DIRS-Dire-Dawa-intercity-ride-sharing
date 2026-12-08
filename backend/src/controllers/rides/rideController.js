@@ -4,6 +4,7 @@ const Driver = require('../../models/Driver');
 const Vehicle = require('../../models/Vehicle');
 const VehicleTrip = require('../../models/VehicleTrip');
 const Payment = require('../../models/Payment');
+const Rating = require('../../models/Rating');
 const User = require('../../models/User');
 const SuspiciousActivity = require('../../models/SuspiciousActivity');
 const { findNearbyDrivers } = require('../../services/rideMatchingService');
@@ -534,7 +535,37 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
   const nearbyDrivers = matchResult.drivers || [];
   const noDriverReason = matchResult.noDriverReason || null;
   const availableVehicles = matchResult.availableVehicles || [];
-  const availableDrivers = nearbyDrivers.map(toPublicDriverCandidate);
+  const driverUserIds = nearbyDrivers.map(({ driver }) => driver.user?._id).filter(Boolean);
+  const recentDriverReviews = driverUserIds.length > 0
+    ? await Rating.aggregate([
+      {
+        $match: {
+          ratee: { $in: driverUserIds },
+          comment: { $type: 'string', $regex: /\S/ }
+        }
+      },
+      { $sort: { createdAt: -1 } },
+      {
+        $group: {
+          _id: '$ratee',
+          review: {
+            $first: {
+              rating: '$rating',
+              comment: '$comment',
+              createdAt: '$createdAt'
+            }
+          }
+        }
+      }
+    ])
+    : [];
+  const recentReviewsByDriver = new Map(
+    recentDriverReviews.map(({ _id, review }) => [String(_id), review])
+  );
+  const availableDrivers = nearbyDrivers.map((candidate) => ({
+    ...toPublicDriverCandidate(candidate),
+    recentReview: recentReviewsByDriver.get(String(candidate.driver.user._id)) || null
+  }));
 
   logger.info('Ride request created', {
     rideRequestId: rideRequest._id,

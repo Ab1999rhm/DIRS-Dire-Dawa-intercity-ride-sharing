@@ -14,6 +14,7 @@ import {
 import { useLanguage } from '../../context/LanguageContext';
 import { adminAPI } from '../../services/api';
 import { useToast } from '../../components/common/Toast';
+import { getRatingValue } from '../../utils/ratingDisplay';
 import './Admin.css';
 
 const DriverManagement = () => {
@@ -226,12 +227,12 @@ const DriverManagement = () => {
   const suspendedCount = drivers.filter(d => d.status === 'suspended').length;
   const bannedCount = drivers.filter(d => d.status === 'banned').length;
   const getDriverRating = (d) => {
-    if (typeof d.rating === 'number') return d.rating;
-    if (d.rating?.average) return d.rating.average;
-    if (d.rating?.rating) return d.rating.rating;
-    return 0;
+    return getRatingValue(d);
   };
-  const avgRating = drivers.length > 0 ? (drivers.reduce((a, d) => a + getDriverRating(d), 0) / drivers.length).toFixed(1) : '0.0';
+  const ratedDrivers = drivers.filter((driver) => getDriverRating(driver) !== null);
+  const avgRating = ratedDrivers.length
+    ? (ratedDrivers.reduce((total, driver) => total + getDriverRating(driver), 0) / ratedDrivers.length).toFixed(1)
+    : 'No ratings yet';
   const totalTrips = drivers.reduce((a, d) => a + (d.totalTrips || 0), 0);
   const totalRevenue = drivers.reduce((a, d) => a + (d.totalEarnings || 0), 0);
 
@@ -453,7 +454,7 @@ const DriverManagement = () => {
   const exportCSV = () => {
     const headers = ['Name', 'Phone', 'Vehicle', 'Status', 'Rating', 'Total Trips', 'Total Earnings', 'Commission', 'Joined'];
     const rows = filteredDrivers.map(d => [
-      `${d.user?.firstName || d.firstName} ${d.user?.lastName || d.lastName}`, d.user?.phoneNumber || d.phoneNumber, `${d.vehicle?.make || ''} ${d.vehicle?.model || ''}`, d.status, d.rating || 0, d.totalTrips || 0, d.totalEarnings || 0, d.commissionPaid || 0, d.joinedAt || ''
+      `${d.user?.firstName || d.firstName} ${d.user?.lastName || d.lastName}`, d.user?.phoneNumber || d.phoneNumber, `${d.vehicle?.make || ''} ${d.vehicle?.model || ''}`, d.status, d.rating || 0, d.totalTrips || 0, d.totalEarnings || 0, d.commissionPaid || 0, d.createdAt || ''
     ]);
     const csv = [headers, ...rows].map(r => r.join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv' });
@@ -630,7 +631,7 @@ const DriverManagement = () => {
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 12, fontWeight: 600, color: '#f59e0b' }}>
-                      <FaStar style={{ fontSize: 11 }} /> {getDriverRating(driver).toFixed(1)}
+                      <FaStar style={{ fontSize: 11 }} /> {getDriverRating(driver)?.toFixed(1) || 'No ratings yet'}
                     </span>
                     <span style={{ background: getStatusBg(driver.status), color: getStatusColor(driver.status), fontSize: 10, padding: '4px 10px', borderRadius: 12, fontWeight: 700, textTransform: 'capitalize' }}>{driver.status}</span>
                     {driver.warnings > 0 && <span style={{ fontSize: 9, color: '#ef4444', display: 'flex', alignItems: 'center', gap: 2 }}><FaExclamationTriangle style={{ fontSize: 8 }} /> {driver.warnings}</span>}
@@ -790,11 +791,11 @@ const DriverManagement = () => {
                   <div className="admin-activity-info" style={{ flex: 1 }}>
                     <div className="admin-activity-text" style={{ fontWeight: 700 }}>{driver.user?.firstName || driver.firstName} {driver.user?.lastName || driver.lastName}</div>
                     <div style={{ display: 'flex', gap: 10, marginTop: 4, flexWrap: 'wrap', fontSize: 11, color: '#6b7280' }}>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 2 }}><FaStar style={{ color: '#f59e0b', fontSize: 9 }} /> {getDriverRating(driver).toFixed(1)}</span>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 2 }}><FaStar style={{ color: '#f59e0b', fontSize: 9 }} /> {getDriverRating(driver)?.toFixed(1) || 'No ratings yet'}</span>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 2 }}><FaCheckCircle style={{ color: '#10b981', fontSize: 9 }} /> {completionRate !== null ? `${completionRate}% completion` : 'No trips'}</span>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 2 }}><FaCar style={{ color: '#3b82f6', fontSize: 9 }} /> {driver.totalTrips || 0} trips</span>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 2 }}><FaTimesCircle style={{ color: '#ef4444', fontSize: 9 }} /> {driver.cancelledTrips || 0} cancelled</span>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 2 }}><FaClock style={{ color: '#6b7280', fontSize: 9 }} /> {driver.avgResponseTime || 'N/A'} min avg</span>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 2 }}><FaClock style={{ color: '#6b7280', fontSize: 9 }} /> {driver.avgResponseTime > 0 ? `${driver.avgResponseTime} min avg` : 'No response data yet'}</span>
                       {driver.complaints > 0 && <span style={{ color: '#ef4444', display: 'flex', alignItems: 'center', gap: 2 }}><FaEnvelope style={{ fontSize: 9 }} /> {driver.complaints} complaints</span>}
                       {driver.totalRatings > 0 && driver.rating < 3.5 && <span style={{ color: '#dc2626', fontWeight: 700 }}>LOW RATING</span>}
                     </div>
@@ -1053,7 +1054,7 @@ const DriverManagement = () => {
                   <h3 style={{ fontSize: 18, fontWeight: 700, margin: 0 }}>{selectedDriver.user?.firstName || selectedDriver.firstName} {selectedDriver.user?.lastName || selectedDriver.lastName}</h3>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
                     <span className="status-badge" style={{ background: getStatusBg(selectedDriver.status), color: getStatusColor(selectedDriver.status), fontSize: 10, padding: '2px 8px', borderRadius: 8, fontWeight: 600, textTransform: 'capitalize' }}>{selectedDriver.status}</span>
-                    <span style={{ fontSize: 11, color: '#f59e0b', display: 'flex', alignItems: 'center', gap: 2 }}><FaStar style={{ fontSize: 10 }} /> {getDriverRating(selectedDriver).toFixed(1)}</span>
+                    <span style={{ fontSize: 11, color: '#f59e0b', display: 'flex', alignItems: 'center', gap: 2 }}>{getDriverRating(selectedDriver) !== null && <FaStar style={{ fontSize: 10 }} />} {getDriverRating(selectedDriver)?.toFixed(1) || 'No ratings yet'}</span>
                     <span style={{ fontSize: 11, color: '#6b7280' }}>{selectedDriver.vehicle?.make} {selectedDriver.vehicle?.model}</span>
                   </div>
                 </div>
@@ -1069,12 +1070,12 @@ const DriverManagement = () => {
             {detailTab === 'overview' && (
               <div className="driver-detail">
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: '#f9fafb', marginBottom: 6 }}><span className="detail-key">Phone</span><span className="detail-val">{selectedDriver.user?.phoneNumber || selectedDriver.phoneNumber}</span></div>
-                <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: 'white', marginBottom: 6 }}><span className="detail-key">Vehicle</span><span className="detail-val">{selectedDriver.vehicle?.make} {selectedDriver.vehicle?.model} ({selectedDriver.vehicle?.type})</span></div>
+                <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: 'white', marginBottom: 6 }}><span className="detail-key">Vehicle</span><span className="detail-val">{selectedDriver.vehicle ? `${selectedDriver.vehicle.make} ${selectedDriver.vehicle.model} (${selectedDriver.vehicle.type})` : 'No vehicle registered'}</span></div>
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: '#f9fafb', marginBottom: 6 }}><span className="detail-key">Plate</span><span className="detail-val">{selectedDriver.vehicle?.plateNumber}</span></div>
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: 'white', marginBottom: 6 }}><span className="detail-key">Status</span><span className="detail-val" style={{ color: getStatusColor(selectedDriver.status), fontWeight: 600 }}>{selectedDriver.status}</span></div>
-                <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: '#f9fafb', marginBottom: 6 }}><span className="detail-key">Rating</span><span className="detail-val">⭐ {getDriverRating(selectedDriver).toFixed(1)}</span></div>
-                <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: 'white', marginBottom: 6 }}><span className="detail-key">Joined</span><span className="detail-val">{selectedDriver.joinedAt}</span></div>
-                <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: '#f9fafb', marginBottom: 6 }}><span className="detail-key">Last Active</span><span className="detail-val">{selectedDriver.lastActive || 'Never'}</span></div>
+                <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: '#f9fafb', marginBottom: 6 }}><span className="detail-key">Rating</span><span className="detail-val">{getDriverRating(selectedDriver) ? `⭐ ${getDriverRating(selectedDriver).toFixed(1)}` : 'No ratings yet'}</span></div>
+                <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: 'white', marginBottom: 6 }}><span className="detail-key">Joined</span><span className="detail-val">{selectedDriver.createdAt ? new Date(selectedDriver.createdAt).toLocaleDateString() : '—'}</span></div>
+                <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: '#f9fafb', marginBottom: 6 }}><span className="detail-key">Last Active</span><span className="detail-val">{selectedDriver.user?.lastSeen ? new Date(selectedDriver.user.lastSeen).toLocaleString() : 'No activity recorded'}</span></div>
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: 'white', marginBottom: 6 }}><span className="detail-key">Total Trips</span><span className="detail-val">{selectedDriver.totalTrips || 0}</span></div>
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: '#f9fafb', marginBottom: 6 }}><span className="detail-key">Completed</span><span className="detail-val">{selectedDriver.completedTrips || 0}</span></div>
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: 'white', marginBottom: 6 }}><span className="detail-key">Cancelled</span><span className="detail-val">{selectedDriver.cancelledTrips || 0}</span></div>
@@ -1176,16 +1177,16 @@ const DriverManagement = () => {
 
             {detailTab === 'performance' && (
               <div className="driver-detail">
-                <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: '#f9fafb', marginBottom: 6 }}><span className="detail-key">Rating</span><span className="detail-val">⭐ {getDriverRating(selectedDriver).toFixed(1)}</span></div>
+                <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: '#f9fafb', marginBottom: 6 }}><span className="detail-key">Rating</span><span className="detail-val">{getDriverRating(selectedDriver) ? `⭐ ${getDriverRating(selectedDriver).toFixed(1)}` : 'No ratings yet'}</span></div>
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: 'white', marginBottom: 6 }}><span className="detail-key">Total Trips</span><span className="detail-val">{selectedDriver.totalTrips || 0}</span></div>
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: '#f9fafb', marginBottom: 6 }}><span className="detail-key">Completed</span><span className="detail-val">{selectedDriver.completedTrips || 0}</span></div>
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: 'white', marginBottom: 6 }}><span className="detail-key">Cancelled</span><span className="detail-val">{selectedDriver.cancelledTrips || 0}</span></div>
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: '#f9fafb', marginBottom: 6 }}><span className="detail-key">Completion Rate</span><span className="detail-val">{selectedDriver.totalTrips > 0 ? ((selectedDriver.completedTrips / selectedDriver.totalTrips) * 100).toFixed(1) : 0}%</span></div>
-                <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: 'white', marginBottom: 6 }}><span className="detail-key">Avg Response Time</span><span className="detail-val">{selectedDriver.avgResponseTime || 'N/A'} min</span></div>
+                <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: 'white', marginBottom: 6 }}><span className="detail-key">Avg Response Time</span><span className="detail-val">{selectedDriver.avgResponseTime > 0 ? `${selectedDriver.avgResponseTime} min` : 'No data yet'}</span></div>
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: '#f9fafb', marginBottom: 6 }}><span className="detail-key">Complaints</span><span className="detail-val" style={{ color: (selectedDriver.complaints || 0) > 0 ? '#ef4444' : '#10b981' }}>{selectedDriver.complaints || 0}</span></div>
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: 'white', marginBottom: 6 }}><span className="detail-key">Warnings</span><span className="detail-val" style={{ color: (selectedDriver.warnings || 0) > 0 ? '#f59e0b' : '#10b981' }}>{selectedDriver.warnings || 0}</span></div>
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: '#f9fafb', marginBottom: 6 }}><span className="detail-key">Lost Item Reports</span><span className="detail-val">{selectedDriver.lostItemReports || 0}</span></div>
-                {(selectedDriver.rating || 0) < 3.5 && <div style={{ marginTop: 8, padding: 8, background: '#fef2f2', borderRadius: 6, border: '1px solid #fecaca' }}><span style={{ fontSize: 11, color: '#dc2626', fontWeight: 600 }}>Low Rating Flag - Driver requires attention</span></div>}
+                {selectedDriver.totalRatings > 0 && selectedDriver.rating < 3.5 && <div style={{ marginTop: 8, padding: 8, background: '#fef2f2', borderRadius: 6, border: '1px solid #fecaca' }}><span style={{ fontSize: 11, color: '#dc2626', fontWeight: 600 }}>Low Rating Flag - Driver requires attention</span></div>}
                 <div style={{ marginTop: 12 }}>
                   <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Completion Rate</div>
                   <div style={{ height: 8, borderRadius: 4, background: '#e5e7eb', overflow: 'hidden' }}>
@@ -1283,7 +1284,7 @@ const DriverManagement = () => {
             </div>
             <div className="driver-detail">
               <div className="detail-row"><span className="detail-key">Status</span><span className="detail-val" style={{ color: getStatusColor(selectedDriver.status) }}>{selectedDriver.status}</span></div>
-              <div className="detail-row"><span className="detail-key">Rating</span><span className="detail-val">⭐ {getDriverRating(selectedDriver).toFixed(1)}</span></div>
+              <div className="detail-row"><span className="detail-key">Rating</span><span className="detail-val">{getDriverRating(selectedDriver) ? `⭐ ${getDriverRating(selectedDriver).toFixed(1)}` : 'No ratings yet'}</span></div>
               <div className="detail-row"><span className="detail-key">Complaints</span><span className="detail-val">{selectedDriver.complaints || 0}</span></div>
             </div>
             <textarea value={suspendReason} onChange={e => setSuspendReason(e.target.value)} placeholder="Reason for suspension..." style={{ width: '100%', minHeight: 80, padding: 12, borderRadius: 10, border: '1px solid #e5e7eb', fontSize: 13, resize: 'vertical', marginTop: 12 }} />

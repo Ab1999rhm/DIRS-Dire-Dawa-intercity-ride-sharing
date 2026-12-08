@@ -12,6 +12,7 @@ import 'leaflet/dist/leaflet.css';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { adminAPI } from '../../services/api';
+import { formatRating, getRatingValue } from '../../utils/ratingDisplay';
 import './Admin.css';
 
 // Custom icons for map markers
@@ -433,8 +434,8 @@ const RealTimeMonitoring = () => {
                     <span style={{ color: driver.isAvailable ? '#10b981' : '#f59e0b' }}>
                       {driver.isAvailable ? 'Available' : 'Busy'}
                     </span><br />
-                    Rating: {driver.rating?.toFixed(1) || 'N/A'} ⭐<br />
-                    Vehicle: {driver.vehicleType || 'N/A'}
+                    Rating: {formatRating(driver)}<br />
+                    Vehicle: {driver.vehicleType || 'No active vehicle'}
                   </div>
                 </Popup>
               </Marker>
@@ -742,7 +743,7 @@ const RealTimeMonitoring = () => {
             <div className="admin-activity-info">
               <div className="admin-activity-text">{`${driver.firstName || ''} ${driver.lastName || ''}`}</div>
               <div className="admin-activity-time">
-                {driver.vehicleType || 'N/A'} • Rating: {(driver.rating || 0).toFixed(1)}
+                {driver.vehicleType || 'No active vehicle'} • Rating: {formatRating(driver)}
               </div>
             </div>
             <div className="status-badge" style={{
@@ -860,11 +861,11 @@ const RealTimeMonitoring = () => {
               </div>
               <div className="detail-row">
                 <span className="detail-key">{t('admin.vehicle')}</span>
-                <span className="detail-val">{selectedDriver.vehicleType || 'N/A'}</span>
+                <span className="detail-val">{selectedDriver.vehicleType || 'No active vehicle'}</span>
               </div>
               <div className="detail-row">
                 <span className="detail-key">{t('admin.rating')}</span>
-                <span className="detail-val">{selectedDriver.rating?.toFixed(1) || 'N/A'} ⭐</span>
+                <span className="detail-val">{getRatingValue(selectedDriver) !== null ? `⭐ ${formatRating(selectedDriver)}` : 'No ratings yet'}</span>
               </div>
               <div className="detail-row">
                 <span className="detail-key">{t('admin.location')}</span>
