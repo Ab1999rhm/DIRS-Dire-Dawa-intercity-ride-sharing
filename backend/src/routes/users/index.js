@@ -16,14 +16,17 @@ router.delete('/favorite-locations/:locationId', protect, userController.removeF
 
 // Active Announcements (for passengers and drivers)
 router.get('/content/announcements/active', protect, adminController.getActiveAnnouncements);
+router.post('/content/announcements/:id/dismiss', protect, adminController.dismissAnnouncement);
 router.post('/content/announcements/:id/track-view', protect, adminController.trackAnnouncementView);
 router.post('/content/announcements/:id/track-click', protect, adminController.trackAnnouncementClick);
 
 // Active In-App Content (for passengers and drivers)
 router.get('/content/in-app/active', protect, adminController.getActiveInAppContent);
+router.post('/content/in-app/:id/dismiss', protect, adminController.dismissInAppContent);
 router.post('/content/in-app/:id/track-view', protect, adminController.trackContentView);
 router.post('/content/in-app/:id/track-click', protect, adminController.trackContentClick);
 router.get('/content/promotions/active', protect, adminController.getActivePromotionsForUser);
+router.post('/content/promotions/:id/dismiss', protect, adminController.dismissPromotion);
 
 // Push Notification Tracking (for passengers and drivers)
 router.post('/content/push-notifications/:id/track-open', protect, adminController.trackNotificationOpen);

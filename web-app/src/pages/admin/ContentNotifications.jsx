@@ -21,6 +21,28 @@ const PROMO_AUDIENCE = [
   { v: 'specific_users', l: 'Specific Users' },
   { v: 'inactive_users', l: 'Inactive Users' },
 ];
+const modalStyleFields = [
+  { key: 'style.backgroundColor', label: 'Modal background', type: 'color', defaultValue: '#ffffff' },
+  { key: 'style.textColor', label: 'Text color', type: 'color', defaultValue: '#111827' },
+  { key: 'style.accentColor', label: 'Accent color', type: 'color', defaultValue: '#2563eb' },
+  { key: 'style.textAlign', label: 'Text alignment', type: 'select', options: [
+    { v: 'left', l: 'Left' },
+    { v: 'center', l: 'Center' },
+    { v: 'right', l: 'Right' }
+  ], defaultValue: 'left' },
+];
+
+const readField = (object, path) => path.split('.').reduce((value, key) => value?.[key], object);
+
+const writeField = (object, path, value) => {
+  const keys = path.split('.');
+  let current = object;
+  keys.slice(0, -1).forEach(key => {
+    current[key] = current[key] || {};
+    current = current[key];
+  });
+  current[keys[keys.length - 1]] = value;
+};
 
 const opts = (arr) => arr.map(s => ({ v: s, l: s.replace(/_/g, ' ') }));
 
@@ -90,12 +112,14 @@ const ContentNotifications = () => {
         { key: 'message', label: 'Message', type: 'textarea', required: true, placeholder: 'Notification message' },
         { key: 'targetAudience', label: 'Target Audience', type: 'select', options: AUDIENCE, defaultValue: 'all' },
         { key: 'scheduledFor', label: 'Schedule For (Optional)', type: 'datetime' },
+        ...modalStyleFields,
       ],
       editFields: [
         { key: 'title', label: 'Title', type: 'text' },
         { key: 'message', label: 'Message', type: 'textarea' },
         { key: 'targetAudience', label: 'Target Audience', type: 'select', options: AUDIENCE },
         { key: 'status', label: 'Status', type: 'select', options: opts(['draft', 'scheduled', 'sent', 'cancelled']) },
+        ...modalStyleFields,
       ],
     },
     announcements: {
@@ -111,6 +135,7 @@ const ContentNotifications = () => {
         { key: 'targetAudience', label: 'Target Audience', type: 'select', options: AUDIENCE, defaultValue: 'all' },
         { key: 'scheduledFor', label: 'Schedule For (Optional)', type: 'datetime' },
         { key: 'expirationDate', label: 'Expiration Date (Optional)', type: 'datetime' },
+        ...modalStyleFields,
       ],
       editFields: [
         { key: 'title', label: 'Title', type: 'text' },
@@ -118,6 +143,7 @@ const ContentNotifications = () => {
         { key: 'category', label: 'Category', type: 'select', options: opts(['maintenance', 'policy', 'feature', 'emergency', 'promotion', 'general']) },
         { key: 'targetAudience', label: 'Target Audience', type: 'select', options: AUDIENCE },
         { key: 'status', label: 'Status', type: 'select', options: opts(['draft', 'scheduled', 'active', 'expired', 'archived']) },
+        ...modalStyleFields,
       ],
     },
     promotions: {
@@ -136,6 +162,7 @@ const ContentNotifications = () => {
         { key: 'minFare', label: 'Min Fare (ETB)', type: 'number' },
         { key: 'usageLimit', label: 'Usage Limit (blank = unlimited)', type: 'number' },
         { key: 'targetAudience', label: 'Target Audience', type: 'select', options: PROMO_AUDIENCE, defaultValue: 'all' },
+        ...modalStyleFields,
       ],
       editFields: [
         { key: 'title', label: 'Title', type: 'text' },
@@ -144,6 +171,7 @@ const ContentNotifications = () => {
         { key: 'discountValue', label: 'Discount Value', type: 'number' },
         { key: 'validUntil', label: 'Valid Until', type: 'date' },
         { key: 'status', label: 'Status', type: 'select', options: opts(['draft', 'active', 'expired', 'disabled']) },
+        ...modalStyleFields,
       ],
     },
     email: {
@@ -193,19 +221,28 @@ const ContentNotifications = () => {
       deleteFn: adminAPI.deleteInAppContent,
       createFields: [
         { key: 'title', label: 'Title', type: 'text', required: true, placeholder: 'Content title' },
-        { key: 'type', label: 'Type', type: 'select', options: opts(['banner', 'carousel', 'popup', 'modal', 'bottom_sheet']), defaultValue: 'banner' },
+        { key: 'type', label: 'Display format', type: 'select', options: opts(['modal']), defaultValue: 'modal' },
         { key: 'displayLocation', label: 'Display Location', type: 'select', options: opts(['home', 'trips', 'profile', 'wallet', 'all']), defaultValue: 'home' },
         { key: 'description', label: 'Description', type: 'textarea' },
+        { key: 'imageUrl', label: 'Image URL (Optional)', type: 'text' },
+        { key: 'actionUrl', label: 'Action URL (Optional)', type: 'text' },
+        { key: 'actionButtonText', label: 'Action button text', type: 'text' },
         { key: 'targetAudience', label: 'Target Audience', type: 'select', options: AUDIENCE, defaultValue: 'all' },
         { key: 'priority', label: 'Priority (higher = first)', type: 'number' },
         { key: 'scheduledFor', label: 'Schedule For (Optional)', type: 'datetime' },
         { key: 'expirationDate', label: 'Expiration Date (Optional)', type: 'datetime' },
+        ...modalStyleFields,
       ],
       editFields: [
         { key: 'title', label: 'Title', type: 'text' },
-        { key: 'type', label: 'Type', type: 'select', options: opts(['banner', 'carousel', 'popup', 'modal', 'bottom_sheet']) },
+        { key: 'type', label: 'Display format', type: 'select', options: opts(['modal']) },
         { key: 'displayLocation', label: 'Display Location', type: 'select', options: opts(['home', 'trips', 'profile', 'wallet', 'all']) },
+        { key: 'description', label: 'Description', type: 'textarea' },
+        { key: 'imageUrl', label: 'Image URL (Optional)', type: 'text' },
+        { key: 'actionUrl', label: 'Action URL (Optional)', type: 'text' },
+        { key: 'actionButtonText', label: 'Action button text', type: 'text' },
         { key: 'status', label: 'Status', type: 'select', options: opts(['draft', 'scheduled', 'active', 'expired', 'archived']) },
+        ...modalStyleFields,
       ],
     },
     segments: {
@@ -373,7 +410,7 @@ const ContentNotifications = () => {
     cfg.createFields.forEach(f => {
       let v = formData[f.key];
       if (f.type === 'number' && v !== '' && v != null) v = Number(v);
-      if (v !== '' && v != null) payload[f.key] = v;
+      if (v !== '' && v != null) writeField(payload, f.key, v);
     });
     try {
       await cfg.createFn(payload);
@@ -389,10 +426,11 @@ const ContentNotifications = () => {
     const cfg = TAB_META[activeTab];
     const d = { ...item };
     cfg.editFields.forEach(f => {
-      const v = d[f.key];
+      const v = readField(item, f.key);
       if (f.type === 'datetime') d[f.key] = toDateTimeInput(v);
       else if (f.type === 'date') d[f.key] = toDateInput(v);
       else if (f.boolean) d[f.key] = v === undefined ? 'true' : String(v);
+      else d[f.key] = v ?? f.defaultValue ?? '';
     });
     setEditData(d);
     setShowEditModal(true);
@@ -405,7 +443,7 @@ const ContentNotifications = () => {
       let v = editData[f.key];
       if (f.boolean) v = v === 'true' || v === true;
       else if (f.type === 'number' && v !== '' && v != null) v = Number(v);
-      payload[f.key] = v;
+      writeField(payload, f.key, v);
     });
     try {
       await cfg.updateFn(selectedItem._id, payload);
@@ -571,6 +609,14 @@ const ContentNotifications = () => {
         <div key={f.key}>
           {label}
           <input type={f.type} value={value ?? ''} onChange={e => onChange(f.key, e.target.value)} placeholder={f.placeholder || ''} style={inputStyle} />
+        </div>
+      );
+    }
+    if (f.type === 'color') {
+      return (
+        <div key={f.key}>
+          {label}
+          <input type="color" value={value || f.defaultValue || '#ffffff'} onChange={e => onChange(f.key, e.target.value)} style={{ ...inputStyle, height: 46, padding: 5 }} />
         </div>
       );
     }

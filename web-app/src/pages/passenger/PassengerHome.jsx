@@ -2079,7 +2079,7 @@ const PassengerHome = () => {
           <FaBell />
         </button>
       </div>
-      <DashboardContent role={user?.role} />
+      <DashboardContent role={user?.role} userId={user?._id || user?.id} />
 
       <div className="passenger-map-container">
         <FlexibleMap

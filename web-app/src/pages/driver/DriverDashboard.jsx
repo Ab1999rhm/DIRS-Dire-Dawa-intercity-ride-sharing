@@ -780,7 +780,7 @@ const DriverDashboard = () => {
           </div>
         )}
       </div>
-      <DashboardContent role={user?.role} />
+      <DashboardContent role={user?.role} userId={user?._id || user?.id} />
 
       <div className="driver-online-row">
         <button className={`driver-online-toggle ${isOnline ? 'online' : 'offline'}`} onClick={toggleOnline}>

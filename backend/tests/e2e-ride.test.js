@@ -291,16 +291,30 @@ describe('Admin content delivery', () => {
       .get('/api/users/content/announcements/active')
       .set('Authorization', `Bearer ${driverToken}`);
     expect(driverAnnouncements.body.announcements.some(item => item.title === 'Driver-only announcement')).toBe(true);
+    const dismissAnnouncement = await request(app)
+      .post(`/api/users/content/announcements/${announcementResponse.body.announcement._id}/dismiss`)
+      .set('Authorization', `Bearer ${driverToken}`);
+    expect(dismissAnnouncement.statusCode).toBe(200);
+    const dismissedAnnouncements = await request(app)
+      .get('/api/users/content/announcements/active')
+      .set('Authorization', `Bearer ${driverToken}`);
+    expect(dismissedAnnouncements.body.announcements.some(item => item.title === 'Driver-only announcement')).toBe(false);
 
     const inAppResponse = await request(app)
       .post('/api/admin/content/in-app')
       .set('Authorization', `Bearer ${adminToken}`)
       .send({
-        type: 'banner',
+        type: 'modal',
         title: 'Dashboard banner',
         description: 'Visible on home',
         displayLocation: 'all',
-        targetAudience: 'all'
+        targetAudience: 'all',
+        style: {
+          backgroundColor: '#fefefe',
+          textColor: '#123456',
+          accentColor: '#abcdef',
+          textAlign: 'center'
+        }
       });
     expect(inAppResponse.statusCode).toBe(200);
 
@@ -308,6 +322,20 @@ describe('Admin content delivery', () => {
       .get('/api/users/content/in-app/active?displayLocation=home')
       .set('Authorization', `Bearer ${passengerToken}`);
     expect(passengerInApp.body.content.some(item => item.title === 'Dashboard banner')).toBe(true);
+    expect(passengerInApp.body.content.find(item => item.title === 'Dashboard banner').style).toMatchObject({
+      backgroundColor: '#fefefe',
+      textColor: '#123456',
+      accentColor: '#abcdef',
+      textAlign: 'center'
+    });
+    const dismissInApp = await request(app)
+      .post(`/api/users/content/in-app/${inAppResponse.body.content._id}/dismiss`)
+      .set('Authorization', `Bearer ${passengerToken}`);
+    expect(dismissInApp.statusCode).toBe(200);
+    const dismissedInApp = await request(app)
+      .get('/api/users/content/in-app/active?displayLocation=home')
+      .set('Authorization', `Bearer ${passengerToken}`);
+    expect(dismissedInApp.body.content.some(item => item.title === 'Dashboard banner')).toBe(false);
 
     const promoResponse = await request(app)
       .post('/api/admin/content/promo-codes')
@@ -326,6 +354,14 @@ describe('Admin content delivery', () => {
       .get('/api/users/content/promotions/active')
       .set('Authorization', `Bearer ${passengerToken}`);
     expect(passengerPromotions.body.promoCodes.some(item => item.code === 'E2EDASH')).toBe(true);
+    const dismissPromotion = await request(app)
+      .post(`/api/users/content/promotions/${promoResponse.body.promoCode._id}/dismiss`)
+      .set('Authorization', `Bearer ${passengerToken}`);
+    expect(dismissPromotion.statusCode).toBe(200);
+    const dismissedPromotions = await request(app)
+      .get('/api/users/content/promotions/active')
+      .set('Authorization', `Bearer ${passengerToken}`);
+    expect(dismissedPromotions.body.promoCodes.some(item => item.code === 'E2EDASH')).toBe(false);
 
     const pushResponse = await request(app)
       .post('/api/admin/content/push-notifications')
@@ -333,7 +369,13 @@ describe('Admin content delivery', () => {
       .send({
         title: 'Service update',
         message: 'A push message',
-        targetAudience: 'passengers'
+        targetAudience: 'passengers',
+        style: {
+          backgroundColor: '#fefefe',
+          textColor: '#123456',
+          accentColor: '#abcdef',
+          textAlign: 'right'
+        }
       });
     expect(pushResponse.statusCode).toBe(200);
     const savedPush = await Notification.findOne({
@@ -344,6 +386,16 @@ describe('Admin content delivery', () => {
     expect(savedPush).not.toBeNull();
     expect(savedPush.title).toBe('Service update');
     expect(savedPush.data.campaignId.toString()).toBe(pushResponse.body.notification._id);
+    expect(savedPush.data.style).toMatchObject({ accentColor: '#abcdef', textAlign: 'right' });
+    const unreadNotifications = await request(app)
+      .get('/api/notifications?unreadOnly=true')
+      .set('Authorization', `Bearer ${passengerToken}`);
+    const deliveredPush = unreadNotifications.body.notifications.find(item => String(item._id) === String(savedPush._id));
+    expect(deliveredPush).toBeDefined();
+    const readPush = await request(app)
+      .put(`/api/notifications/${savedPush._id}/read`)
+      .set('Authorization', `Bearer ${passengerToken}`);
+    expect(readPush.statusCode).toBe(200);
   });
 
   it('exports report data as CSV instead of JSON-shaped text', async () => {
@@ -587,6 +639,13 @@ describe('End-to-End Ride Lifecycle', () => {
       .set('Authorization', `Bearer ${adminToken}`);
     expect(adminTripDetail.statusCode).toBe(200);
     expect(adminTripDetail.body.trip.vehicle.vehicleType).toBe('car');
+    expect(adminTripDetail.body.trip.driverAverageRating).toBe(5);
+    const adminTrips = await request(app)
+      .get(`/api/admin/trips?limit=100`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(adminTrips.statusCode).toBe(200);
+    const ratedTrip = adminTrips.body.trips.find(trip => String(trip._id) === String(tripId));
+    expect(ratedTrip.driverAverageRating).toBe(5);
 
     const invalidRefund = await request(app)
       .post(`/api/admin/trips/${tripId}/refund`)

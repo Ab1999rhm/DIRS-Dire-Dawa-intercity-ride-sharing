@@ -81,18 +81,9 @@ const TripManagement = () => {
     const from = pickup.address || trip.from || 'Unknown';
     const to = dropoff.address || trip.to || 'Unknown';
     const status = trip.status || 'unknown';
-    const ratingRef = trip.driverRating;
-    let driverRating = 0;
-    if (typeof ratingRef === 'number') {
-      driverRating = ratingRef;
-    } else if (ratingRef?.rating) {
-      driverRating = ratingRef.rating;
-    } else if (ratingRef?.average || ratingRef?.score) {
-      driverRating = ratingRef.average || ratingRef.score;
-    } else if (driverUser.averageRating) {
-      driverRating = driverUser.averageRating;
-    }
-    driverRating = Number(driverRating) || 0;
+    const ratingValue = trip.driverAverageRating ?? driverUser.averageRating;
+    const parsedRating = Number(ratingValue);
+    const driverRating = Number.isFinite(parsedRating) && parsedRating > 0 ? parsedRating : null;
     return {
       ...trip,
       id: trip._id || trip.id,
@@ -455,7 +446,7 @@ const TripManagement = () => {
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 12, fontWeight: 600, color: '#f59e0b' }}>
-                  <FaStar style={{ fontSize: 11 }} /> {trip.driverRating?.toFixed(1) || '0.0'}
+                  <FaStar style={{ fontSize: 11 }} /> {trip.driverRating?.toFixed(1) || 'N/A'}
                 </span>
                 <span style={{ background: `${getTripStatusColor(trip.status)}15`, color: getTripStatusColor(trip.status), fontSize: 10, padding: '4px 10px', borderRadius: 12, fontWeight: 700, textTransform: 'capitalize' }}>{trip.status?.replace('_', ' ')}</span>
               </div>
@@ -544,7 +535,7 @@ const TripManagement = () => {
               </div>
               <div className="detail-row">
                 <span className="detail-key">{t('admin.rating')}</span>
-                <span className="detail-val">{selectedTrip.driverRating?.toFixed(1) || 0} ⭐</span>
+                <span className="detail-val">{selectedTrip.driverRating?.toFixed(1) || 'N/A'} ⭐</span>
               </div>
               <div style={{ display: 'flex', gap: 8, marginTop: 16, flexWrap: 'wrap' }}>
                 <button className="driver-action-btn driver-btn-view" onClick={() => { setShowTripDetailModal(false); setShowFareAdjustmentModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#3b82f6', color: 'white', fontWeight: 600 }}><FaEdit style={{ fontSize: 10 }} /> {t('admin.adjustFare') || 'Adjust Fare'}</button>

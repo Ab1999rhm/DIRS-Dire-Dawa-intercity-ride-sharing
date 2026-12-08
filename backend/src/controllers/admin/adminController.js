@@ -28,6 +28,30 @@ const dateQ = (startDate, endDate) => {
   const f = buildDateFilter(startDate, endDate);
   return f ? { createdAt: f } : {};
 };
+const getRatingStatsByRatee = async (rateeIds) => {
+  const ids = [...new Map(rateeIds.filter(Boolean).map(id => [id.toString(), id])).values()];
+  if (!ids.length) return new Map();
+  const aggregates = await Rating.aggregate([
+    { $match: { ratee: { $in: ids } } },
+    { $group: { _id: '$ratee', averageRating: { $avg: '$rating' }, totalRatings: { $sum: 1 } } }
+  ]);
+  return new Map(aggregates.map(result => [result._id.toString(), result]));
+};
+
+const getDriverRating = (driverProfile, driverUser, ratingsByRatee) => {
+  const ratings = [
+    ratingsByRatee.get(driverUser?._id?.toString()),
+    ratingsByRatee.get(driverProfile?._id?.toString())
+  ].filter(Boolean);
+  const totalRatings = ratings.reduce((sum, item) => sum + item.totalRatings, 0);
+  if (totalRatings) {
+    const weightedAverage = ratings.reduce((sum, item) => sum + item.averageRating * item.totalRatings, 0) / totalRatings;
+    return Number(weightedAverage.toFixed(1));
+  }
+  const cachedRating = Number(driverUser?.averageRating);
+  return Number.isFinite(cachedRating) && cachedRating > 0 ? Number(cachedRating.toFixed(1)) : null;
+};
+
 const Ticket = require('../../models/Ticket');
 const SupportChat = require('../../models/SupportChat');
 const FAQ = require('../../models/FAQ');
@@ -743,18 +767,33 @@ exports.getAllTrips = asyncHandler(async (req, res) => {
 
   const vehicleTrips = await VehicleTrip.find(vehicleTripQuery)
     .populate('vehicle', 'make model plateNumber vehicleType')
-    .populate('driver', 'firstName lastName phoneNumber')
+    .populate('driver', 'firstName lastName phoneNumber averageRating totalRatings')
     .populate('passengers', 'passenger selectedSeats estimatedFare status')
     .sort({ createdAt: -1 })
     .skip((page - 1) * limit)
     .limit(parseInt(limit));
 
+  const ratingsByRatee = await getRatingStatsByRatee([
+    ...trips.flatMap(trip => [trip.driver?._id, trip.driver?.user?._id]),
+    ...vehicleTrips.map(trip => trip.driver?._id)
+  ]);
+  const tripsWithDriverRating = trips.map(trip => {
+    const tripData = trip.toObject();
+    tripData.driverAverageRating = getDriverRating(trip.driver, trip.driver?.user, ratingsByRatee);
+    return tripData;
+  });
+  const vehicleTripsWithDriverRating = vehicleTrips.map(trip => {
+    const tripData = trip.toObject();
+    tripData.driverAverageRating = getDriverRating(null, trip.driver, ratingsByRatee);
+    return tripData;
+  });
+
   const total = await Trip.countDocuments(query);
   const totalVehicleTrips = await VehicleTrip.countDocuments(vehicleTripQuery);
 
   res.json({
-    trips,
-    vehicleTrips,
+    trips: tripsWithDriverRating,
+    vehicleTrips: vehicleTripsWithDriverRating,
     total,
     totalVehicleTrips,
     page: parseInt(page),
@@ -1142,21 +1181,27 @@ exports.getTripDetails = asyncHandler(async (req, res) => {
   // Try Trip first
   let trip = await Trip.findById(req.params.tripId)
     .populate('passenger', 'firstName lastName phoneNumber')
-    .populate({ path: 'driver', populate: { path: 'user', select: 'firstName lastName phoneNumber' } })
+    .populate({ path: 'driver', populate: { path: 'user', select: 'firstName lastName phoneNumber averageRating totalRatings' } })
     .populate('vehicle', 'make model plateNumber vehicleType color capacity');
   
   // If not found, try VehicleTrip
   if (!trip) {
     const vehicleTrip = await VehicleTrip.findById(req.params.tripId)
       .populate('vehicle', 'make model plateNumber vehicleType')
-      .populate('driver', 'firstName lastName phoneNumber')
+      .populate('driver', 'firstName lastName phoneNumber averageRating totalRatings')
       .populate('passengers', 'passenger selectedSeats estimatedFare status');
     if (vehicleTrip) {
-      return res.json({ type: 'vehicleTrip', vehicleTrip });
+      const ratingsByRatee = await getRatingStatsByRatee([vehicleTrip.driver?._id]);
+      const vehicleTripData = vehicleTrip.toObject();
+      vehicleTripData.driverAverageRating = getDriverRating(null, vehicleTrip.driver, ratingsByRatee);
+      return res.json({ type: 'vehicleTrip', vehicleTrip: vehicleTripData });
     }
     return res.status(404).json({ message: 'Trip not found' });
   }
-  res.json({ type: 'trip', trip });
+  const ratingsByRatee = await getRatingStatsByRatee([trip.driver?._id, trip.driver?.user?._id]);
+  const tripData = trip.toObject();
+  tripData.driverAverageRating = getDriverRating(trip.driver, trip.driver?.user, ratingsByRatee);
+  res.json({ type: 'trip', trip: tripData });
 });
 
 exports.adjustFare = asyncHandler(async (req, res) => {
@@ -5217,11 +5262,11 @@ exports.getCompetitorAnalysis = asyncHandler(async (req, res) => {
 
 exports.createPushNotification = asyncHandler(async (req, res) => {
   const { title, message, targetAudience, targetUsers, targetLocation, scheduledFor, 
-          recurringSchedule, templateId, isRich, imageUrl, actionUrl, actionButtonText } = req.body;
+          recurringSchedule, templateId, isRich, imageUrl, actionUrl, actionButtonText, style } = req.body;
   
   const notification = await PushNotification.create({
     title, message, targetAudience, targetUsers, targetLocation, scheduledFor,
-    recurringSchedule, templateId, isRich, imageUrl, actionUrl, actionButtonText,
+    recurringSchedule, templateId, isRich, imageUrl, actionUrl, actionButtonText, style,
     status: scheduledFor ? 'scheduled' : 'sent',
     sentAt: scheduledFor ? null : new Date(),
     createdBy: req.user._id
@@ -5353,11 +5398,11 @@ exports.deleteNotificationTemplate = asyncHandler(async (req, res) => {
 
 exports.createAnnouncement = asyncHandler(async (req, res) => {
   const { title, message, category, targetAudience, targetUsers, targetLocation,
-          scheduledFor, expirationDate, isPinned, pinOrder, imageUrl, actionUrl, actionButtonText } = req.body;
+          scheduledFor, expirationDate, isPinned, pinOrder, imageUrl, actionUrl, actionButtonText, style } = req.body;
   
   const announcement = await Announcement.create({
     title, message, category, targetAudience, targetUsers, targetLocation,
-    scheduledFor, expirationDate, isPinned, pinOrder, imageUrl, actionUrl, actionButtonText,
+    scheduledFor, expirationDate, isPinned, pinOrder, imageUrl, actionUrl, actionButtonText, style,
     status: scheduledFor ? 'scheduled' : 'active',
     createdBy: req.user._id
   });
@@ -5393,7 +5438,8 @@ exports.getAnnouncement = asyncHandler(async (req, res) => {
 exports.getActiveAnnouncements = asyncHandler(async (req, res) => {
   const now = new Date();
   const announcements = await Announcement.find({
-    status: 'active',
+    status: { $in: ['active', 'scheduled'] },
+    dismissedBy: { $ne: req.user._id },
     $and: [
       { $or: [{ scheduledFor: null }, { scheduledFor: { $lte: now } }] },
       { $or: [{ expirationDate: null }, { expirationDate: { $gt: now } }] },
@@ -5403,6 +5449,28 @@ exports.getActiveAnnouncements = asyncHandler(async (req, res) => {
     .sort({ isPinned: -1, pinOrder: 1, createdAt: -1 });
 
   res.json({ announcements });
+});
+
+const dismissContentItem = async (Model, id, userId) => {
+  if (!mongoose.Types.ObjectId.isValid(id)) return { found: false, invalid: true };
+  const updated = await Model.findOneAndUpdate(
+    { _id: id, dismissedBy: { $ne: userId } },
+    { $addToSet: { dismissedBy: userId }, $inc: { dismissCount: 1 } },
+    { new: true }
+  );
+  if (updated) return { found: true };
+  return { found: Boolean(await Model.exists({ _id: id })) };
+};
+
+const respondToDismissContent = async (Model, req, res) => {
+  const result = await dismissContentItem(Model, req.params.id, req.user._id);
+  if (result.invalid) return res.status(400).json({ error: 'Invalid content id' });
+  if (!result.found) return res.status(404).json({ error: 'Content not found' });
+  res.json({ message: 'Content dismissed' });
+};
+
+exports.dismissAnnouncement = asyncHandler(async (req, res) => {
+  await respondToDismissContent(Announcement, req, res);
 });
 
 exports.updateAnnouncement = asyncHandler(async (req, res) => {
@@ -5461,13 +5529,13 @@ exports.trackAnnouncementClick = asyncHandler(async (req, res) => {
 exports.createPromoCode = asyncHandler(async (req, res) => {
   const { code, title, description, discountType, discountValue, maxDiscountAmount,
           minFare, usageLimit, usagePerUser, validFrom, validUntil, targetAudience,
-          targetUsers, targetLocation, applicableVehicleTypes } = req.body;
+          targetUsers, targetLocation, applicableVehicleTypes, style } = req.body;
   
   const promoCode = await PromoCode.create({
     code: code.toUpperCase(),
     title, description, discountType, discountValue, maxDiscountAmount,
     minFare, usageLimit, usagePerUser, validFrom, validUntil, targetAudience,
-    targetUsers, targetLocation, applicableVehicleTypes,
+    targetUsers, targetLocation, applicableVehicleTypes, style,
     status: 'active',
     createdBy: req.user._id
   });
@@ -5817,12 +5885,12 @@ exports.deleteSMSTemplate = asyncHandler(async (req, res) => {
 exports.createInAppContent = asyncHandler(async (req, res) => {
   const { type, title, description, imageUrl, actionUrl, actionButtonText,
           displayLocation, targetAudience, targetSegment, targetUsers, priority,
-          scheduledFor, expirationDate, showForSeconds, dismissible, carouselItems } = req.body;
+          scheduledFor, expirationDate, showForSeconds, dismissible, carouselItems, style } = req.body;
   
   const content = await InAppContent.create({
     type, title, description, imageUrl, actionUrl, actionButtonText,
     displayLocation, targetAudience, targetSegment, targetUsers, priority,
-    scheduledFor, expirationDate, showForSeconds, dismissible, carouselItems,
+    scheduledFor, expirationDate, showForSeconds, dismissible, carouselItems, style,
     status: scheduledFor ? 'scheduled' : 'active',
     createdBy: req.user._id
   });
@@ -5850,7 +5918,8 @@ exports.getActiveInAppContent = asyncHandler(async (req, res) => {
   const { displayLocation } = req.query;
   const now = new Date();
   const query = {
-    status: 'active',
+    status: { $in: ['active', 'scheduled'] },
+    dismissedBy: { $ne: req.user._id },
     $and: [
       { $or: [{ scheduledFor: null }, { scheduledFor: { $lte: now } }] },
       { $or: [{ expirationDate: null }, { expirationDate: { $gt: now } }] },
@@ -5884,14 +5953,23 @@ exports.getActivePromotionsForUser = asyncHandler(async (req, res) => {
 
   const promoCodes = await PromoCode.find({
     status: 'active',
+    dismissedBy: { $ne: req.user._id },
     validFrom: { $lte: now },
     validUntil: { $gte: now },
     $or: audienceFilters
   })
-    .select('code title description discountType discountValue maxDiscountAmount minFare validUntil')
+    .select('code title description discountType discountValue maxDiscountAmount minFare validUntil style')
     .sort({ createdAt: -1 });
 
   res.json({ promoCodes });
+});
+
+exports.dismissPromotion = asyncHandler(async (req, res) => {
+  await respondToDismissContent(PromoCode, req, res);
+});
+
+exports.dismissInAppContent = asyncHandler(async (req, res) => {
+  await respondToDismissContent(InAppContent, req, res);
 });
 
 exports.updateInAppContent = asyncHandler(async (req, res) => {
@@ -6266,7 +6344,8 @@ async function sendPushNotificationToAudience(notification) {
       campaignId: notification._id,
       imageUrl: notification.imageUrl,
       actionUrl: notification.actionUrl,
-      actionButtonText: notification.actionButtonText
+      actionButtonText: notification.actionButtonText,
+      style: notification.style
     },
     'push'
   )));

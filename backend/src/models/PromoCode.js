@@ -90,6 +90,20 @@ const promoCodeSchema = new mongoose.Schema({
     type: Number,
     default: 0
   },
+  dismissCount: {
+    type: Number,
+    default: 0
+  },
+  style: {
+    backgroundColor: { type: String, default: '#ffffff', match: /^#[0-9a-fA-F]{6}$/ },
+    textColor: { type: String, default: '#111827', match: /^#[0-9a-fA-F]{6}$/ },
+    accentColor: { type: String, default: '#2563eb', match: /^#[0-9a-fA-F]{6}$/ },
+    textAlign: { type: String, enum: ['left', 'center', 'right'], default: 'left' }
+  },
+  dismissedBy: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User'
+  }],
   createdBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',

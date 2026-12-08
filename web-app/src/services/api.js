@@ -223,8 +223,11 @@ export const notificationsAPI = {
 
 export const userContentAPI = {
   announcements: () => api.get('/users/content/announcements/active'),
+  dismissAnnouncement: (id) => api.post(`/users/content/announcements/${id}/dismiss`),
   inApp: (displayLocation = 'home') => api.get('/users/content/in-app/active', { params: { displayLocation } }),
+  dismissInApp: (id) => api.post(`/users/content/in-app/${id}/dismiss`),
   promotions: () => api.get('/users/content/promotions/active'),
+  dismissPromotion: (id) => api.post(`/users/content/promotions/${id}/dismiss`),
 };
 
 export const sosAPI = {

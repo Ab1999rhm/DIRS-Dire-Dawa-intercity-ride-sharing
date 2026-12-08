@@ -62,6 +62,12 @@ const pushNotificationSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  style: {
+    backgroundColor: { type: String, default: '#ffffff', match: /^#[0-9a-fA-F]{6}$/ },
+    textColor: { type: String, default: '#111827', match: /^#[0-9a-fA-F]{6}$/ },
+    accentColor: { type: String, default: '#2563eb', match: /^#[0-9a-fA-F]{6}$/ },
+    textAlign: { type: String, enum: ['left', 'center', 'right'], default: 'left' }
+  },
   imageUrl: String,
   actionUrl: String,
   actionButtonText: String,
