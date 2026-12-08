@@ -15,6 +15,11 @@ import FlexibleMap from '../../components/common/FlexibleMap';
 import INTERCITY_DESTINATIONS_RAW from '../../constants/intercityDestinations';
 import { isWithinDireDawa } from '../../utils/rideLocation';
 import { getRideCancellationRequest } from '../../utils/rideCancellation';
+import {
+  parsePassengerBookingDraft,
+  passengerBookingDraftKey,
+  serializePassengerBookingDraft
+} from '../../utils/passengerBookingDraft';
 import { placesAPI, vehiclesAPI } from '../../services/api';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
@@ -185,6 +190,18 @@ const PassengerHome = () => {
   const { user, socket, tripStatusUpdate, rideAccepted, driverLocation, notifications } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
+  const bookingDraftKey = passengerBookingDraftKey(user?._id || user?.id);
+  const [vehicleCategoriesLoaded, setVehicleCategoriesLoaded] = useState(false);
+  const [restoredBookingDraftKey, setRestoredBookingDraftKey] = useState(null);
+  const hydratedBookingDraftKeyRef = useRef(null);
+  const clearBookingDraft = useCallback(() => {
+    if (!bookingDraftKey) return;
+    try {
+      localStorage.removeItem(bookingDraftKey);
+    } catch (error) {
+      console.error('Failed to clear passenger booking draft:', error);
+    }
+  }, [bookingDraftKey]);
 
   const [intraCityPlaces, setIntraCityPlaces] = useState(DIRE_DAWA_PLACES);
   const [intercityPlaces, setIntercityPlaces] = useState(INTERCITY_PLACES);
@@ -266,14 +283,121 @@ const PassengerHome = () => {
         if (!active) return;
         const categories = normalizeVehicleCategories(data?.categories || []);
         if (categories.length) setVehicleCategories(categories);
+        setVehicleCategoriesLoaded(true);
       })
       .catch((err) => {
         if (active) {
           toast.error(err.response?.data?.error || 'Could not load vehicle categories; showing standard types');
+          setVehicleCategoriesLoaded(true);
         }
       });
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (!bookingDraftKey || !vehicleCategoriesLoaded || hydratedBookingDraftKeyRef.current === bookingDraftKey) return;
+    const previousDraftKey = hydratedBookingDraftKeyRef.current;
+    hydratedBookingDraftKeyRef.current = bookingDraftKey;
+
+    if (previousDraftKey && previousDraftKey !== bookingDraftKey) {
+      setPickup('');
+      setDropoff('');
+      setPickupCoords(null);
+      setDropoffCoords(null);
+      setPickupPlaceId(null);
+      setDropoffPlaceId(null);
+      setRideType('intraCity');
+      setSelectedVehicle(null);
+      setPaymentMethod(user?.paymentMethod || 'cash');
+      setSelectedSeats([]);
+      setPassengersCount(1);
+      setScheduleEnabled(false);
+      setScheduledTime('');
+      setPromoCode('');
+      setBookingStep(1);
+    }
+
+    try {
+      const serializedDraft = localStorage.getItem(bookingDraftKey);
+      const draft = serializedDraft
+        ? parsePassengerBookingDraft(serializedDraft, vehicleCategories)
+        : null;
+      if (draft) {
+        setPickup(draft.pickup);
+        setDropoff(draft.dropoff);
+        setPickupCoords(draft.pickupCoords);
+        setDropoffCoords(draft.dropoffCoords);
+        setPickupPlaceId(draft.pickupPlaceId);
+        setDropoffPlaceId(draft.dropoffPlaceId);
+        setRideType(draft.rideType);
+        setSelectedVehicle(draft.selectedVehicle);
+        setPaymentMethod(draft.paymentMethod);
+        setSelectedSeats(draft.selectedSeats);
+        setPassengersCount(draft.passengersCount);
+        setScheduleEnabled(draft.scheduleEnabled);
+        setScheduledTime(draft.scheduledTime);
+        setPromoCode(draft.promoCode);
+        setBookingStep(draft.bookingStep);
+      } else if (serializedDraft) {
+        localStorage.removeItem(bookingDraftKey);
+      }
+    } catch (error) {
+      console.error('Failed to restore passenger booking draft:', error);
+    }
+    setRestoredBookingDraftKey(bookingDraftKey);
+  }, [bookingDraftKey, user?.paymentMethod, vehicleCategoriesLoaded, vehicleCategories]);
+
+  useEffect(() => {
+    if (
+      !bookingDraftKey
+      || restoredBookingDraftKey !== bookingDraftKey
+      || rideState !== 'idle'
+    ) return;
+
+    const serializedDraft = serializePassengerBookingDraft({
+      pickup,
+      dropoff,
+      pickupCoords,
+      dropoffCoords,
+      pickupPlaceId,
+      dropoffPlaceId,
+      rideType,
+      selectedVehicleId: selectedVehicle?.id || null,
+      bookingStep,
+      paymentMethod,
+      selectedSeats,
+      passengersCount,
+      scheduleEnabled,
+      scheduledTime,
+      promoCode
+    });
+
+    try {
+      if (serializedDraft) localStorage.setItem(bookingDraftKey, serializedDraft);
+      else localStorage.removeItem(bookingDraftKey);
+    } catch (error) {
+      console.error('Failed to save passenger booking draft:', error);
+    }
+  }, [
+    bookingDraftKey,
+    restoredBookingDraftKey,
+    rideState,
+    pickup,
+    dropoff,
+    pickupCoords,
+    dropoffCoords,
+    pickupPlaceId,
+    dropoffPlaceId,
+    rideType,
+    selectedVehicle?.id,
+    bookingStep,
+    paymentMethod,
+    selectedSeats,
+    passengersCount,
+    scheduleEnabled,
+    scheduledTime,
+    promoCode
+  ]);
 
   useEffect(() => {
     if (!selectedVehicle) return;
@@ -428,6 +552,7 @@ const PassengerHome = () => {
     ) {
       clearTimeout(driverRequestTimeoutRef.current);
       driverRequestTimeoutRef.current = null;
+      clearBookingDraft();
       setFoundDriverInfo(rideAccepted.driver || {
         name: rideAccepted.driverName || 'Driver',
         phone: rideAccepted.driverPhone || '',
@@ -446,7 +571,7 @@ const PassengerHome = () => {
         if (socket) socket.emit('join_trip', rideAccepted.tripId);
       }
     }
-  }, [rideAccepted, activeRide, rideState, socket, paymentMethod]);
+  }, [rideAccepted, activeRide, rideState, socket, paymentMethod, clearBookingDraft]);
 
   useEffect(() => {
     if (!activeRide?._id || !socket) return undefined;
@@ -471,6 +596,7 @@ const PassengerHome = () => {
         const active = trips.find((t) => ['driver_arriving', 'driver_arrived', 'in_progress'].includes(t.status));
         if (!active) return;
 
+        clearBookingDraft();
         const rawDriver = active.driver || {};
         const du = rawDriver.user || {};
         setActiveRide(active);
@@ -511,7 +637,7 @@ const PassengerHome = () => {
     };
     restoreActiveRide();
     return () => { cancelled = true; };
-  }, [socket]);
+  }, [socket, clearBookingDraft]);
 
   useEffect(() => {
     if (
@@ -609,6 +735,7 @@ const PassengerHome = () => {
   }, [rideState]);
 
   const resetBookingState = () => {
+    clearBookingDraft();
     setRideState('idle');
     setBookingStep(1);
     setActiveRide(null);
@@ -960,6 +1087,8 @@ const PassengerHome = () => {
         selectedSeats: selectedSeats.length > 0 ? selectedSeats : undefined,
         scheduledTime: scheduleEnabled ? scheduledTime : undefined,
       });
+
+      clearBookingDraft();
 
       // Normalize: axios returns { data: { rideRequest, nearbyDriversCount } }
       const rideResponse = rideData?.data || rideData;
