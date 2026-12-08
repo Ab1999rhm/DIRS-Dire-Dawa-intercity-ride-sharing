@@ -1112,6 +1112,14 @@ describe('Passenger-selected driver workflow', () => {
         rating: 5,
         comment: 'Latest passenger review',
         createdAt: new Date('2026-02-01T00:00:00.000Z')
+      },
+      {
+        trip: new mongoose.Types.ObjectId(),
+        rater: selectionPassenger._id,
+        ratee: selected.driver._id,
+        rating: 3,
+        comment: 'Legacy driver profile review',
+        createdAt: new Date('2026-01-15T00:00:00.000Z')
       }
     ]);
 
@@ -1150,8 +1158,8 @@ describe('Passenger-selected driver workflow', () => {
       driver => String(driver.driverId) === String(selected.driver._id)
     );
     expect(selectedSummary).toMatchObject({
-      rating: 4.8,
-      ratingCount: 12,
+      rating: 4,
+      ratingCount: 3,
       recentReview: {
         rating: 5,
         comment: 'Latest passenger review'

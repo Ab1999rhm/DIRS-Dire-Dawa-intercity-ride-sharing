@@ -535,37 +535,74 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
   const nearbyDrivers = matchResult.drivers || [];
   const noDriverReason = matchResult.noDriverReason || null;
   const availableVehicles = matchResult.availableVehicles || [];
-  const driverUserIds = nearbyDrivers.map(({ driver }) => driver.user?._id).filter(Boolean);
-  const recentDriverReviews = driverUserIds.length > 0
-    ? await Rating.aggregate([
-      {
-        $match: {
-          ratee: { $in: driverUserIds },
-          comment: { $type: 'string', $regex: /\S/ }
+  const driverRateeIds = nearbyDrivers.flatMap(({ driver }) => [
+    driver.user?._id,
+    driver._id
+  ]).filter(Boolean);
+  const [driverRatingStats, recentDriverReviews] = driverRateeIds.length > 0
+    ? await Promise.all([
+      Rating.aggregate([
+        { $match: { ratee: { $in: driverRateeIds } } },
+        {
+          $group: {
+            _id: '$ratee',
+            averageRating: { $avg: '$rating' },
+            totalRatings: { $sum: 1 }
+          }
         }
-      },
-      { $sort: { createdAt: -1 } },
-      {
-        $group: {
-          _id: '$ratee',
-          review: {
-            $first: {
-              rating: '$rating',
-              comment: '$comment',
-              createdAt: '$createdAt'
+      ]),
+      Rating.aggregate([
+        {
+          $match: {
+            ratee: { $in: driverRateeIds },
+            comment: { $type: 'string', $regex: /\S/ }
+          }
+        },
+        { $sort: { createdAt: -1 } },
+        {
+          $group: {
+            _id: '$ratee',
+            review: {
+              $first: {
+                rating: '$rating',
+                comment: '$comment',
+                createdAt: '$createdAt'
+              }
             }
           }
         }
-      }
+      ])
     ])
-    : [];
+    : [[], []];
+  const ratingStatsByRatee = new Map(
+    driverRatingStats.map(stats => [String(stats._id), stats])
+  );
   const recentReviewsByDriver = new Map(
     recentDriverReviews.map(({ _id, review }) => [String(_id), review])
   );
-  const availableDrivers = nearbyDrivers.map((candidate) => ({
-    ...toPublicDriverCandidate(candidate),
-    recentReview: recentReviewsByDriver.get(String(candidate.driver.user._id)) || null
-  }));
+  const availableDrivers = nearbyDrivers.map((candidate) => {
+    const rateeKeys = [...new Set(
+      [candidate.driver.user?._id, candidate.driver._id].filter(Boolean).map(String)
+    )];
+    const driverRatings = rateeKeys
+      .map(key => ratingStatsByRatee.get(key))
+      .filter(Boolean);
+    const totalRatings = driverRatings.reduce((total, stats) => total + stats.totalRatings, 0);
+    const rating = totalRatings
+      ? driverRatings.reduce((total, stats) => total + stats.averageRating * stats.totalRatings, 0) / totalRatings
+      : Number(candidate.driver.user?.averageRating) || 0;
+    const latestReview = rateeKeys
+      .map(key => recentReviewsByDriver.get(key))
+      .filter(Boolean)
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0] || null;
+
+    return {
+      ...toPublicDriverCandidate(candidate),
+      rating: Number(rating.toFixed(1)),
+      ratingCount: totalRatings || Number(candidate.driver.user?.totalRatings) || 0,
+      recentReview: latestReview
+    };
+  });
 
   logger.info('Ride request created', {
     rideRequestId: rideRequest._id,
