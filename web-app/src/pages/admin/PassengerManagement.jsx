@@ -145,8 +145,9 @@ const PassengerManagement = () => {
   };
 
   const handleProcessRefund = async () => {
-    if (!refundAmount || !refundReason) {
-      toast.error('Please provide amount and reason');
+    const amount = Number(refundAmount);
+    if (!Number.isFinite(amount) || amount <= 0 || !refundReason.trim()) {
+      toast.error('Enter a positive refund amount and reason');
       return;
     }
     try {
@@ -157,7 +158,7 @@ const PassengerManagement = () => {
       setRefundReason('');
       fetchPassengers();
     } catch (err) {
-      toast.error('Failed to process refund');
+      toast.error(err.response?.data?.error || err.response?.data?.message || 'Failed to process refund');
     }
   };
 
@@ -773,7 +774,7 @@ const PassengerManagement = () => {
               <div className="detail-row"><span className="detail-key">Current Balance</span><span className="detail-val" style={{ color: '#10b981', fontWeight: 600 }}>ETB {(selectedPassenger.walletBalance || 0).toLocaleString()}</span></div>
               <div style={{ marginTop: 16 }}>
                 <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 8, color: 'var(--text-primary)' }}>Refund Amount (ETB)</label>
-                <input type="number" value={refundAmount} onChange={e => setRefundAmount(e.target.value)} placeholder="0.00" style={{ width: '100%', padding: 12, borderRadius: 10, border: '2px solid var(--border-light)', fontSize: 14, background: 'var(--bg-secondary)', color: 'var(--text-primary)' }} />
+                <input type="number" min="0.01" step="0.01" value={refundAmount} onChange={e => setRefundAmount(e.target.value)} placeholder="0.00" style={{ width: '100%', padding: 12, borderRadius: 10, border: '2px solid var(--border-light)', fontSize: 14, background: 'var(--bg-secondary)', color: 'var(--text-primary)' }} />
               </div>
               <div style={{ marginTop: 16 }}>
                 <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 8, color: 'var(--text-primary)' }}>Reason for Refund</label>

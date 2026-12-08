@@ -10,6 +10,7 @@ import {
 import { useLanguage } from '../../context/LanguageContext';
 import { adminAPI } from '../../services/api';
 import { useToast } from '../../components/common/Toast';
+import { getAnalyticsPayload } from '../../utils/analyticsData';
 import './Admin.css';
 
 const EmptyRow = ({ style }) => (
@@ -84,15 +85,9 @@ const AnalyticsReporting = () => {
     try {
       const params = { period: filterPeriod, ...getPeriodRange(filterPeriod) };
 
-      const ok = (res, key) => {
-        const d = res?.data;
-        if (!d || (Array.isArray(d) && d.length === 0) || (typeof d === 'object' && !Array.isArray(d) && Object.keys(d).length === 0)) return null;
-        if (key && !Object.prototype.hasOwnProperty.call(d, key)) return null;
-        return d;
-      };
       const failures = [];
       const load = (promise, key) => promise
-        .then(response => ok(response, key))
+        .then(getAnalyticsPayload)
         .catch(error => {
           failures.push(key);
           console.error(`Failed to load analytics ${key}:`, error);
@@ -209,8 +204,34 @@ const AnalyticsReporting = () => {
   };
 
   const handleExport = async (type) => {
-    try { await adminAPI.exportReport({ type, ...getPeriodRange(filterPeriod), format: 'csv' }); toast.success('Report exported'); }
-    catch (err) { toast.error('Failed to export'); }
+    const reportTypeByTab = {
+      revenue: 'payments',
+      trips: 'trips',
+      users: 'users',
+      drivers: 'drivers',
+      geo: 'trips',
+      time: 'trips',
+      financial: 'payments',
+      performance: 'drivers',
+      reports: 'trips',
+      forecast: 'trips',
+      comparative: 'trips'
+    };
+    try {
+      const reportType = reportTypeByTab[type] || 'trips';
+      const response = await adminAPI.exportReport({ type: reportType, ...getPeriodRange(filterPeriod), format: 'csv' });
+      const blob = new Blob([response.data], { type: 'text/csv' });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${reportType}_report.csv`;
+      link.click();
+      window.URL.revokeObjectURL(url);
+      toast.success('Report exported');
+    } catch (err) {
+      console.error('Failed to export analytics report:', err);
+      toast.error('Failed to export');
+    }
   };
 
   if (loading) {
@@ -249,7 +270,7 @@ const AnalyticsReporting = () => {
   const paymentList = paymentDistribution?.distribution || [];
   const predictionList = demandPrediction?.predictions || [];
   const projectionList = revenueProjection?.projections || [];
-  const marketList = Object.entries(competitorAnalysis?.marketShare || {});
+  const platformMetrics = competitorAnalysis?.platformMetrics || null;
 
   return (
     <div className="admin-page analytics-reporting-page">
@@ -609,15 +630,17 @@ const AnalyticsReporting = () => {
           </div>
           <div style={{ background: 'var(--card)', borderRadius: 12, border: '1px solid var(--border-light)', overflow: 'hidden' }}>
             <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-light)', display: 'flex', alignItems: 'center', gap: 8 }}><FaBalanceScale style={{ color: '#7c3aed', fontSize: 14 }} /><span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)' }}>Competitor Analysis</span></div>
-            <div>{marketList.length === 0 ? <EmptyRow /> : marketList.map(([competitor, share], idx, arr) => (
-              <div key={idx} style={{ padding: '10px 16px', borderBottom: idx < arr.length - 1 ? '1px solid var(--border-light)' : 'none' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                  <span style={{ fontWeight: 600, fontSize: 13, color: 'var(--text)' }}>{competitor}</span>
-                  <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>{share}%</span>
-                </div>
-                <div style={{ width: '100%', height: 6, background: 'var(--bg-secondary, rgba(0,0,0,0.05))', borderRadius: 3, overflow: 'hidden' }}><div style={{ width: `${share}%`, height: '100%', background: competitor === 'DIRS' ? 'linear-gradient(90deg, #059669, #10b981)' : 'linear-gradient(90deg, #6b7280, #9ca3af)', borderRadius: 3 }} /></div>
+            {!platformMetrics ? <EmptyRow /> : (
+              <div style={{ padding: '12px 16px', display: 'grid', gap: 8, fontSize: 13 }}>
+                <span>Total trips: <strong>{platformMetrics.totalTrips}</strong></span>
+                <span>Completed trips: <strong>{platformMetrics.completedTrips}</strong></span>
+                <span>Completion rate: <strong>{platformMetrics.completionRate}%</strong></span>
+                <span>Active drivers: <strong>{platformMetrics.activeDrivers}</strong></span>
+                {!competitorAnalysis.externalMarketShareConfigured && (
+                  <small style={{ color: 'var(--text-muted)' }}>External competitor data has not been configured.</small>
+                )}
               </div>
-            ))}</div>
+            )}
           </div>
         </div>
       )}

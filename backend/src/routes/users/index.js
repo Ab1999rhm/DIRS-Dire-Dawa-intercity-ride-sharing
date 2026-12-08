@@ -23,6 +23,7 @@ router.post('/content/announcements/:id/track-click', protect, adminController.t
 router.get('/content/in-app/active', protect, adminController.getActiveInAppContent);
 router.post('/content/in-app/:id/track-view', protect, adminController.trackContentView);
 router.post('/content/in-app/:id/track-click', protect, adminController.trackContentClick);
+router.get('/content/promotions/active', protect, adminController.getActivePromotionsForUser);
 
 // Push Notification Tracking (for passengers and drivers)
 router.post('/content/push-notifications/:id/track-open', protect, adminController.trackNotificationOpen);

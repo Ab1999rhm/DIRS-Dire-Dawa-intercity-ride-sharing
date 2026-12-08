@@ -15,6 +15,12 @@ const AUDIENCE = [
   { v: 'passengers', l: 'Passengers' },
   { v: 'drivers', l: 'Drivers' },
 ];
+const PROMO_AUDIENCE = [
+  { v: 'all', l: 'All Users' },
+  { v: 'new_users', l: 'New Users' },
+  { v: 'specific_users', l: 'Specific Users' },
+  { v: 'inactive_users', l: 'Inactive Users' },
+];
 
 const opts = (arr) => arr.map(s => ({ v: s, l: s.replace(/_/g, ' ') }));
 
@@ -129,7 +135,7 @@ const ContentNotifications = () => {
         { key: 'validUntil', label: 'Valid Until', type: 'date', required: true },
         { key: 'minFare', label: 'Min Fare (ETB)', type: 'number' },
         { key: 'usageLimit', label: 'Usage Limit (blank = unlimited)', type: 'number' },
-        { key: 'targetAudience', label: 'Target Audience', type: 'select', options: AUDIENCE, defaultValue: 'all' },
+        { key: 'targetAudience', label: 'Target Audience', type: 'select', options: PROMO_AUDIENCE, defaultValue: 'all' },
       ],
       editFields: [
         { key: 'title', label: 'Title', type: 'text' },

@@ -57,7 +57,8 @@ const TripManagement = () => {
     const totalFare = typeof fareObj === 'number' ? fareObj : (fareObj.totalFare || 0);
     const driverName = `${driverUser.firstName || ''} ${driverUser.lastName || ''}`.trim() || 'Unknown Driver';
     const passengerName = `${passengerUser.firstName || ''} ${passengerUser.lastName || ''}`.trim() || 'Unknown Passenger';
-    const vehicleType = vehicle.make ? `${vehicle.make} ${vehicle.model || ''}`.trim() : (trip.vehicleType || 'N/A');
+    const vehicleType = vehicle.vehicleType || trip.vehicleType || 'N/A';
+    const vehicleName = [vehicle.make, vehicle.model].filter(Boolean).join(' ') || 'N/A';
     const distance = trip.actualDistance || trip.distance || 0;
     let durationMin = 0;
     if (trip.actualDuration) {
@@ -102,6 +103,7 @@ const TripManagement = () => {
       distance,
       duration,
       vehicleType,
+      vehicleName,
       fare: totalFare,
       status,
       driverRating,
@@ -235,19 +237,20 @@ const TripManagement = () => {
   };
 
   const handleProcessRefund = async () => {
-    if (!refundAmount || !refundReason) {
-      toast.error('Please provide amount and reason');
+    const parsedAmount = Number(refundAmount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || !refundReason.trim()) {
+      toast.error('Enter a positive refund amount and a reason');
       return;
     }
     try {
-      await adminAPI.processRefund(selectedTrip.id, refundAmount, refundReason);
-      toast.success('Refund processed successfully');
+      const response = await adminAPI.processRefund(selectedTrip.id, parsedAmount, refundReason.trim());
+      toast.success(response.data?.message || 'Refund credited to passenger wallet');
       setShowRefundModal(false);
       setRefundAmount('');
       setRefundReason('');
       fetchTrips();
     } catch (err) {
-      toast.error('Failed to process refund');
+      toast.error(err.response?.data?.error || err.response?.data?.message || 'Failed to process refund');
     }
   };
 
@@ -534,6 +537,10 @@ const TripManagement = () => {
               <div className="detail-row">
                 <span className="detail-key">{t('admin.vehicleType')}</span>
                 <span className="detail-val">{selectedTrip.vehicleType}</span>
+              </div>
+              <div className="detail-row">
+                <span className="detail-key">{t('admin.vehicle') || 'Vehicle'}</span>
+                <span className="detail-val">{selectedTrip.vehicleName}</span>
               </div>
               <div className="detail-row">
                 <span className="detail-key">{t('admin.rating')}</span>

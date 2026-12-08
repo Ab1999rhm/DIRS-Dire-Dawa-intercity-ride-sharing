@@ -9,6 +9,8 @@ const User = require('../src/models/User');
 const Driver = require('../src/models/Driver');
 const Vehicle = require('../src/models/Vehicle');
 const Incident = require('../src/models/Incident');
+const Notification = require('../src/models/Notification');
+const Payment = require('../src/models/Payment');
 
 jest.setTimeout(30000);
 let mongod;
@@ -267,6 +269,114 @@ describe('Admin system configuration endpoints', () => {
   });
 });
 
+describe('Admin content delivery', () => {
+  it('delivers active announcements, in-app content, promotions, and persisted push notifications', async () => {
+    const announcementResponse = await request(app)
+      .post('/api/admin/content/announcements')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        title: 'Driver-only announcement',
+        message: 'A driver notice',
+        targetAudience: 'drivers'
+      });
+    expect(announcementResponse.statusCode).toBe(200);
+
+    const passengerAnnouncements = await request(app)
+      .get('/api/users/content/announcements/active')
+      .set('Authorization', `Bearer ${passengerToken}`);
+    expect(passengerAnnouncements.statusCode).toBe(200);
+    expect(passengerAnnouncements.body.announcements.some(item => item.title === 'Driver-only announcement')).toBe(false);
+
+    const driverAnnouncements = await request(app)
+      .get('/api/users/content/announcements/active')
+      .set('Authorization', `Bearer ${driverToken}`);
+    expect(driverAnnouncements.body.announcements.some(item => item.title === 'Driver-only announcement')).toBe(true);
+
+    const inAppResponse = await request(app)
+      .post('/api/admin/content/in-app')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        type: 'banner',
+        title: 'Dashboard banner',
+        description: 'Visible on home',
+        displayLocation: 'all',
+        targetAudience: 'all'
+      });
+    expect(inAppResponse.statusCode).toBe(200);
+
+    const passengerInApp = await request(app)
+      .get('/api/users/content/in-app/active?displayLocation=home')
+      .set('Authorization', `Bearer ${passengerToken}`);
+    expect(passengerInApp.body.content.some(item => item.title === 'Dashboard banner')).toBe(true);
+
+    const promoResponse = await request(app)
+      .post('/api/admin/content/promo-codes')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        code: 'E2EDASH',
+        title: 'Dashboard offer',
+        discountType: 'percentage',
+        discountValue: 10,
+        validUntil: new Date(Date.now() + 86400000).toISOString(),
+        targetAudience: 'all'
+      });
+    expect(promoResponse.statusCode).toBe(200);
+
+    const passengerPromotions = await request(app)
+      .get('/api/users/content/promotions/active')
+      .set('Authorization', `Bearer ${passengerToken}`);
+    expect(passengerPromotions.body.promoCodes.some(item => item.code === 'E2EDASH')).toBe(true);
+
+    const pushResponse = await request(app)
+      .post('/api/admin/content/push-notifications')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        title: 'Service update',
+        message: 'A push message',
+        targetAudience: 'passengers'
+      });
+    expect(pushResponse.statusCode).toBe(200);
+    const savedPush = await Notification.findOne({
+      recipient: passengerUser._id,
+      type: 'broadcast',
+      title: 'Service update'
+    });
+    expect(savedPush).not.toBeNull();
+    expect(savedPush.title).toBe('Service update');
+    expect(savedPush.data.campaignId.toString()).toBe(pushResponse.body.notification._id);
+  });
+
+  it('exports report data as CSV instead of JSON-shaped text', async () => {
+    const response = await request(app)
+      .get('/api/admin/reports/export?type=users&format=csv')
+      .set('Authorization', `Bearer ${adminToken}`);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('text/csv');
+    expect(response.text).toContain('"firstName"');
+    expect(response.text).not.toMatch(/^\s*\[/);
+  });
+
+  it('records manual passenger refunds in wallet transactions', async () => {
+    const previousBalance = otherPassengerUser.walletBalance;
+    const response = await request(app)
+      .post(`/api/admin/passengers/${otherPassengerUser._id}/refund`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ amount: 25, reason: 'E2E manual adjustment' });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.balance).toBe(previousBalance + 25);
+    const transaction = await Payment.findById(response.body.transactionId);
+    expect(transaction).toMatchObject({
+      type: 'credit',
+      amount: 25,
+      method: 'wallet',
+      status: 'completed'
+    });
+    expect(transaction.paymentGatewayResponse.source).toBe('admin_refund');
+  });
+});
+
 describe('End-to-End Ride Lifecycle', () => {
   let rideRequestId;
   let tripId;
@@ -460,6 +570,47 @@ describe('End-to-End Ride Lifecycle', () => {
     expect([200, 201]).toContain(driverRateRes.statusCode);
     const savedDriverRating = await Rating.findOne({ trip: tripId, rater: driverUser._id });
     expect(savedDriverRating.ratee.toString()).toBe(passengerUser._id.toString());
+
+    const adminDriversRes = await request(app)
+      .get('/api/admin/drivers?limit=100')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(adminDriversRes.statusCode).toBe(200);
+    const driverSummary = adminDriversRes.body.drivers.find(
+      driver => String(driver._id) === String(driverProfile._id)
+    );
+    expect(driverSummary.rating).toBe(5);
+    expect(driverSummary.totalRatings).toBe(1);
+    expect(driverSummary.recentReviews[0].comment).toBe('Smooth ride');
+
+    const adminTripDetail = await request(app)
+      .get(`/api/admin/trips/${tripId}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(adminTripDetail.statusCode).toBe(200);
+    expect(adminTripDetail.body.trip.vehicle.vehicleType).toBe('car');
+
+    const invalidRefund = await request(app)
+      .post(`/api/admin/trips/${tripId}/refund`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ amount: -1, reason: 'Invalid amount' });
+    expect(invalidRefund.statusCode).toBe(400);
+
+    const payment = await Payment.findOne({ trip: tripId, type: 'trip_payment' });
+    const refundResponse = await request(app)
+      .post(`/api/admin/trips/${tripId}/refund`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ amount: payment.amount, reason: 'Passenger trip refund' });
+    expect(refundResponse.statusCode).toBe(200);
+    expect(refundResponse.body.walletBalance).toBeCloseTo(1000);
+    const refundedPayment = await Payment.findById(payment._id);
+    expect(refundedPayment.status).toBe('refunded');
+    expect(refundedPayment.refundedAmount).toBe(payment.amount);
+    expect(refundedPayment.refunds).toHaveLength(1);
+
+    const duplicateRefund = await request(app)
+      .post(`/api/admin/trips/${tripId}/refund`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ amount: 1, reason: 'Duplicate refund' });
+    expect(duplicateRefund.statusCode).toBe(409);
   });
 
   it('records a cash payment only after the passenger confirms payment', async () => {
@@ -643,7 +794,7 @@ describe('End-to-End Ride Lifecycle', () => {
       expect(paymentResponse.statusCode).toBe(200);
       expect(paymentResponse.body.simulated).toBe(true);
       expect(paymentResponse.body.payment.status).toBe('completed');
-      expect(paymentResponse.body.payment.amount).toBe(1127);
+      expect(paymentResponse.body.payment.amount).toBe(1027);
       expect(paymentResponse.body.payment.driverEarnings).toBe(850);
 
       const updatedDriver = await Driver.findById(driver._id);
@@ -655,7 +806,7 @@ describe('End-to-End Ride Lifecycle', () => {
         trip: demoTrip._id,
         passenger: passengerUser._id,
         driver: driver._id,
-        amount: 1127,
+        amount: 1027,
         method: 'chapa',
         status: 'pending',
         driverEarnings: 850

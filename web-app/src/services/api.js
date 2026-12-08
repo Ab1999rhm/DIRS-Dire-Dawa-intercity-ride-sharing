@@ -221,6 +221,12 @@ export const notificationsAPI = {
   markAllRead: () => api.put('/notifications/read-all'),
 };
 
+export const userContentAPI = {
+  announcements: () => api.get('/users/content/announcements/active'),
+  inApp: (displayLocation = 'home') => api.get('/users/content/in-app/active', { params: { displayLocation } }),
+  promotions: () => api.get('/users/content/promotions/active'),
+};
+
 export const sosAPI = {
   trigger: (data) => api.post('/sos/trigger', data),
   resolve: (id) => api.put(`/sos/${id}/resolve`, { resolution: 'resolved' }),

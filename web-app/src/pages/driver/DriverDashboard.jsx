@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { ridesAPI, paymentsAPI, vehiclesAPI, authAPI, sosAPI, reportAPI, notificationsAPI } from '../../services/api';
 import { placesAPI } from '../../services/api';
 import { Card } from '../../components/common';
+import DashboardContent from '../../components/common/DashboardContent';
 import { useToast } from '../../components/common/Toast';
 import { formatRating, getRatingValue } from '../../utils/ratingDisplay';
 import L from 'leaflet';
@@ -705,7 +706,6 @@ const DriverDashboard = () => {
       <div className="driver-logo-bar">
         <img src="/logo.svg?v=2" alt="DIRS - Dire Dawa Ride Sharing" className="driver-logo" />
       </div>
-
       {error && <div className="error-banner" onClick={() => setError(null)}>{error}</div>}
 
       <div className="driver-header-row">
@@ -780,6 +780,7 @@ const DriverDashboard = () => {
           </div>
         )}
       </div>
+      <DashboardContent role={user?.role} />
 
       <div className="driver-online-row">
         <button className={`driver-online-toggle ${isOnline ? 'online' : 'offline'}`} onClick={toggleOnline}>

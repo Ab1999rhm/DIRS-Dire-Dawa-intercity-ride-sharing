@@ -18,6 +18,7 @@ import { getRideCancellationRequest } from '../../utils/rideCancellation';
 import { placesAPI, vehiclesAPI } from '../../services/api';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
+import DashboardContent from '../../components/common/DashboardContent';
 import { ridesAPI, ratingsAPI, sosAPI, paymentsAPI } from '../../services/api';
 import api from '../../services/api';
 import { useToast } from '../../components/common/Toast';
@@ -2078,6 +2079,7 @@ const PassengerHome = () => {
           <FaBell />
         </button>
       </div>
+      <DashboardContent role={user?.role} />
 
       <div className="passenger-map-container">
         <FlexibleMap

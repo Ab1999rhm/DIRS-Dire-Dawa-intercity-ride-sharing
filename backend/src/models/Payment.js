@@ -74,6 +74,18 @@ const paymentSchema = new mongoose.Schema({
   paidAt: Date,
   refundReason: String,
   refundedAt: Date,
+  refundedAmount: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
+  refunds: [{
+    amount: { type: Number, required: true, min: 0.01 },
+    reason: { type: String, required: true },
+    processedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    createdAt: { type: Date, default: Date.now },
+    method: { type: String, enum: ['wallet'], default: 'wallet' }
+  }],
   createdAt: {
     type: Date,
     default: Date.now

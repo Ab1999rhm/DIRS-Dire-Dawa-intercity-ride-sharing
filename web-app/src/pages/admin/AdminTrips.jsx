@@ -201,6 +201,7 @@ const AdminTrips = () => {
             <div className="detail-row"><span className="detail-key">{t('admin.dropoff') || 'Dropoff'}</span><span className="detail-val">{selectedTrip.dropoffLocation?.address || 'N/A'}</span></div>
             <div className="detail-row"><span className="detail-key">{t('admin.passenger') || 'Passenger'}</span><span className="detail-val">{selectedTrip.passenger?.firstName} {selectedTrip.passenger?.lastName}</span></div>
             <div className="detail-row"><span className="detail-key">{t('admin.driver') || 'Driver'}</span><span className="detail-val">{selectedTrip.driver?.firstName ? `${selectedTrip.driver.firstName} ${selectedTrip.driver.lastName}` : (t('admin.unassigned') || 'Unassigned')}</span></div>
+            <div className="detail-row"><span className="detail-key">{t('admin.vehicleType') || 'Vehicle Type'}</span><span className="detail-val">{selectedTrip.vehicle?.vehicleType || selectedTrip.vehicleType || selectedTrip.vehicleTrip?.vehicle?.vehicleType || '—'}</span></div>
             {selectedTrip.isVehicleTrip && selectedTrip.vehicleTrip && (
               <>
                 <div className="detail-row"><span className="detail-key">Vehicle</span><span className="detail-val">{selectedTrip.vehicleTrip.vehicle?.plateNumber || 'N/A'} ({selectedTrip.vehicleTrip.vehicle?.vehicleType || 'N/A'})</span></div>

@@ -61,6 +61,14 @@ const WebhookConfig = require('../../models/WebhookConfig');
 const { createNotification } = require('../../services/notificationService');
 const { getIO } = require('../../sockets/socketManager');
 const logger = require('../../config/logger');
+
+const getContentAudienceFilters = (user) => {
+  const filters = [{ targetAudience: 'all' }];
+  if (user.role === 'passenger') filters.push({ targetAudience: 'passengers' });
+  if (user.role === 'driver') filters.push({ targetAudience: 'drivers' });
+  filters.push({ targetAudience: 'specific_users', targetUsers: user._id });
+  return filters;
+};
 const { asyncHandler } = require('../../middleware/errorHandler');
 const os = require('os');
 const mongoose = require('mongoose');
@@ -453,7 +461,7 @@ exports.getAllDrivers = asyncHandler(async (req, res) => {
   }
 
   const drivers = await Driver.find(filter)
-    .populate('user', 'firstName lastName phoneNumber email profilePhoto isOnline nationalId lastSeen')
+    .populate('user', 'firstName lastName phoneNumber email profilePhoto isOnline nationalId lastSeen averageRating totalRatings')
     .populate('backgroundCheckReviewedBy', 'firstName lastName')
     .populate('safetyTrainingVerifiedBy', 'firstName lastName')
     .sort({ createdAt: -1 })
@@ -511,8 +519,9 @@ exports.getAllDrivers = asyncHandler(async (req, res) => {
   monthlyStats.forEach(s => monthlyStatsMap.set(s._id.toString(), s));
 
   // Compute real ratings from Rating collection
+  const ratingIds = drivers.flatMap(d => [d.user?._id, d._id].filter(Boolean));
   const ratingAgg = await Rating.aggregate([
-    { $match: { ratee: { $in: drivers.map(d => d.user?._id).filter(Boolean) } } },
+    { $match: { ratee: { $in: ratingIds } } },
     { $group: {
       _id: '$ratee',
       avgRating: { $avg: '$rating' },
@@ -521,7 +530,27 @@ exports.getAllDrivers = asyncHandler(async (req, res) => {
   ]);
   const ratingMap = new Map();
   ratingAgg.forEach(r => ratingMap.set(r._id.toString(), r));
-
+  const reviewsByDriver = new Map(await Promise.all(drivers.map(async d => {
+    const driverRatingIds = [d.user?._id, d._id].filter(Boolean);
+    const reviews = driverRatingIds.length
+      ? await Rating.find({
+        ratee: { $in: driverRatingIds },
+        comment: { $type: 'string', $regex: /\S/ }
+      })
+        .select('rating comment createdAt rater')
+        .populate('rater', 'firstName lastName')
+        .sort({ createdAt: -1 })
+        .limit(3)
+      : [];
+    return [d._id.toString(), reviews.map(review => ({
+      rating: review.rating,
+      comment: review.comment,
+      createdAt: review.createdAt,
+      passengerName: review.rater
+        ? `${review.rater.firstName} ${review.rater.lastName}`.trim()
+        : null
+    }))];
+  })));
   const driversWithVehicles = drivers.map(d => {
     const driverObj = d.toObject();
     const vehicle = vehicleMap.get(d._id.toString());
@@ -578,14 +607,20 @@ exports.getAllDrivers = asyncHandler(async (req, res) => {
     driverObj.monthlyEarnings = mStats ? mStats.monthlyEarnings : 0;
 
     // Override with real rating
-    const userRating = ratingMap.get(d.user?._id?.toString());
-    if (userRating && userRating.totalRatings > 0) {
-      driverObj.rating = userRating.avgRating;
-      driverObj.totalRatings = userRating.totalRatings;
+    const ratings = [
+      ratingMap.get(d.user?._id?.toString()),
+      ratingMap.get(d._id.toString())
+    ].filter(rating => rating && rating.totalRatings > 0);
+    if (ratings.length > 0) {
+      const totalRatings = ratings.reduce((total, rating) => total + rating.totalRatings, 0);
+      const weightedRating = ratings.reduce((total, rating) => total + rating.avgRating * rating.totalRatings, 0);
+      driverObj.rating = weightedRating / totalRatings;
+      driverObj.totalRatings = totalRatings;
     } else {
-      driverObj.rating = 0;
-      driverObj.totalRatings = 0;
+      driverObj.rating = d.user?.averageRating || 0;
+      driverObj.totalRatings = d.user?.totalRatings || 0;
     }
+    driverObj.recentReviews = reviewsByDriver.get(d._id.toString()) || [];
 
     return driverObj;
   });
@@ -688,7 +723,7 @@ exports.getAllTrips = asyncHandler(async (req, res) => {
     .populate('passenger', 'firstName lastName phoneNumber')
     .populate('driver', 'user')
     .populate({ path: 'driver', populate: { path: 'user', select: 'firstName lastName phoneNumber averageRating' } })
-    .populate('vehicle', 'make model plateNumber')
+    .populate('vehicle', 'make model plateNumber vehicleType color capacity')
     .populate('driverRating', 'rating')
     .sort({ createdAt: -1 })
     .skip((page - 1) * limit)
@@ -1009,11 +1044,59 @@ exports.getPassengerWallet = asyncHandler(async (req, res) => {
 exports.processPassengerRefund = asyncHandler(async (req, res) => {
   const { passengerId } = req.params;
   const { amount, reason } = req.body;
-  const user = await User.findById(passengerId);
+  const refundAmount = Number(amount);
+  if (!Number.isFinite(refundAmount) || refundAmount <= 0) {
+    return res.status(400).json({ error: 'Refund amount must be a positive number' });
+  }
+  if (typeof reason !== 'string' || !reason.trim()) {
+    return res.status(400).json({ error: 'Refund reason is required' });
+  }
+  const user = await User.findOne({ _id: passengerId, role: 'passenger' });
   if (!user) return res.status(404).json({ message: 'Passenger not found' });
-  user.walletBalance = (user.walletBalance || 0) + amount;
-  await user.save();
-  res.json({ message: 'Refund processed', balance: user.walletBalance });
+  const updatedUser = await User.findByIdAndUpdate(
+    passengerId,
+    { $inc: { walletBalance: refundAmount } },
+    { new: true }
+  );
+  if (!updatedUser) return res.status(404).json({ message: 'Passenger not found' });
+
+  let refundPayment;
+  try {
+    refundPayment = await Payment.create({
+      type: 'credit',
+      passenger: user._id,
+      amount: refundAmount,
+      method: 'wallet',
+      status: 'completed',
+      paidAt: new Date(),
+      paymentGatewayResponse: {
+        source: 'admin_refund',
+        reason: reason.trim(),
+        processedBy: req.user._id
+      }
+    });
+  } catch (error) {
+    const rollback = await User.updateOne(
+      { _id: user._id },
+      { $inc: { walletBalance: -refundAmount } }
+    );
+    if (rollback.modifiedCount !== 1) {
+      logger.error('Failed to roll back wallet after refund ledger creation failed', {
+        passengerId,
+        amount: refundAmount
+      });
+      throw new Error('Refund ledger creation failed and wallet rollback requires manual reconciliation');
+    }
+    throw error;
+  }
+
+  await createNotification(passengerId, 'refund_processed', 'Refund Processed',
+    `A wallet refund of ETB ${refundAmount} was processed. Reason: ${reason.trim()}`);
+  res.json({
+    message: 'Refund credited to passenger wallet',
+    balance: updatedUser.walletBalance,
+    transactionId: refundPayment._id
+  });
 });
 
 // Driver details
@@ -1059,7 +1142,8 @@ exports.getTripDetails = asyncHandler(async (req, res) => {
   // Try Trip first
   let trip = await Trip.findById(req.params.tripId)
     .populate('passenger', 'firstName lastName phoneNumber')
-    .populate({ path: 'driver', populate: { path: 'user', select: 'firstName lastName phoneNumber' } });
+    .populate({ path: 'driver', populate: { path: 'user', select: 'firstName lastName phoneNumber' } })
+    .populate('vehicle', 'make model plateNumber vehicleType color capacity');
   
   // If not found, try VehicleTrip
   if (!trip) {
@@ -1965,33 +2049,109 @@ exports.markNoShow = asyncHandler(async (req, res) => {
 exports.processRefund = asyncHandler(async (req, res) => {
   const { tripId } = req.params;
   const { amount, reason } = req.body;
+  const refundAmount = Number(amount);
+  if (!Number.isFinite(refundAmount) || refundAmount <= 0) {
+    return res.status(400).json({ error: 'Refund amount must be a positive number' });
+  }
+  if (typeof reason !== 'string' || !reason.trim()) {
+    return res.status(400).json({ error: 'Refund reason is required' });
+  }
 
   const trip = await Trip.findById(tripId).populate('passenger');
   if (!trip) {
     return res.status(404).json({ error: 'Trip not found' });
   }
-
-  // Find existing payment or create new refund record
-  const existingPayment = await Payment.findOne({ trip: tripId });
-  if (existingPayment) {
-    existingPayment.status = 'refunded';
-    existingPayment.refundReason = reason;
-    existingPayment.refundedAt = new Date();
-    await existingPayment.save();
+  if (!trip.passenger) {
+    return res.status(409).json({ error: 'Trip passenger is unavailable' });
   }
 
-  // Credit passenger wallet
-  await User.findByIdAndUpdate(trip.passenger._id, {
-    $inc: { walletBalance: amount }
-  });
+  const existingPayment = await Payment.findOne({
+    trip: tripId,
+    type: 'trip_payment',
+    status: 'completed'
+  }).sort({ createdAt: -1 });
+  if (!existingPayment) {
+    return res.status(409).json({ error: 'No completed payment is available to refund' });
+  }
+
+  const refundedAmount = Number(existingPayment.refundedAmount) || 0;
+  const remainingAmount = Math.round((existingPayment.amount - refundedAmount) * 100) / 100;
+  if (refundAmount > remainingAmount) {
+    return res.status(400).json({ error: `Refund exceeds the remaining refundable amount of ETB ${remainingAmount.toFixed(2)}` });
+  }
+
+  const now = new Date();
+  const refundEntryId = new mongoose.Types.ObjectId();
+  const fullRefund = refundAmount >= remainingAmount;
+  const updatedPayment = await Payment.findOneAndUpdate(
+    {
+      _id: existingPayment._id,
+      status: 'completed',
+      $or: [
+        { refundedAmount },
+        { refundedAmount: { $exists: false } }
+      ]
+    },
+    {
+      $inc: { refundedAmount: refundAmount },
+      $push: {
+        refunds: {
+          _id: refundEntryId,
+          amount: refundAmount,
+          reason: reason.trim(),
+          processedBy: req.user._id,
+          createdAt: now,
+          method: 'wallet'
+        }
+      },
+      $set: {
+        status: fullRefund ? 'refunded' : 'completed',
+        refundReason: reason.trim(),
+        refundedAt: now
+      }
+    },
+    { new: true, runValidators: true }
+  );
+  if (!updatedPayment) {
+    return res.status(409).json({ error: 'Payment changed or was refunded already. Refresh and try again.' });
+  }
+
+  let updatedPassenger;
+  try {
+    updatedPassenger = await User.findByIdAndUpdate(
+      trip.passenger._id,
+      { $inc: { walletBalance: refundAmount } },
+      { new: true }
+    );
+    if (!updatedPassenger) throw new Error('Trip passenger was not found while crediting the refund');
+  } catch (error) {
+    await Payment.updateOne(
+      { _id: updatedPayment._id, 'refunds._id': refundEntryId },
+      {
+        $inc: { refundedAmount: -refundAmount },
+        $pull: { refunds: { _id: refundEntryId } },
+        $set: {
+          status: existingPayment.status,
+          refundReason: existingPayment.refundReason,
+          refundedAt: existingPayment.refundedAt
+        }
+      }
+    );
+    throw error;
+  }
 
   // Notify passenger
   await createNotification(trip.passenger._id, 'refund_processed', 'Refund Processed',
-    `A refund of ETB ${amount} has been processed for trip #${tripId}. Reason: ${reason}`);
+    `A refund of ETB ${refundAmount} has been credited to your DIRS wallet for trip #${tripId}. Reason: ${reason.trim()}`);
 
-  logger.info('Refund processed by admin', { tripId, amount, reason });
+  logger.info('Refund processed by admin', { tripId, amount: refundAmount, reason: reason.trim(), admin: req.user._id });
 
-  res.json({ message: 'Refund processed successfully' });
+  res.json({
+    message: 'Refund credited to passenger wallet',
+    refundedAmount: updatedPayment.refundedAmount,
+    remainingRefundableAmount: Math.max(0, existingPayment.amount - updatedPayment.refundedAmount),
+    walletBalance: updatedPassenger.walletBalance
+  });
 });
 
 exports.processDriverPayout = asyncHandler(async (req, res) => {
@@ -4829,20 +4989,34 @@ exports.exportReport = asyncHandler(async (req, res) => {
   const { type, startDate, endDate, format = 'csv' } = req.query;
   const dateFilter = dateQ(startDate, endDate);
   
-  let data = [];
-  
+  let data;
   if (type === 'trips') {
     data = await Trip.find(dateFilter).populate('passenger').populate('driver');
   } else if (type === 'payments') {
     data = await Payment.find(dateFilter);
   } else if (type === 'users') {
-    data = await User.find(dateFilter);
+    data = await User.find(dateFilter).select('-password -refreshToken -passwordResetToken -passwordResetExpires');
+  } else if (type === 'drivers') {
+    data = await Driver.find(dateFilter).populate('user', 'firstName lastName email phoneNumber');
+  } else {
+    return res.status(400).json({ error: 'Unsupported report type' });
   }
   
   if (format === 'csv') {
+    const records = data.map(record => record.toObject ? record.toObject() : record);
+    const headers = [...new Set(records.flatMap(record => Object.keys(record)))];
+    const cell = value => {
+      if (value === null || value === undefined) return '""';
+      const text = typeof value === 'object' ? JSON.stringify(value) : String(value);
+      return `"${text.replace(/"/g, '""')}"`;
+    };
+    const csv = [
+      headers.map(cell).join(','),
+      ...records.map(record => headers.map(header => cell(record[header])).join(','))
+    ].join('\r\n');
     res.setHeader('Content-Type', 'text/csv');
     res.setHeader('Content-Disposition', `attachment; filename=${type}_report.csv`);
-    return res.send(JSON.stringify(data));
+    return res.send(csv);
   }
   
   res.json({ data });
@@ -5217,27 +5391,17 @@ exports.getAnnouncement = asyncHandler(async (req, res) => {
 });
 
 exports.getActiveAnnouncements = asyncHandler(async (req, res) => {
-  const { role, location } = req.query;
-  const query = { 
+  const now = new Date();
+  const announcements = await Announcement.find({
     status: 'active',
-    $or: [
-      { targetAudience: 'all' },
-      { targetAudience: role }
+    $and: [
+      { $or: [{ scheduledFor: null }, { scheduledFor: { $lte: now } }] },
+      { $or: [{ expirationDate: null }, { expirationDate: { $gt: now } }] },
+      { $or: getContentAudienceFilters(req.user) }
     ]
-  };
-  
-  if (location) {
-    query.targetLocation = {
-      $near: {
-        $geometry: { type: 'Point', coordinates: location },
-        $maxDistance: 10000 // 10km
-      }
-    };
-  }
-  
-  const announcements = await Announcement.find(query)
+  })
     .sort({ isPinned: -1, pinOrder: 1, createdAt: -1 });
-  
+
   res.json({ announcements });
 });
 
@@ -5683,21 +5847,51 @@ exports.getInAppContent = asyncHandler(async (req, res) => {
 });
 
 exports.getActiveInAppContent = asyncHandler(async (req, res) => {
-  const { role, location, displayLocation } = req.query;
-  const query = { 
+  const { displayLocation } = req.query;
+  const now = new Date();
+  const query = {
     status: 'active',
-    $or: [
-      { targetAudience: 'all' },
-      { targetAudience: role }
+    $and: [
+      { $or: [{ scheduledFor: null }, { scheduledFor: { $lte: now } }] },
+      { $or: [{ expirationDate: null }, { expirationDate: { $gt: now } }] },
+      { $or: getContentAudienceFilters(req.user) }
     ]
   };
-  
-  if (displayLocation) query.displayLocation = displayLocation;
+
+  if (displayLocation) query.displayLocation = { $in: [displayLocation, 'all'] };
   
   const content = await InAppContent.find(query)
     .sort({ priority: -1, createdAt: -1 });
   
   res.json({ content });
+});
+
+exports.getActivePromotionsForUser = asyncHandler(async (req, res) => {
+  const now = new Date();
+  const newUserSince = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  const lastSeen = req.user.lastSeen || req.user.createdAt;
+  const audienceFilters = [
+    { targetAudience: 'all' },
+    { targetAudience: 'specific_users', targetUsers: req.user._id }
+  ];
+
+  if (req.user.createdAt >= newUserSince) {
+    audienceFilters.push({ targetAudience: 'new_users' });
+  }
+  if (lastSeen < newUserSince) {
+    audienceFilters.push({ targetAudience: 'inactive_users' });
+  }
+
+  const promoCodes = await PromoCode.find({
+    status: 'active',
+    validFrom: { $lte: now },
+    validUntil: { $gte: now },
+    $or: audienceFilters
+  })
+    .select('code title description discountType discountValue maxDiscountAmount minFare validUntil')
+    .sort({ createdAt: -1 });
+
+  res.json({ promoCodes });
 });
 
 exports.updateInAppContent = asyncHandler(async (req, res) => {
@@ -6063,17 +6257,19 @@ async function sendPushNotificationToAudience(notification) {
 
   notification.sentCount = deliverableUsers.length;
   
-  // Send push notifications (integrate with FCM/OneSignal)
-  const io = getIO();
-  deliverableUsers.forEach(user => {
-    io.to(`user_${user._id}`).emit('push_notification', {
-      title: notification.title,
-      message: notification.message,
+  await Promise.all(deliverableUsers.map(user => createNotification(
+    user._id,
+    'broadcast',
+    notification.title,
+    notification.message,
+    {
+      campaignId: notification._id,
       imageUrl: notification.imageUrl,
       actionUrl: notification.actionUrl,
       actionButtonText: notification.actionButtonText
-    });
-  });
+    },
+    'push'
+  )));
   
   await notification.save();
   return deliverableUsers.length;

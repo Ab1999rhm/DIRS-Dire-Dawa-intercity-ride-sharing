@@ -632,6 +632,7 @@ const DriverManagement = () => {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 12, fontWeight: 600, color: '#f59e0b' }}>
                       <FaStar style={{ fontSize: 11 }} /> {getDriverRating(driver)?.toFixed(1) || 'No ratings yet'}
+                      {driver.totalRatings > 0 && ` (${driver.totalRatings})`}
                     </span>
                     <span style={{ background: getStatusBg(driver.status), color: getStatusColor(driver.status), fontSize: 10, padding: '4px 10px', borderRadius: 12, fontWeight: 700, textTransform: 'capitalize' }}>{driver.status}</span>
                     {driver.warnings > 0 && <span style={{ fontSize: 9, color: '#ef4444', display: 'flex', alignItems: 'center', gap: 2 }}><FaExclamationTriangle style={{ fontSize: 8 }} /> {driver.warnings}</span>}
@@ -1074,6 +1075,18 @@ const DriverManagement = () => {
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: '#f9fafb', marginBottom: 6 }}><span className="detail-key">Plate</span><span className="detail-val">{selectedDriver.vehicle?.plateNumber}</span></div>
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: 'white', marginBottom: 6 }}><span className="detail-key">Status</span><span className="detail-val" style={{ color: getStatusColor(selectedDriver.status), fontWeight: 600 }}>{selectedDriver.status}</span></div>
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: '#f9fafb', marginBottom: 6 }}><span className="detail-key">Rating</span><span className="detail-val">{getDriverRating(selectedDriver) ? `⭐ ${getDriverRating(selectedDriver).toFixed(1)}` : 'No ratings yet'}</span></div>
+                <div style={{ margin: '10px 0 14px' }}>
+                  <strong style={{ display: 'block', marginBottom: 8 }}>Recent passenger reviews</strong>
+                  {selectedDriver.recentReviews?.length ? selectedDriver.recentReviews.map((review, index) => (
+                    <div key={`${review.createdAt}-${index}`} style={{ padding: 10, marginBottom: 6, borderRadius: 8, background: 'white' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12 }}>
+                        <strong>{review.passengerName || 'Passenger'}</strong>
+                        <span style={{ color: '#b45309' }}>★ {Number(review.rating).toFixed(1)}/5</span>
+                      </div>
+                      <p style={{ margin: '6px 0 0', fontSize: 12, color: '#4b5563', overflowWrap: 'anywhere' }}>{review.comment}</p>
+                    </div>
+                  )) : <span style={{ color: '#6b7280', fontSize: 12 }}>No written reviews yet</span>}
+                </div>
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: 'white', marginBottom: 6 }}><span className="detail-key">Joined</span><span className="detail-val">{selectedDriver.createdAt ? new Date(selectedDriver.createdAt).toLocaleDateString() : '—'}</span></div>
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: '#f9fafb', marginBottom: 6 }}><span className="detail-key">Last Active</span><span className="detail-val">{selectedDriver.user?.lastSeen ? new Date(selectedDriver.user.lastSeen).toLocaleString() : 'No activity recorded'}</span></div>
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: 'white', marginBottom: 6 }}><span className="detail-key">Total Trips</span><span className="detail-val">{selectedDriver.totalTrips || 0}</span></div>
