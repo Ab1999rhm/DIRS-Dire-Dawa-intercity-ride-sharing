@@ -364,18 +364,93 @@ describe('intercity booking settlement', () => {
       isVerified: true,
       profilePhoto: 'https://example.com/driver.jpg'
     });
+    const driverProfile = await Driver.create({
+      user: driver._id,
+      licenseNumber: 'SEARCH-DRIVER-001',
+      licenseExpiry: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+      licensePhoto: 'https://example.com/license.jpg',
+      nationalId: 'SEARCH-NATIONAL-001',
+      nationalIdPhoto: 'https://example.com/national-id.jpg',
+      verificationStatus: 'approved'
+    });
+    const vehicle = await Vehicle.create({
+      driver: driverProfile._id,
+      vehicleType: 'bus',
+      serviceType: 'intercity',
+      make: 'Test',
+      model: 'Coach',
+      year: 2022,
+      color: 'white',
+      plateNumber: 'SEARCH-001',
+      capacity: 2
+    });
+    const travelDate = new Date(Date.now() + 36 * 60 * 60 * 1000)
+      .toLocaleDateString('en-CA', { timeZone: 'Africa/Addis_Ababa' });
+    const departureTime = new Date(`${travelDate}T01:48:00+03:00`);
     await VehicleTrip.create({
-      vehicle: new mongoose.Types.ObjectId(),
+      vehicle: vehicle._id,
       driver: driver._id,
       rideType: 'intercity',
       vehicleType: 'bus',
       departureCity: 'Dire Dawa',
       destinationCity: 'Harar',
-      departureTime: new Date(Date.now() + 2 * 60 * 60 * 1000),
+      departureTime,
       capacity: 2,
       farePerSeat: 800,
       seats: [{ seatId: '1A', status: 'available' }, { seatId: '1B', status: 'available' }]
     });
+    const unavailableVehicles = await Vehicle.create([
+      {
+        driver: driverProfile._id,
+        vehicleType: 'bus',
+        serviceType: 'intercity',
+        make: 'Test',
+        model: 'Inactive',
+        year: 2022,
+        color: 'black',
+        plateNumber: 'SEARCH-002',
+        capacity: 1,
+        isActive: false,
+        status: 'inactive'
+      },
+      {
+        driver: driverProfile._id,
+        vehicleType: 'bus',
+        serviceType: 'intercity',
+        make: 'Test',
+        model: 'Full',
+        year: 2022,
+        color: 'black',
+        plateNumber: 'SEARCH-003',
+        capacity: 1
+      }
+    ]);
+    await VehicleTrip.create([
+      {
+        vehicle: unavailableVehicles[0]._id,
+        driver: driver._id,
+        rideType: 'intercity',
+        vehicleType: 'bus',
+        departureCity: 'Dire Dawa',
+        destinationCity: 'Harar',
+        departureTime,
+        capacity: 1,
+        farePerSeat: 800,
+        seats: [{ seatId: '1A', status: 'available' }]
+      },
+      {
+        vehicle: unavailableVehicles[1]._id,
+        driver: driver._id,
+        rideType: 'intercity',
+        vehicleType: 'bus',
+        departureCity: 'Dire Dawa',
+        destinationCity: 'Harar',
+        departureTime,
+        capacity: 1,
+        farePerSeat: 800,
+        seats: [{ seatId: '1A', status: 'booked' }]
+      }
+    ]);
     await Rating.create([
       {
         trip: new mongoose.Types.ObjectId(),
@@ -394,10 +469,12 @@ describe('intercity booking settlement', () => {
     ]);
 
     const response = await request(app)
-      .get('/api/rides/intercity/trips?departureCity=Dire%20Dawa&destinationCity=Harar')
+      .get(`/api/rides/intercity/trips?departureCity=Dire%20Dawa&destinationCity=Harar&date=${travelDate}`)
       .set('Authorization', `Bearer ${generateTokens(passenger._id).accessToken}`);
 
     expect(response.statusCode).toBe(200);
+    expect(response.body.trips).toHaveLength(1);
+    expect(response.body.trips[0].vehicle.plateNumber).toBe('SEARCH-001');
     expect(response.body.trips[0].driver).toMatchObject({
       firstName: 'Search',
       profilePhoto: 'https://example.com/driver.jpg',

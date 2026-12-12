@@ -49,6 +49,23 @@ function ticketPayload(booking, trip, passenger) {
   };
 }
 
+function getEthiopianDateRange(date) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return null;
+  const [year, month, day] = date.split('-').map(Number);
+  const calendarDate = new Date(Date.UTC(year, month - 1, day));
+  if (
+    calendarDate.getUTCFullYear() !== year
+    || calendarDate.getUTCMonth() !== month - 1
+    || calendarDate.getUTCDate() !== day
+  ) return null;
+
+  const start = new Date(`${date}T00:00:00.000+03:00`);
+  return {
+    start,
+    end: new Date(start.getTime() + 24 * 60 * 60 * 1000)
+  };
+}
+
 const getEligibleIntercityVehicle = async (vehicleId) => {
   if (!mongoose.isValidObjectId(vehicleId)) {
     throw Object.assign(new Error('Select a valid registered vehicle'), { statusCode: 400 });
@@ -175,15 +192,45 @@ exports.listScheduledTrips = asyncHandler(async (req, res) => {
     delete query.departureTime;
   }
   if (date) {
-    const start = new Date(`${date}T00:00:00`);
-    const end = new Date(`${date}T23:59:59.999`);
-    if (!Number.isNaN(start.getTime())) query.departureTime = { $gte: start, $lte: end };
+    const dateRange = getEthiopianDateRange(date);
+    if (!dateRange) return res.status(400).json({ error: 'Travel date must use YYYY-MM-DD format' });
+    const start = req.user.role === 'admin'
+      ? dateRange.start
+      : new Date(Math.max(dateRange.start.getTime(), Date.now()));
+    query.departureTime = { $gte: start, $lt: dateRange.end };
   }
   const trips = await VehicleTrip.find(query)
-    .populate('vehicle', 'plateNumber make model color capacity vehicleType photos')
+    .populate('vehicle', 'plateNumber make model year color capacity vehicleType photos vehiclePhoto isActive status')
     .populate('driver', 'firstName lastName profilePhoto averageRating totalRatings')
     .sort({ departureTime: 1 });
-  const driverIds = [...new Set(trips.map(trip => trip.driver?._id).filter(Boolean).map(String))];
+  let visibleTrips = trips;
+  if (req.user.role !== 'admin') {
+    const currentTime = new Date();
+    const activeTrips = trips.filter(trip => {
+      const vehicle = trip.vehicle;
+      const availableSeats = trip.seats.filter(seat => (
+        seat.status === 'available'
+        || (seat.status === 'reserved' && seat.holdExpiresAt && seat.holdExpiresAt <= currentTime)
+      )).length;
+      return vehicle
+        && vehicle.isActive !== false
+        && vehicle.status !== 'inactive'
+        && trip.driver
+        && availableSeats > 0;
+    });
+    const driverUserIds = [...new Set(activeTrips.map(trip => String(trip.driver._id)))];
+    const approvedDrivers = driverUserIds.length
+      ? await Driver.find({
+        user: { $in: driverUserIds },
+        verificationStatus: 'approved',
+        isSuspended: { $ne: true },
+        isBanned: { $ne: true }
+      }).select('user').lean()
+      : [];
+    const approvedDriverIds = new Set(approvedDrivers.map(driver => String(driver.user)));
+    visibleTrips = activeTrips.filter(trip => approvedDriverIds.has(String(trip.driver._id)));
+  }
+  const driverIds = [...new Set(visibleTrips.map(trip => trip.driver?._id).filter(Boolean).map(String))];
   const [driverRatingStats, driverReviews] = driverIds.length
     ? await Promise.all([
       Rating.aggregate([
@@ -215,7 +262,7 @@ exports.listScheduledTrips = asyncHandler(async (req, res) => {
   const ratingsByDriver = new Map(driverRatingStats.map(stats => [String(stats._id), stats]));
   const reviewsByDriver = new Map(driverReviews.map(({ _id, reviews }) => [String(_id), reviews]));
   res.json({
-    trips: trips.map(trip => {
+    trips: visibleTrips.map(trip => {
       const doc = trip.toObject();
       const driverKey = String(doc.driver?._id);
       const ratingStats = ratingsByDriver.get(driverKey);

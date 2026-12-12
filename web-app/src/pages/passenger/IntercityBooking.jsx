@@ -24,9 +24,22 @@ const seatLayout = (capacity) => {
   return seats;
 };
 
-const IntercityBooking = () => {
+const formatVehicleType = (vehicleType) => String(vehicleType || 'Vehicle')
+  .replace(/_/g, ' ')
+  .replace(/\b\w/g, character => character.toUpperCase())
+  .replace(/\bVip\b/g, 'VIP');
+
+const IntercityBooking = ({
+  embedded = false,
+  departureCity = 'Dire Dawa',
+  destinationCity = ''
+}) => {
   const { socket } = useAuth();
-  const [search, setSearch] = useState({ from: 'Dire Dawa', to: '', date: '' });
+  const [search, setSearch] = useState({
+    from: departureCity,
+    to: destinationCity,
+    date: ''
+  });
   const [trips, setTrips] = useState([]);
   const [loading, setLoading] = useState(false);
   const [selectedTrip, setSelectedTrip] = useState(null);
@@ -38,7 +51,26 @@ const IntercityBooking = () => {
   const [error, setError] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('chapa');
 
+  useEffect(() => {
+    if (!embedded) return;
+    setTrips([]);
+    setSelectedTrip(null);
+    setSelectedSeats([]);
+    setReservation(null);
+    setSearch(current => {
+      if (current.from === departureCity && current.to === destinationCity) return current;
+      return { ...current, from: departureCity, to: destinationCity };
+    });
+  }, [departureCity, destinationCity, embedded]);
+
   const loadTrips = useCallback(async () => {
+    if (embedded && (!search.to || !search.date)) {
+      setTrips([]);
+      setLoading(false);
+      setError('');
+      return;
+    }
+    setTrips([]);
     setLoading(true);
     setError('');
     try {
@@ -53,7 +85,7 @@ const IntercityBooking = () => {
     } finally {
       setLoading(false);
     }
-  }, [search.date, search.from, search.to]);
+  }, [embedded, search.date, search.from, search.to]);
 
   const loadBookings = useCallback(async () => {
     try {
@@ -65,9 +97,12 @@ const IntercityBooking = () => {
   }, []);
 
   useEffect(() => {
-    loadTrips();
+    if (!embedded) loadTrips();
+  }, [embedded, loadTrips]);
+
+  useEffect(() => {
     loadBookings();
-  }, [loadTrips, loadBookings]);
+  }, [loadBookings]);
 
   useEffect(() => {
     if (!socket) return undefined;
@@ -78,7 +113,7 @@ const IntercityBooking = () => {
         : trip;
       setTrips(current => current
         .map(updateTrip)
-        .filter(trip => ['scheduled', 'boarding'].includes(trip.status)));
+        .filter(trip => ['scheduled', 'boarding'].includes(trip.status) && trip.availableSeats > 0));
       setSelectedTrip(current => current ? updateTrip(current) : current);
     };
     socket.on('intercity_seats_updated', handleSeatUpdate);
@@ -233,28 +268,78 @@ const IntercityBooking = () => {
   };
 
   return (
-    <div className="passenger-page" style={{ paddingBottom: 100 }}>
-      <h1><FaBus /> Intercity Booking</h1>
+    <div className={embedded ? 'intercity-booking-embedded' : 'passenger-page'} style={{ paddingBottom: embedded ? 0 : 100 }}>
+      {!embedded && <h1><FaBus /> Intercity Booking</h1>}
+      {embedded && (
+        <div style={{ marginBottom: 12 }}>
+          <strong><FaBus /> Scheduled trips to {search.to || 'your destination'}</strong>
+          <div style={{ color: 'var(--text-muted)', fontSize: 13, marginTop: 4 }}>
+            Choose a travel date to see available vehicles, drivers, and seat prices.
+          </div>
+        </div>
+      )}
       <div className="card" style={{ padding: 16, display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))' }}>
-        <label>From<input value={search.from} onChange={e => setSearch({ ...search, from: e.target.value })} /></label>
-        <label>To<input value={search.to} onChange={e => setSearch({ ...search, to: e.target.value })} placeholder="Addis Ababa" /></label>
-        <label>Travel date<input type="date" value={search.date} onChange={e => setSearch({ ...search, date: e.target.value })} /></label>
-        <button className="btn btn-primary" onClick={loadTrips}><FaSearch /> Search Trips</button>
+        {!embedded && (
+          <>
+            <label>From<input value={search.from} onChange={e => setSearch({ ...search, from: e.target.value })} /></label>
+            <label>To<input value={search.to} onChange={e => setSearch({ ...search, to: e.target.value })} placeholder="Addis Ababa" /></label>
+          </>
+        )}
+        <label>
+          Travel date
+          <input
+            type="date"
+            min={new Date().toLocaleDateString('en-CA')}
+            value={search.date}
+            onChange={e => {
+              setSearch({ ...search, date: e.target.value });
+              if (embedded) setTrips([]);
+            }}
+          />
+        </label>
+        <button className="btn btn-primary" onClick={loadTrips} disabled={loading || (embedded && (!search.to || !search.date))}>
+          <FaSearch /> Search Trips
+        </button>
       </div>
       {error && <div style={{ color: 'var(--danger)', marginTop: 12 }}>{error}</div>}
       {paymentChecking && <div style={{ marginTop: 12 }}>Verifying your payment and preparing your ticket…</div>}
       {loading ? <p>Loading trips...</p> : (
         <div style={{ display: 'grid', gap: 12, marginTop: 16 }}>
-          {trips.length === 0 && <p>No scheduled trips found.</p>}
-          {trips.map(trip => (
+          {trips.length === 0 && (
+            <p>
+              {embedded && (!search.to || !search.date)
+                ? 'Select a destination and travel date to search scheduled trips.'
+                : 'No available scheduled trips found for this route and date.'}
+            </p>
+          )}
+          {trips.map(trip => {
+            const vehiclePhoto = trip.vehicle?.photos?.[0] || trip.vehicle?.vehiclePhoto;
+            const vehicleDetails = [
+              trip.vehicle?.make,
+              trip.vehicle?.model,
+              trip.vehicle?.year,
+              trip.vehicle?.color
+            ].filter(Boolean).join(' · ');
+            return (
             <div className="card" key={trip._id} style={{ padding: 16 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
                 <div>
                   <strong>{trip.departureCity} <FaMapMarkerAlt /> {trip.destinationCity}</strong>
                   {trip.departureTerminal && <div>Departure terminal: {trip.departureTerminal}</div>}
                   {trip.destinationTerminal && <div>Arrival terminal: {trip.destinationTerminal}</div>}
-                  <div>{new Date(trip.departureTime).toLocaleString()}</div>
-                  <div>{trip.vehicleType} · {trip.vehicle?.plateNumber}</div>
+                  <div>Departure: {new Date(trip.departureTime).toLocaleString()}</div>
+                  {trip.estimatedArrivalTime && <div>Estimated arrival: {new Date(trip.estimatedArrivalTime).toLocaleString()}</div>}
+                  <div><strong>{formatVehicleType(trip.vehicleType)}</strong></div>
+                  {vehicleDetails && <div>{vehicleDetails}</div>}
+                  {trip.vehicle?.plateNumber && <div>Plate: {trip.vehicle.plateNumber}</div>}
+                  {vehiclePhoto && (
+                    <img
+                      src={vehiclePhoto}
+                      alt={`${trip.vehicle?.make || trip.vehicleType} vehicle`}
+                      style={{ width: 120, height: 76, objectFit: 'cover', borderRadius: 8, marginTop: 8 }}
+                    />
+                  )}
+                  {trip.baggagePolicy && <div>Baggage: {trip.baggagePolicy}</div>}
                   {trip.driver && (
                     <div className="intercity-driver">
                       {trip.driver.profilePhoto
@@ -283,15 +368,24 @@ const IntercityBooking = () => {
                   )}
                 </div>
                 <div style={{ textAlign: 'right' }}>
-                  <strong>{trip.availableSeats ?? trip.seats?.filter(seat => seat.status === 'available').length} seats</strong>
+                  <strong>
+                    {trip.availableSeats ?? trip.seats?.filter(seat => seat.status === 'available').length}
+                    {trip.capacity ? ` / ${trip.capacity}` : ''} seats available
+                  </strong>
                   <div>{trip.farePerSeat} ETB / seat</div>
-                  <button className="btn btn-primary btn-sm" style={{ marginTop: 8 }} onClick={() => { setSelectedTrip(trip); setSelectedSeats([]); }}>
+                  <button
+                    className="btn btn-primary btn-sm"
+                    style={{ marginTop: 8 }}
+                    disabled={!trip.availableSeats}
+                    onClick={() => { setSelectedTrip(trip); setSelectedSeats([]); }}
+                  >
                     <FaChair /> Select Seats
                   </button>
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

@@ -29,6 +29,7 @@ import api from '../../services/api';
 import { useToast } from '../../components/common/Toast';
 import Modal, { ConfirmModal } from '../../components/common/Modal';
 import VehicleCategorySelector from '../../components/passenger/VehicleCategorySelector';
+import IntercityBooking from './IntercityBooking';
 import SeatPickerModal from '../../components/passenger/SeatPickerModal';
 import DigitalTicketModal from '../../components/passenger/DigitalTicketModal';
 import FareBreakdownModal from '../../components/passenger/FareBreakdownModal';
@@ -185,7 +186,19 @@ const INTERCITY_PLACES = INTERCITY_DESTINATIONS_RAW.map(d => ({
 
 const DIRE_DAWA_PLACE_LABELS = DIRE_DAWA_PLACES.map(place => place.label);
 
-const PassengerHome = () => {
+const getIntercityDestinationCity = (place) => {
+  const normalizedPlace = String(place || '').trim().toLowerCase();
+  if (!normalizedPlace) return '';
+  const destination = INTERCITY_DESTINATIONS_RAW.find(({ key, label }) => (
+    normalizedPlace.includes(String(key || '').toLowerCase())
+    || normalizedPlace.includes(String(label || '').toLowerCase())
+  ));
+  return destination
+    ? destination.label.replace(/\s+\([^)]*\)$/, '')
+    : String(place).split(',')[0].trim();
+};
+
+const PassengerHome = ({ initialRideType = 'intraCity' }) => {
   const { t } = useLanguage();
   const { user, socket, tripStatusUpdate, rideAccepted, driverLocation, notifications } = useAuth();
   const navigate = useNavigate();
@@ -221,7 +234,7 @@ const PassengerHome = () => {
   const [dropoffSuggestions, setDropoffSuggestions] = useState([]);
   const [showPickupSuggestions, setShowPickupSuggestions] = useState(false);
   const [showDropoffSuggestions, setShowDropoffSuggestions] = useState(false);
-  const [rideType, setRideType] = useState('intraCity');
+  const [rideType, setRideType] = useState(initialRideType);
   const [vehicleCategories, setVehicleCategories] = useState(VEHICLES);
   const [selectedVehicle, setSelectedVehicle] = useState(null);
   const [paymentMethod, setPaymentMethod] = useState('cash');
@@ -230,7 +243,7 @@ const PassengerHome = () => {
   const [availableVehicles, setAvailableVehicles] = useState([]);
   const [availableDrivers, setAvailableDrivers] = useState([]);
   const [selectingDriverId, setSelectingDriverId] = useState(null);
-  const [bookingStep, setBookingStep] = useState(1);
+  const [bookingStep, setBookingStep] = useState(initialRideType === 'intercity' ? 2 : 1);
 
   const [activeRide, setActiveRide] = useState(null);
   const [completedRide, setCompletedRide] = useState(null);
@@ -317,6 +330,13 @@ const PassengerHome = () => {
       setBookingStep(1);
     }
 
+    if (initialRideType === 'intercity') {
+      setRideType('intercity');
+      setBookingStep(2);
+      setRestoredBookingDraftKey(bookingDraftKey);
+      return;
+    }
+
     try {
       const serializedDraft = localStorage.getItem(bookingDraftKey);
       const draft = serializedDraft
@@ -345,11 +365,12 @@ const PassengerHome = () => {
       console.error('Failed to restore passenger booking draft:', error);
     }
     setRestoredBookingDraftKey(bookingDraftKey);
-  }, [bookingDraftKey, user?.paymentMethod, vehicleCategoriesLoaded, vehicleCategories]);
+  }, [bookingDraftKey, initialRideType, user?.paymentMethod, vehicleCategoriesLoaded, vehicleCategories]);
 
   useEffect(() => {
     if (
       !bookingDraftKey
+      || initialRideType === 'intercity'
       || restoredBookingDraftKey !== bookingDraftKey
       || rideState !== 'idle'
     ) return;
@@ -380,6 +401,7 @@ const PassengerHome = () => {
     }
   }, [
     bookingDraftKey,
+    initialRideType,
     restoredBookingDraftKey,
     rideState,
     pickup,
@@ -414,8 +436,17 @@ const PassengerHome = () => {
 
   useEffect(() => {
     if (dropoff) {
-      setRideType(isWithinDireDawa(dropoff, dropoffCoords, DIRE_DAWA_PLACE_LABELS) ? 'intraCity' : 'intercity');
-      setBookingStep(prev => Math.max(prev, 2));
+      const nextRideType = isWithinDireDawa(dropoff, dropoffCoords, DIRE_DAWA_PLACE_LABELS)
+        ? 'intraCity'
+        : 'intercity';
+      setRideType(nextRideType);
+      if (nextRideType === 'intercity') {
+        setSelectedVehicle(null);
+        setSelectedSeats([]);
+        setBookingStep(2);
+      } else {
+        setBookingStep(prev => Math.max(prev, 2));
+      }
     }
   }, [dropoff, dropoffCoords]);
 
@@ -2352,8 +2383,22 @@ const PassengerHome = () => {
           )}
         </div>
 
-        {/* STEP 2: Ride Type + Vehicle Selector */}
-        {bookingStep >= 2 && (
+        {bookingStep >= 2 && rideType === 'intercity' && (
+          <div className="booking-step">
+            <div className="booking-step-header">
+              <span className="booking-step-number">2</span>
+              <span className="booking-step-label">Scheduled Intercity Trips</span>
+            </div>
+            <IntercityBooking
+              embedded
+              departureCity="Dire Dawa"
+              destinationCity={getIntercityDestinationCity(dropoff)}
+            />
+          </div>
+        )}
+
+        {/* STEP 2: Intra-city ride type and vehicle selector */}
+        {bookingStep >= 2 && rideType !== 'intercity' && (
           <div className="booking-step">
             <div className="booking-step-header">
               <span className="booking-step-number">2</span>
@@ -2436,7 +2481,7 @@ const PassengerHome = () => {
         )}
 
         {/* STEP 3: Fare Breakdown */}
-        {bookingStep >= 3 && selectedVehicle && (
+        {bookingStep >= 3 && rideType !== 'intercity' && selectedVehicle && (
           <div className="booking-step">
             <div className="booking-step-header">
               <span className="booking-step-number">3</span>
@@ -2501,7 +2546,7 @@ const PassengerHome = () => {
         )}
 
         {/* STEP 4: Seat Picker (intercity minibus/bus) */}
-        {bookingStep >= 4 && rideType === 'intercity' && selectedVehicle?.supportsSeatSelection && (
+        {bookingStep >= 4 && rideType !== 'intercity' && selectedVehicle?.supportsSeatSelection && (
           <div className="booking-step">
             <div className="booking-step-header">
               <span className="booking-step-number">4</span>
@@ -2558,7 +2603,7 @@ const PassengerHome = () => {
         )}
 
         {/* STEP 5: Promo Code */}
-        {bookingStep >= 5 && (
+        {bookingStep >= 5 && rideType !== 'intercity' && (
           <div className="booking-step">
             <div className="booking-step-header">
               <span className="booking-step-number">5</span>
@@ -2590,7 +2635,7 @@ const PassengerHome = () => {
         )}
 
         {/* STEP 6: Schedule Ride */}
-        {bookingStep >= 6 && (
+        {bookingStep >= 6 && rideType !== 'intercity' && (
           <div className="booking-step">
             <div className="booking-step-header">
               <span className="booking-step-number">6</span>
@@ -2626,7 +2671,7 @@ const PassengerHome = () => {
         )}
 
         {/* STEP 7: Payment Method */}
-        {bookingStep >= 7 && (
+        {bookingStep >= 7 && rideType !== 'intercity' && (
           <div className="booking-step">
             <div className="booking-step-header">
               <span className="booking-step-number">7</span>
@@ -2658,7 +2703,7 @@ const PassengerHome = () => {
         )}
 
         {/* STEP 8: Book Now */}
-        {bookingStep >= 8 && (
+        {bookingStep >= 8 && rideType !== 'intercity' && (
           <div className="booking-step booking-final-step">
             <div className="booking-step-header">
               <span className="booking-step-number">8</span>

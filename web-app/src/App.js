@@ -27,7 +27,6 @@ const PassengerFavorites = React.lazy(() => import('./pages/passenger/PassengerF
 const PassengerProfile = React.lazy(() => import('./pages/passenger/PassengerProfile'));
 const PassengerWallet = React.lazy(() => import('./pages/passenger/PassengerWallet'));
 const PassengerTripDetail = React.lazy(() => import('./pages/passenger/PassengerTripDetail'));
-const IntercityBooking = React.lazy(() => import('./pages/passenger/IntercityBooking'));
 const DriverDashboard = React.lazy(() => import('./pages/driver/DriverDashboard'));
 const DriverTrips = React.lazy(() => import('./pages/driver/DriverTrips'));
 const DriverEarnings = React.lazy(() => import('./pages/driver/DriverEarnings'));
@@ -223,7 +222,7 @@ const PassengerRoutes = React.memo(() => (
   <Suspense fallback={<LoadingSpinner />}>
     <Routes>
       <Route index element={<PassengerHome />} />
-      <Route path="intercity" element={<IntercityBooking />} />
+      <Route path="intercity" element={<PassengerHome initialRideType="intercity" />} />
       <Route path="trip/:tripId" element={<PassengerTripDetail />} />
       <Route path="wallet" element={<PassengerWallet />} />
       <Route path="history" element={<PassengerHistory />} />
