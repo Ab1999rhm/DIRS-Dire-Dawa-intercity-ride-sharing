@@ -1,0 +1,388 @@
+.admin-intercity-page {
+  width: min(100% - 32px, 1440px);
+  max-width: 1440px;
+  padding: 32px 0 64px;
+}
+
+.admin-intercity-page::before,
+.admin-intercity-page::after {
+  display: none;
+}
+
+.intercity-page-header {
+  align-items: flex-start;
+  margin-bottom: 20px;
+}
+
+.intercity-page-header h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 6px;
+  color: var(--text);
+  font-size: clamp(24px, 3vw, 32px);
+}
+
+.intercity-page-header h1 svg {
+  color: var(--primary);
+}
+
+.intercity-page-header p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.intercity-eyebrow {
+  color: var(--primary);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.intercity-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 24px;
+}
+
+.intercity-page-actions .btn {
+  min-height: 42px;
+}
+
+.intercity-page-error,
+.intercity-form-error {
+  padding: 12px 14px;
+  border: 1px solid rgba(220, 38, 38, 0.24);
+  border-radius: 10px;
+  background: rgba(220, 38, 38, 0.08);
+  color: var(--danger);
+  font-size: 14px;
+}
+
+.intercity-page-error {
+  margin-bottom: 16px;
+}
+
+.intercity-section {
+  margin: 0 0 22px;
+  padding: 20px;
+  border: 1px solid var(--border-light);
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+}
+
+.intercity-section-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.intercity-section-heading h2 {
+  margin: 3px 0 0;
+  color: var(--text);
+  font-size: 19px;
+}
+
+.intercity-section-count {
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.intercity-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+.intercity-stats-grid .admin-stat-card {
+  min-height: 88px;
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--border-light);
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+.intercity-stats-grid .admin-stat-value {
+  overflow-wrap: anywhere;
+  font-size: clamp(18px, 2vw, 24px);
+}
+
+.intercity-stats-grid .admin-stat-label {
+  margin-top: 5px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.intercity-table {
+  display: grid;
+  gap: 8px;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.intercity-table-row,
+.admin-intercity-page .intercity-table .intercity-table-row {
+  display: grid;
+  align-items: center;
+  gap: 14px;
+  margin: 0;
+  padding: 13px 14px;
+  border: 1px solid var(--border-light);
+  border-radius: 11px;
+  background: var(--card);
+}
+
+.intercity-vehicle-row {
+  grid-template-columns: minmax(180px, 1fr) minmax(120px, 0.7fr) minmax(130px, 0.7fr);
+}
+
+.intercity-trip-row {
+  grid-template-columns: minmax(190px, 1.2fr) minmax(155px, 0.9fr) minmax(150px, 0.9fr) minmax(210px, 1.2fr) auto;
+}
+
+.intercity-booking-row {
+  grid-template-columns: minmax(180px, 1fr) minmax(140px, 0.8fr) minmax(150px, 0.9fr) auto;
+}
+
+.admin-intercity-page .intercity-table-row > div,
+.admin-intercity-page .intercity-table-row > label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.intercity-table-row strong {
+  display: block;
+  font-size: 14px;
+}
+
+.intercity-table-row small {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.intercity-data-label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.intercity-status-control select {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.intercity-table-row > .btn {
+  justify-self: end;
+}
+
+.intercity-empty-state {
+  padding: 28px 16px;
+  border: 1px dashed var(--border);
+  border-radius: 11px;
+  color: var(--text-muted);
+  font-size: 14px;
+  text-align: center;
+}
+
+.intercity-form {
+  display: grid;
+  gap: 18px;
+}
+
+.intercity-form-intro {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.intercity-form-section {
+  display: grid;
+  gap: 12px;
+}
+
+.intercity-form-section h4 {
+  margin: 0;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--border-light);
+  color: var(--text);
+  font-size: 14px;
+}
+
+.intercity-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.intercity-field {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.intercity-field input,
+.intercity-field select,
+.intercity-field textarea {
+  width: 100%;
+  min-height: 42px;
+  box-sizing: border-box;
+  padding: 10px 11px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  outline: none;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.intercity-field textarea {
+  min-height: 88px;
+  resize: vertical;
+}
+
+.intercity-field input:focus,
+.intercity-field select:focus,
+.intercity-field textarea:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.intercity-field input:disabled,
+.intercity-field select:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.intercity-field small {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+.intercity-field-full {
+  grid-column: 1 / -1;
+}
+
+.intercity-optional {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.intercity-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-light);
+}
+
+.intercity-form-actions .btn {
+  min-width: 130px;
+  min-height: 42px;
+}
+
+@media (max-width: 900px) {
+  .intercity-trip-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .intercity-booking-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .admin-intercity-page {
+    width: calc(100% - 24px);
+    padding-top: 20px;
+  }
+
+  .intercity-page-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .intercity-page-actions .btn {
+    justify-content: center;
+    padding: 9px 10px;
+    font-size: 12px;
+  }
+
+  .intercity-section {
+    padding: 14px;
+  }
+
+  .intercity-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .intercity-stats-grid .admin-stat-card {
+    padding: 12px;
+  }
+
+  .intercity-vehicle-row,
+  .intercity-trip-row,
+  .intercity-booking-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+  }
+
+  .intercity-table-row > .btn {
+    justify-self: stretch;
+  }
+
+  .intercity-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .intercity-field-full {
+    grid-column: auto;
+  }
+
+  .intercity-form-actions {
+    position: sticky;
+    bottom: -24px;
+    margin: 0 -16px -16px;
+    padding: 12px 16px 16px;
+    background: var(--card);
+  }
+
+  .intercity-form-actions .btn {
+    flex: 1;
+    min-width: 0;
+  }
+}
