@@ -636,7 +636,7 @@ describe('intercity booking settlement', () => {
 
     expect(first.booking.bookingStatus).toBe('confirmed');
     expect(first.booking.bookingCode).toMatch(/^DIRS-[A-F0-9]+$/);
-    expect(JSON.parse(first.booking.qrCode).bookingCode).toBe(first.booking.bookingCode);
+    expect(first.booking.qrCode).toBe(first.booking.bookingCode);
     expect(second.alreadyConfirmed).toBe(true);
     expect(trip.totalCollected).toBe(800);
     expect(trip.escrowAmount).toBe(800);

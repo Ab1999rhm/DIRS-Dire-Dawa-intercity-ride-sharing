@@ -266,7 +266,7 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
       pdf.text(wrapped, 20, textY);
       textY += wrapped.length * 6 + 3;
     });
-    pdf.addImage(qrCanvas.toDataURL('image/png'), 'PNG', 145, 34, 45, 45);
+    pdf.addImage(qrCanvas.toDataURL('image/png'), 'PNG', 140, 34, 58, 58);
     pdf.save(`DIRS-ticket-${safeBookingId}.pdf`);
   };
 
@@ -542,7 +542,7 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
           <div className="digital-ticket">
             <FaTicketAlt size={32} />
             <h3>{ticket.bookingId}</h3>
-            <QRCodeCanvas value={ticket.qrCode} size={180} includeMargin />
+            <QRCodeCanvas value={ticket.qrCode} size={320} includeMargin style={{ maxWidth: '100%', height: 'auto' }} />
             <p>{ticket.passengerName}</p>
             <p>{ticket.from} → {ticket.to}</p>
             {ticket.departureTerminal && <p>Departure terminal: {ticket.departureTerminal}</p>}

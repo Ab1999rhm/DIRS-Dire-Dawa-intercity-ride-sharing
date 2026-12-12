@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { BrowserQRCodeReader } from '@zxing/browser';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { ridesAPI } from '../../services/api';
@@ -80,8 +81,8 @@ const DriverTrips = () => {
   const [ticketCode, setTicketCode] = useState('');
   const [scanResult, setScanResult] = useState(null);
   const videoRef = useRef(null);
-  const scannerStreamRef = useRef(null);
-  const scannerLoopRef = useRef(null);
+  const scannerControlsRef = useRef(null);
+  const scannerSessionRef = useRef(0);
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 5;
 
@@ -184,8 +185,8 @@ const DriverTrips = () => {
   const totalPages = Math.max(1, Math.ceil(sortedTrips.length / PAGE_SIZE));
   const pagedTrips = sortedTrips.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
-  const verifyTicket = async (code) => {
-    const value = String(code || ticketCode).trim();
+  const verifyTicket = useCallback(async (code) => {
+    const value = String(code || '').trim();
     if (!value) return;
     try {
       const response = await ridesAPI.verifyIntercityTicket({ bookingCode: value });
@@ -194,7 +195,7 @@ const DriverTrips = () => {
     } catch (err) {
       setScanResult({ success: false, message: err.response?.data?.error || 'Invalid or expired ticket' });
     }
-  };
+  }, []);
 
   const startIntercityTrip = async (tripId) => {
     try {
@@ -214,54 +215,69 @@ const DriverTrips = () => {
     }
   };
 
-  const stopScanner = () => {
-    if (scannerLoopRef.current) cancelAnimationFrame(scannerLoopRef.current);
-    if (scannerStreamRef.current) {
-      scannerStreamRef.current.getTracks().forEach(track => track.stop());
-    }
-    scannerStreamRef.current = null;
-  };
+  const stopScanner = useCallback(() => {
+    scannerSessionRef.current += 1;
+    scannerControlsRef.current?.stop();
+    scannerControlsRef.current = null;
+  }, []);
 
-  const startScanner = async () => {
+  const startScanner = () => {
     setScanResult(null);
     setShowScanner(true);
-    if (!navigator.mediaDevices?.getUserMedia || !window.BarcodeDetector) return;
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-      scannerStreamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-      }
-      const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
-      const scan = async () => {
-        if (!videoRef.current || videoRef.current.readyState < 2) {
-          scannerLoopRef.current = requestAnimationFrame(scan);
-          return;
-        }
-        try {
-          const codes = await detector.detect(videoRef.current);
-          if (codes[0]?.rawValue) {
-            stopScanner();
-            await verifyTicket(codes[0].rawValue);
-            return;
-          }
-        } catch (_) {}
-        scannerLoopRef.current = requestAnimationFrame(scan);
-      };
-      scannerLoopRef.current = requestAnimationFrame(scan);
-    } catch (err) {
-      setScanResult({ success: false, message: 'Camera access unavailable. Enter the booking code manually.' });
-    }
   };
+
+  useEffect(() => {
+    if (!showScanner) return undefined;
+    const sessionId = ++scannerSessionRef.current;
+    let scanHandled = false;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setScanResult({
+        success: false,
+        message: 'Camera scanning requires HTTPS and a supported browser. Enter the booking code manually.'
+      });
+      return () => {
+        if (scannerSessionRef.current === sessionId) scannerSessionRef.current += 1;
+      };
+    }
+
+    const reader = new BrowserQRCodeReader();
+    reader.decodeFromConstraints(
+      { audio: false, video: { facingMode: { ideal: 'environment' } } },
+      videoRef.current,
+      (result, error, controls) => {
+        if (!result || scanHandled || scannerSessionRef.current !== sessionId) return;
+        scanHandled = true;
+        controls.stop();
+        stopScanner();
+        verifyTicket(result.getText());
+      }
+    ).then(controls => {
+      if (scannerSessionRef.current !== sessionId) {
+        controls.stop();
+        return;
+      }
+      scannerControlsRef.current = controls;
+    }).catch(error => {
+      if (scannerSessionRef.current !== sessionId) return;
+      setScanResult({
+        success: false,
+        message: error.name === 'NotAllowedError'
+          ? 'Camera permission was denied. Allow camera access or enter the booking code manually.'
+          : 'Unable to start the camera. Enter the booking code manually.'
+      });
+    });
+
+    return () => {
+      if (scannerSessionRef.current === sessionId) scannerSessionRef.current += 1;
+      scannerControlsRef.current?.stop();
+      scannerControlsRef.current = null;
+    };
+  }, [showScanner, stopScanner, verifyTicket]);
 
   if (loading) {
     return (
       <div className="driver-page">
         <h1 className="page-title">{t('driver.myTrips')}</h1>
-        <button className="btn btn-primary" onClick={startScanner} style={{ marginBottom: 12 }}>
-          <FaQrcode /> Scan Boarding Ticket
-        </button>
         <button className="btn btn-primary" onClick={startScanner} style={{ marginBottom: 12 }}>
           <FaQrcode /> Scan Boarding Ticket
         </button>
@@ -277,6 +293,9 @@ const DriverTrips = () => {
   return (
     <div className="driver-page">
       <h1 className="page-title">{t('driver.myTrips')}</h1>
+      <button className="btn btn-primary" onClick={startScanner} style={{ marginBottom: 12 }}>
+        <FaQrcode /> Scan Boarding Ticket
+      </button>
 
       <div className="tabs">
         {tabs.map(tab => (
@@ -428,18 +447,26 @@ const DriverTrips = () => {
 
       <Modal isOpen={showScanner} onClose={() => { stopScanner(); setShowScanner(false); }} title="Verify Boarding Ticket">
         <div style={{ display: 'grid', gap: 12 }}>
-          <video ref={videoRef} muted playsInline style={{ width: '100%', maxHeight: 260, background: '#111827', borderRadius: 10 }} />
+          <video ref={videoRef} autoPlay muted playsInline style={{ width: '100%', maxHeight: 260, background: '#111827', borderRadius: 10, objectFit: 'cover' }} />
           <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>
-            Point the camera at the passenger QR code. If scanning is unavailable, enter the booking code.
+            Point the camera at the passenger QR code, or enter the booking code or paste the QR text.
           </p>
           <div style={{ display: 'flex', gap: 8 }}>
             <input
               value={ticketCode}
               onChange={event => setTicketCode(event.target.value)}
-              placeholder="DIRS-..."
+              placeholder="DIRS-... or paste QR text"
               style={{ flex: 1 }}
             />
-            <button className="btn btn-primary" onClick={() => verifyTicket(ticketCode)}>Verify</button>
+            <button
+              className="btn btn-primary"
+              onClick={() => {
+                stopScanner();
+                verifyTicket(ticketCode);
+              }}
+            >
+              Verify
+            </button>
           </div>
           {scanResult && (
             <div style={{ padding: 12, borderRadius: 8, background: scanResult.success ? '#dcfce7' : '#fee2e2', color: scanResult.success ? '#166534' : '#991b1b' }}>
