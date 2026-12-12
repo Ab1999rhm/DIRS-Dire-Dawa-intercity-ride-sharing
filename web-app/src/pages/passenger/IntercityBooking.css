@@ -1,23 +1,220 @@
+.intercity-booking-embedded {
+  min-width: 0;
+  color: var(--text);
+}
+
+.intercity-booking-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.intercity-booking-heading-icon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  place-items: center;
+  border-radius: 11px;
+  background: var(--primary-50);
+  color: var(--primary);
+}
+
+.intercity-booking-title {
+  display: block;
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.intercity-booking-title span {
+  color: var(--primary);
+}
+
+.intercity-booking-subtitle {
+  margin: 3px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.intercity-feedback {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.intercity-feedback-error {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.intercity-feedback-info {
+  border-color: var(--border);
+  background: var(--bg);
+  color: var(--text-secondary);
+}
+
+.intercity-loading {
+  padding: 14px 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.intercity-trip-list,
+.intercity-bookings-list {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.intercity-trip-card,
+.intercity-booking-card {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border-light);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+  transition: var(--transition);
+}
+
+.intercity-trip-card:hover,
+.intercity-booking-card:hover {
+  border-color: var(--primary-200);
+  box-shadow: var(--shadow);
+}
+
+.intercity-trip-card-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(142px, 0.32fr);
+  align-items: stretch;
+  gap: 14px;
+}
+
+.intercity-trip-card-details {
+  min-width: 0;
+}
+
+.intercity-trip-route {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.intercity-trip-route svg {
+  flex: 0 0 auto;
+  color: var(--primary);
+  font-size: 12px;
+}
+
+.intercity-trip-schedule {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.intercity-trip-schedule span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.intercity-trip-schedule svg {
+  flex: 0 0 auto;
+  color: var(--primary);
+}
+
+.intercity-vehicle-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 11px;
+}
+
+.intercity-vehicle-photo {
+  width: 92px;
+  height: 66px;
+  flex: 0 0 92px;
+  border-radius: 9px;
+  background: var(--bg-secondary);
+  object-fit: cover;
+}
+
+.intercity-vehicle-details {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.intercity-vehicle-details strong {
+  color: var(--text);
+  font-size: 13px;
+}
+
 .intercity-driver {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-top: 8px;
+  margin-top: 12px;
 }
 
 .intercity-driver-photo {
-  width: 40px;
-  height: 40px;
-  flex: 0 0 40px;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
   border-radius: 50%;
+  background: var(--primary-50);
   object-fit: cover;
 }
 
 .intercity-driver-placeholder {
   display: grid;
   place-items: center;
-  color: #fff;
-  background: #64748b;
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.intercity-driver > div:last-child {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.intercity-driver > div:last-child > strong {
+  color: var(--text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.intercity-driver-approved {
+  width: fit-content;
+  padding: 2px 7px;
+  border-radius: var(--radius-full);
+  background: var(--success-bg);
+  color: var(--success);
+  font-size: 10px;
   font-weight: 700;
 }
 
@@ -26,27 +223,207 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  color: #a16207;
-  font-size: 13px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.intercity-driver-rating svg,
+.intercity-driver-review > span svg {
+  color: var(--accent);
 }
 
 .intercity-driver-reviews {
   display: grid;
   gap: 6px;
-  margin-top: 8px;
+  margin-top: 10px;
 }
 
 .intercity-driver-review {
   padding: 8px 10px;
-  border-radius: 8px;
-  background: #f8fafc;
+  border: 1px solid var(--border-light);
+  border-radius: 9px;
+  background: var(--primary-50);
 }
 
 .intercity-driver-review p {
   margin: 4px 0 0;
-  color: #475569;
-  font-size: 13px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
   overflow-wrap: anywhere;
+}
+
+.intercity-trip-booking {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--bg);
+  text-align: right;
+}
+
+.intercity-trip-seats {
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.intercity-trip-fare {
+  color: var(--primary);
+  font-size: clamp(16px, 4vw, 20px);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.intercity-trip-fare small {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.intercity-trip-booking .btn {
+  justify-content: center;
+  width: 100%;
+  min-height: 38px;
+  white-space: nowrap;
+}
+
+.intercity-empty-state {
+  margin: 0;
+  padding: 18px 14px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.intercity-bookings-title {
+  margin: 22px 0 10px;
+  color: var(--text);
+  font-size: 16px;
+}
+
+.intercity-booking-route {
+  display: block;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.intercity-booking-details {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.intercity-refund-note {
+  color: var(--warning);
+}
+
+.intercity-booking-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.intercity-booking-actions .btn {
+  min-height: 36px;
+}
+
+.intercity-seat-modal {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.intercity-seat-map {
+  display: grid;
+  gap: 8px;
+  justify-content: center;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 2px;
+}
+
+.intercity-seat-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.intercity-seat-button {
+  min-width: 42px;
+  min-height: 40px;
+  padding: 6px;
+}
+
+.intercity-seat-button:disabled {
+  border-color: var(--border);
+  background: var(--bg-secondary);
+  color: var(--text-muted);
+  opacity: 0.65;
+}
+
+.intercity-seat-aisle {
+  width: 20px;
+  flex: 0 0 20px;
+}
+
+.intercity-hold-panel {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border-light);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.intercity-hold-panel > div {
+  display: grid;
+  gap: 5px;
+}
+
+.intercity-payment-label {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.intercity-hold-panel select {
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+}
+
+.intercity-hold-panel .btn,
+.intercity-hold-button {
+  width: 100%;
+  min-height: 42px;
+  justify-content: center;
+}
+
+.intercity-booking-embedded :focus-visible {
+  outline: 3px solid var(--primary-200);
+  outline-offset: 2px;
 }
 
 .digital-ticket {
@@ -54,13 +431,86 @@
   justify-items: center;
   gap: 8px;
   padding: 18px;
-  color: #111827;
-  background: #fff;
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .digital-ticket p,
 .digital-ticket h3 {
   margin: 4px 0;
+}
+
+.digital-ticket-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 560px) {
+  .intercity-trip-card {
+    padding: 12px;
+  }
+
+  .intercity-trip-card-main {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .intercity-trip-booking {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 10px;
+    text-align: left;
+  }
+
+  .intercity-trip-seats {
+    grid-column: 1;
+  }
+
+  .intercity-trip-fare {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .intercity-trip-booking .btn {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    width: auto;
+    min-width: 116px;
+  }
+}
+
+@media (max-width: 360px) {
+  .intercity-booking-heading-icon {
+    width: 32px;
+    height: 32px;
+    flex-basis: 32px;
+  }
+
+  .intercity-vehicle-photo {
+    width: 76px;
+    height: 60px;
+    flex-basis: 76px;
+  }
+
+  .intercity-trip-booking {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .intercity-trip-booking .btn {
+    grid-column: 1;
+    grid-row: auto;
+    width: 100%;
+  }
+
+  .intercity-booking-actions .btn {
+    flex: 1 1 100%;
+  }
 }
 
 @media print {
@@ -79,6 +529,9 @@
     width: 100%;
     min-height: 100vh;
     padding: 32px;
+    border-radius: 0;
+    background: #fff;
+    color: #111827;
     box-sizing: border-box;
   }
 

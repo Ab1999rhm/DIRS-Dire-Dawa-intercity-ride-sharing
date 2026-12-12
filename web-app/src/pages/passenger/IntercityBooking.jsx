@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QRCodeCanvas } from 'qrcode.react';
-import { FaBus, FaCalendarAlt, FaChair, FaMapMarkerAlt, FaSearch, FaStar, FaTicketAlt, FaTimes } from 'react-icons/fa';
+import { FaBus, FaCalendarAlt, FaChair, FaMapMarkerAlt, FaStar, FaTicketAlt, FaTimes } from 'react-icons/fa';
 import { jsPDF } from 'jspdf';
 import { ridesAPI } from '../../services/api';
 import Modal from '../../components/common/Modal';
@@ -29,17 +29,8 @@ const formatVehicleType = (vehicleType) => String(vehicleType || 'Vehicle')
   .replace(/\b\w/g, character => character.toUpperCase())
   .replace(/\bVip\b/g, 'VIP');
 
-const IntercityBooking = ({
-  embedded = false,
-  departureCity = 'Dire Dawa',
-  destinationCity = ''
-}) => {
+const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' }) => {
   const { socket } = useAuth();
-  const [search, setSearch] = useState({
-    from: departureCity,
-    to: destinationCity,
-    date: ''
-  });
   const [trips, setTrips] = useState([]);
   const [loading, setLoading] = useState(false);
   const [selectedTrip, setSelectedTrip] = useState(null);
@@ -50,21 +41,11 @@ const IntercityBooking = ({
   const [paymentChecking, setPaymentChecking] = useState(false);
   const [error, setError] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('chapa');
-
-  useEffect(() => {
-    if (!embedded) return;
-    setTrips([]);
-    setSelectedTrip(null);
-    setSelectedSeats([]);
-    setReservation(null);
-    setSearch(current => {
-      if (current.from === departureCity && current.to === destinationCity) return current;
-      return { ...current, from: departureCity, to: destinationCity };
-    });
-  }, [departureCity, destinationCity, embedded]);
+  const tripsRequestId = useRef(0);
 
   const loadTrips = useCallback(async () => {
-    if (embedded && (!search.to || !search.date)) {
+    const requestId = ++tripsRequestId.current;
+    if (!destinationCity) {
       setTrips([]);
       setLoading(false);
       setError('');
@@ -75,17 +56,18 @@ const IntercityBooking = ({
     setError('');
     try {
       const response = await ridesAPI.getIntercityTrips({
-        departureCity: search.from,
-        destinationCity: search.to || undefined,
-        date: search.date || undefined
+        departureCity,
+        destinationCity
       });
-      setTrips(response.data.trips || []);
+      if (requestId === tripsRequestId.current) setTrips(response.data.trips || []);
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to load scheduled trips');
+      if (requestId === tripsRequestId.current) {
+        setError(err.response?.data?.error || 'Failed to load scheduled trips');
+      }
     } finally {
-      setLoading(false);
+      if (requestId === tripsRequestId.current) setLoading(false);
     }
-  }, [embedded, search.date, search.from, search.to]);
+  }, [departureCity, destinationCity]);
 
   const loadBookings = useCallback(async () => {
     try {
@@ -97,8 +79,14 @@ const IntercityBooking = ({
   }, []);
 
   useEffect(() => {
-    if (!embedded) loadTrips();
-  }, [embedded, loadTrips]);
+    setSelectedTrip(null);
+    setSelectedSeats([]);
+    setReservation(null);
+    loadTrips();
+    return () => {
+      tripsRequestId.current += 1;
+    };
+  }, [loadTrips]);
 
   useEffect(() => {
     loadBookings();
@@ -268,48 +256,31 @@ const IntercityBooking = ({
   };
 
   return (
-    <div className={embedded ? 'intercity-booking-embedded' : 'passenger-page'} style={{ paddingBottom: embedded ? 0 : 100 }}>
-      {!embedded && <h1><FaBus /> Intercity Booking</h1>}
-      {embedded && (
-        <div style={{ marginBottom: 12 }}>
-          <strong><FaBus /> Scheduled trips to {search.to || 'your destination'}</strong>
-          <div style={{ color: 'var(--text-muted)', fontSize: 13, marginTop: 4 }}>
-            Choose a travel date to see available vehicles, drivers, and seat prices.
-          </div>
+    <div className="intercity-booking-embedded">
+      <div className="intercity-booking-heading">
+        <span className="intercity-booking-heading-icon" aria-hidden="true"><FaBus /></span>
+        <div>
+          <strong className="intercity-booking-title">
+            Upcoming trips to <span>{destinationCity || 'your destination'}</span>
+          </strong>
+          <p className="intercity-booking-subtitle">
+            Choose a trip below to select seats and book your ticket.
+          </p>
+        </div>
+      </div>
+      {error && <div className="intercity-feedback intercity-feedback-error" role="alert">{error}</div>}
+      {paymentChecking && (
+        <div className="intercity-feedback intercity-feedback-info" role="status">
+          Verifying your payment and preparing your ticket…
         </div>
       )}
-      <div className="card" style={{ padding: 16, display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))' }}>
-        {!embedded && (
-          <>
-            <label>From<input value={search.from} onChange={e => setSearch({ ...search, from: e.target.value })} /></label>
-            <label>To<input value={search.to} onChange={e => setSearch({ ...search, to: e.target.value })} placeholder="Addis Ababa" /></label>
-          </>
-        )}
-        <label>
-          Travel date
-          <input
-            type="date"
-            min={new Date().toLocaleDateString('en-CA')}
-            value={search.date}
-            onChange={e => {
-              setSearch({ ...search, date: e.target.value });
-              if (embedded) setTrips([]);
-            }}
-          />
-        </label>
-        <button className="btn btn-primary" onClick={loadTrips} disabled={loading || (embedded && (!search.to || !search.date))}>
-          <FaSearch /> Search Trips
-        </button>
-      </div>
-      {error && <div style={{ color: 'var(--danger)', marginTop: 12 }}>{error}</div>}
-      {paymentChecking && <div style={{ marginTop: 12 }}>Verifying your payment and preparing your ticket…</div>}
-      {loading ? <p>Loading trips...</p> : (
-        <div style={{ display: 'grid', gap: 12, marginTop: 16 }}>
+      {loading ? <p className="intercity-loading" role="status">Loading trips...</p> : (
+        <div className="intercity-trip-list">
           {trips.length === 0 && (
-            <p>
-              {embedded && (!search.to || !search.date)
-                ? 'Select a destination and travel date to search scheduled trips.'
-                : 'No available scheduled trips found for this route and date.'}
+            <p className="intercity-empty-state">
+              {destinationCity
+                ? 'No available upcoming trips found for this destination.'
+                : 'Enter a destination above to see upcoming trips.'}
             </p>
           )}
           {trips.map(trip => {
@@ -321,25 +292,37 @@ const IntercityBooking = ({
               trip.vehicle?.color
             ].filter(Boolean).join(' · ');
             return (
-            <div className="card" key={trip._id} style={{ padding: 16 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-                <div>
-                  <strong>{trip.departureCity} <FaMapMarkerAlt /> {trip.destinationCity}</strong>
-                  {trip.departureTerminal && <div>Departure terminal: {trip.departureTerminal}</div>}
-                  {trip.destinationTerminal && <div>Arrival terminal: {trip.destinationTerminal}</div>}
-                  <div>Departure: {new Date(trip.departureTime).toLocaleString()}</div>
-                  {trip.estimatedArrivalTime && <div>Estimated arrival: {new Date(trip.estimatedArrivalTime).toLocaleString()}</div>}
-                  <div><strong>{formatVehicleType(trip.vehicleType)}</strong></div>
-                  {vehicleDetails && <div>{vehicleDetails}</div>}
-                  {trip.vehicle?.plateNumber && <div>Plate: {trip.vehicle.plateNumber}</div>}
-                  {vehiclePhoto && (
-                    <img
-                      src={vehiclePhoto}
-                      alt={`${trip.vehicle?.make || trip.vehicleType} vehicle`}
-                      style={{ width: 120, height: 76, objectFit: 'cover', borderRadius: 8, marginTop: 8 }}
-                    />
-                  )}
-                  {trip.baggagePolicy && <div>Baggage: {trip.baggagePolicy}</div>}
+            <article className="intercity-trip-card" key={trip._id}>
+              <div className="intercity-trip-card-main">
+                <div className="intercity-trip-card-details">
+                  <div className="intercity-trip-route">
+                    <span>{trip.departureCity}</span>
+                    <FaMapMarkerAlt aria-hidden="true" />
+                    <span>{trip.destinationCity}</span>
+                  </div>
+                  <div className="intercity-trip-schedule">
+                    <span><FaCalendarAlt aria-hidden="true" /> Departure: {new Date(trip.departureTime).toLocaleString()}</span>
+                    {trip.estimatedArrivalTime && (
+                      <span><FaCalendarAlt aria-hidden="true" /> Arrival: {new Date(trip.estimatedArrivalTime).toLocaleString()}</span>
+                    )}
+                    {trip.departureTerminal && <span>Departure terminal: {trip.departureTerminal}</span>}
+                    {trip.destinationTerminal && <span>Arrival terminal: {trip.destinationTerminal}</span>}
+                  </div>
+                  <div className="intercity-vehicle-summary">
+                    {vehiclePhoto && (
+                      <img
+                        className="intercity-vehicle-photo"
+                        src={vehiclePhoto}
+                        alt={`${trip.vehicle?.make || trip.vehicleType} vehicle`}
+                      />
+                    )}
+                    <div className="intercity-vehicle-details">
+                      <strong>{formatVehicleType(trip.vehicleType)}</strong>
+                      {vehicleDetails && <span>{vehicleDetails}</span>}
+                      {trip.vehicle?.plateNumber && <span>Plate: {trip.vehicle.plateNumber}</span>}
+                      {trip.baggagePolicy && <span>Baggage: {trip.baggagePolicy}</span>}
+                    </div>
+                  </div>
                   {trip.driver && (
                     <div className="intercity-driver">
                       {trip.driver.profilePhoto
@@ -347,6 +330,7 @@ const IntercityBooking = ({
                         : <div className="intercity-driver-photo intercity-driver-placeholder" aria-hidden="true">{trip.driver.firstName?.charAt(0) || 'D'}</div>}
                       <div>
                         <strong>{trip.driver.firstName} {trip.driver.lastName}</strong>
+                        <span className="intercity-driver-approved">Approved driver</span>
                         <div className="intercity-driver-rating">
                           <FaStar />
                           {trip.driver.totalRatings
@@ -367,38 +351,40 @@ const IntercityBooking = ({
                     </div>
                   )}
                 </div>
-                <div style={{ textAlign: 'right' }}>
-                  <strong>
+                <aside className="intercity-trip-booking">
+                  <span className="intercity-trip-seats">
                     {trip.availableSeats ?? trip.seats?.filter(seat => seat.status === 'available').length}
                     {trip.capacity ? ` / ${trip.capacity}` : ''} seats available
-                  </strong>
-                  <div>{trip.farePerSeat} ETB / seat</div>
+                  </span>
+                  <strong className="intercity-trip-fare">{trip.farePerSeat} ETB <small>/ seat</small></strong>
                   <button
                     className="btn btn-primary btn-sm"
-                    style={{ marginTop: 8 }}
                     disabled={!trip.availableSeats}
+                    aria-label={`Select seats for ${trip.departureCity} to ${trip.destinationCity}`}
                     onClick={() => { setSelectedTrip(trip); setSelectedSeats([]); }}
                   >
                     <FaChair /> Select Seats
                   </button>
-                </div>
+                </aside>
               </div>
-            </div>
+            </article>
             );
           })}
         </div>
       )}
 
-      <h2 style={{ marginTop: 24 }}>My Intercity Bookings</h2>
-      <div style={{ display: 'grid', gap: 10 }}>
+      <h2 className="intercity-bookings-title">My Intercity Bookings</h2>
+      <div className="intercity-bookings-list">
         {bookings.map(booking => (
-          <div className="card" key={booking._id} style={{ padding: 14 }}>
-            <strong>{booking.trip?.departureCity} → {booking.trip?.destinationCity}</strong>
-            <div>{booking.trip?.departureTime ? new Date(booking.trip.departureTime).toLocaleString() : 'Trip details unavailable'}</div>
-            <div>Seats: {booking.selectedSeats?.join(', ')} · {booking.estimatedFare} ETB</div>
-            <div>Booking: {booking.bookingStatus} · Payment: {booking.paymentStatus}</div>
-            {booking.refundStatus === 'pending' && <div>Refund: {booking.refundAmount} ETB pending admin processing</div>}
-            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+          <article className="intercity-booking-card" key={booking._id}>
+            <strong className="intercity-booking-route">{booking.trip?.departureCity} → {booking.trip?.destinationCity}</strong>
+            <div className="intercity-booking-details">
+              <span>{booking.trip?.departureTime ? new Date(booking.trip.departureTime).toLocaleString() : 'Trip details unavailable'}</span>
+              <span>Seats: {booking.selectedSeats?.join(', ')} · {booking.estimatedFare} ETB</span>
+              <span>Booking: {booking.bookingStatus} · Payment: {booking.paymentStatus}</span>
+              {booking.refundStatus === 'pending' && <span className="intercity-refund-note">Refund: {booking.refundAmount} ETB pending admin processing</span>}
+            </div>
+            <div className="intercity-booking-actions">
               {booking.bookingCode && (
                 <button className="btn btn-ghost btn-sm" onClick={() => setTicket({
                   bookingId: booking.bookingCode,
@@ -422,45 +408,47 @@ const IntercityBooking = ({
                 </button>
               )}
             </div>
-          </div>
+          </article>
         ))}
-        {!bookings.length && <p>No intercity bookings yet.</p>}
+        {!bookings.length && <p className="intercity-empty-state">No intercity bookings yet.</p>}
       </div>
 
       <Modal isOpen={!!selectedTrip} onClose={() => { setSelectedTrip(null); setReservation(null); }} title="Select Seats">
         {selectedTrip && (
-          <div>
-            <div style={{ display: 'grid', gap: 8, justifyContent: 'center' }}>
+          <div className="intercity-seat-modal">
+            <div className="intercity-seat-map" role="group" aria-label="Available seats">
               {layout.map((row, rowIndex) => (
-                <div key={rowIndex} style={{ display: 'flex', gap: 8 }}>
+                <div className="intercity-seat-row" key={rowIndex}>
                   {row.map((seat, seatIndex) => seat ? (
                     <button
                       key={seat}
                       disabled={selectedTrip.seats?.some(item => item.seatId === seat && item.status !== 'available')}
                       onClick={() => setSelectedSeats(current => current.includes(seat) ? current.filter(item => item !== seat) : [...current, seat])}
-                      className={`btn btn-sm ${selectedSeats.includes(seat) ? 'btn-primary' : 'btn-ghost'}`}
+                      className={`btn btn-sm intercity-seat-button ${selectedSeats.includes(seat) ? 'btn-primary' : 'btn-ghost'}`}
+                      aria-pressed={selectedSeats.includes(seat)}
                     >
                       {seat}
                     </button>
-                  ) : <span key={seatIndex} style={{ width: 24 }} />)}
+                  ) : <span className="intercity-seat-aisle" key={seatIndex} aria-hidden="true" />)}
                 </div>
               ))}
             </div>
             {reservation ? (
-              <div style={{ marginTop: 16 }}>
+              <div className="intercity-hold-panel">
                 <strong>Temporary hold until {new Date(reservation.holdExpiresAt).toLocaleTimeString()}</strong>
-                <div style={{ marginTop: 8 }}>
-                  <select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)} style={{ width: '100%', padding: 10 }}>
+                <div>
+                  <label className="intercity-payment-label" htmlFor="intercity-payment-method">Payment method</label>
+                  <select id="intercity-payment-method" value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}>
                     <option value="chapa">Chapa / Mobile Banking / Card</option>
                     <option value="wallet">Wallet</option>
                   </select>
                 </div>
-                <button className="btn btn-primary" style={{ width: '100%', marginTop: 10 }} onClick={confirm}>
+                <button className="btn btn-primary" onClick={confirm}>
                   Pay {reservation.amount} ETB
                 </button>
               </div>
             ) : (
-              <button className="btn btn-primary" style={{ width: '100%', marginTop: 16 }} disabled={!selectedSeats.length} onClick={reserve}>
+              <button className="btn btn-primary intercity-hold-button" disabled={!selectedSeats.length} onClick={reserve}>
                 Hold {selectedSeats.length} Seat(s)
               </button>
             )}
@@ -470,7 +458,7 @@ const IntercityBooking = ({
 
       <Modal isOpen={!!ticket} onClose={() => setTicket(null)} title="Electronic Ticket">
         {ticket && (
-          <div style={{ textAlign: 'center' }} className="digital-ticket">
+          <div className="digital-ticket">
             <FaTicketAlt size={32} />
             <h3>{ticket.bookingId}</h3>
             <QRCodeCanvas value={ticket.qrCode} size={180} includeMargin />
@@ -480,7 +468,7 @@ const IntercityBooking = ({
             {ticket.destinationTerminal && <p>Arrival terminal: {ticket.destinationTerminal}</p>}
             <p><FaCalendarAlt /> {new Date(ticket.departureTime).toLocaleString()}</p>
             <p><FaChair /> {ticket.seatNumbers.join(', ')}</p>
-            <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div className="digital-ticket-actions">
               <button className="btn btn-primary" onClick={downloadTicketPdf}>Download PDF</button>
               <button className="btn btn-ghost" onClick={printTicket}>Print Ticket</button>
             </div>

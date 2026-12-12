@@ -2390,7 +2390,6 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
               <span className="booking-step-label">Scheduled Intercity Trips</span>
             </div>
             <IntercityBooking
-              embedded
               departureCity="Dire Dawa"
               destinationCity={getIntercityDestinationCity(dropoff)}
             />

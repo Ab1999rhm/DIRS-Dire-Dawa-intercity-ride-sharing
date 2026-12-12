@@ -1,12 +1,11 @@
 import React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { FaHome, FaListUl, FaWallet, FaCog, FaBus } from 'react-icons/fa';
+import { FaHome, FaListUl, FaWallet, FaCog } from 'react-icons/fa';
 import { useLanguage } from '../../context/LanguageContext';
 
 const tabs = [
   { labelKey: 'passenger.home', path: '/passenger', icon: FaHome, matchExact: true },
   { labelKey: 'passenger.trips', path: '/passenger/history', icon: FaListUl, matchExact: false },
-  { labelKey: 'passenger.intercity', path: '/passenger/intercity', icon: FaBus, matchExact: false },
   { labelKey: 'passenger.wallet', path: '/passenger/wallet', icon: FaWallet, matchExact: false },
   { labelKey: 'passenger.settings', path: '/passenger/profile', icon: FaCog, matchExact: false },
 ];
