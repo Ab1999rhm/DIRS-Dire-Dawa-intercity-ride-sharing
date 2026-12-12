@@ -29,6 +29,28 @@ const formatVehicleType = (vehicleType) => String(vehicleType || 'Vehicle')
   .replace(/\b\w/g, character => character.toUpperCase())
   .replace(/\bVip\b/g, 'VIP');
 
+const getVehiclePhotoSources = (vehicle, tripPhoto) => {
+  const configuredApiUrl = process.env.REACT_APP_API_URL
+    || 'https://dirs-dire-dawa-intercity-ride-sharing.onrender.com/api';
+  const backendUrl = configuredApiUrl.replace(/\/api\/?$/, '');
+  const configuredPhotos = Array.isArray(vehicle?.photos) ? vehicle.photos : [];
+  const candidates = [...configuredPhotos, vehicle?.vehiclePhoto, vehicle?.photoUrl, tripPhoto]
+    .map(photo => {
+      if (typeof photo === 'string') return photo.trim();
+      if (photo && typeof photo === 'object') return String(photo.url || photo.secure_url || photo.path || '').trim();
+      return '';
+    })
+    .filter(Boolean);
+
+  return [...new Set(candidates.map(photo => {
+    try {
+      return new URL(photo, backendUrl).toString();
+    } catch (error) {
+      return photo;
+    }
+  }))];
+};
+
 const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' }) => {
   const { socket } = useAuth();
   const [trips, setTrips] = useState([]);
@@ -312,7 +334,7 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
             </p>
           )}
           {trips.map(trip => {
-            const vehiclePhoto = trip.vehicle?.photos?.[0] || trip.vehicle?.vehiclePhoto;
+            const vehiclePhotoSources = getVehiclePhotoSources(trip.vehicle, trip.vehiclePhoto);
             const vehicleDetails = [
               trip.vehicle?.make,
               trip.vehicle?.model,
@@ -337,13 +359,32 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
                     {trip.destinationTerminal && <span>Arrival terminal: {trip.destinationTerminal}</span>}
                   </div>
                   <div className="intercity-vehicle-summary">
-                    {vehiclePhoto && (
+                    {vehiclePhotoSources.length > 0 && (
                       <img
                         className="intercity-vehicle-photo"
-                        src={vehiclePhoto}
+                        src={vehiclePhotoSources[0]}
                         alt={`${trip.vehicle?.make || trip.vehicleType} vehicle`}
+                        onError={event => {
+                          const currentIndex = Number(event.currentTarget.dataset.photoIndex || 0);
+                          if (currentIndex + 1 < vehiclePhotoSources.length) {
+                            event.currentTarget.dataset.photoIndex = String(currentIndex + 1);
+                            event.currentTarget.src = vehiclePhotoSources[currentIndex + 1];
+                          } else {
+                            event.currentTarget.hidden = true;
+                            if (event.currentTarget.nextElementSibling) {
+                              event.currentTarget.nextElementSibling.hidden = false;
+                            }
+                          }
+                        }}
                       />
                     )}
+                    <div
+                      className="intercity-vehicle-photo-placeholder"
+                      hidden={vehiclePhotoSources.length > 0}
+                      aria-hidden="true"
+                    >
+                      <FaBus />
+                    </div>
                     <div className="intercity-vehicle-details">
                       <strong>{formatVehicleType(trip.vehicleType)}</strong>
                       {vehicleDetails && <span>{vehicleDetails}</span>}

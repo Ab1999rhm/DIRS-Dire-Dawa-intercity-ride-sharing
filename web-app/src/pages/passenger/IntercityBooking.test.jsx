@@ -34,12 +34,12 @@ const createBooking = (holdExpiresAt) => ({
   }
 });
 
-const renderBookingPage = async (booking) => {
+const renderBookingPage = async (booking, trips = []) => {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
-  ridesAPI.getIntercityTrips.mockResolvedValue({ data: { trips: [] } });
-  ridesAPI.getMyIntercityBookings.mockResolvedValue({ data: { bookings: [booking] } });
+  ridesAPI.getIntercityTrips.mockResolvedValue({ data: { trips } });
+  ridesAPI.getMyIntercityBookings.mockResolvedValue({ data: { bookings: booking ? [booking] : [] } });
 
   await act(async () => {
     root.render(<IntercityBooking destinationCity="Harar" />);
@@ -122,6 +122,44 @@ describe('IntercityBooking payment recovery', () => {
 
     expect(ridesAPI.reserveIntercitySeats).toHaveBeenCalledWith('trip-id', ['1A']);
     expect(view.container.textContent).toContain('Pay 300 ETB');
+    view.cleanup();
+  });
+
+  test('loads backend-relative vehicle photos and tries the next photo if one fails', async () => {
+    const view = await renderBookingPage(null, [{
+      _id: 'trip-with-photo',
+      status: 'scheduled',
+      departureCity: 'Dire Dawa',
+      destinationCity: 'Harar',
+      departureTime: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      availableSeats: 2,
+      capacity: 2,
+      farePerSeat: 300,
+      seats: [{ seatId: '1A', status: 'available' }],
+      vehicle: {
+        vehicleType: 'bus',
+        make: 'Test',
+        photos: ['/uploads/broken-vehicle.jpg', 'https://images.example.com/vehicle.jpg']
+      }
+    }]);
+    const image = view.container.querySelector('.intercity-vehicle-photo');
+    const apiUrl = process.env.REACT_APP_API_URL
+      || 'https://dirs-dire-dawa-intercity-ride-sharing.onrender.com/api';
+    const backendUrl = apiUrl.replace(/\/api\/?$/, '');
+
+    expect(image).toBeTruthy();
+    expect(image.src).toBe(new URL('/uploads/broken-vehicle.jpg', backendUrl).toString());
+
+    await act(async () => {
+      image.dispatchEvent(new Event('error'));
+    });
+
+    expect(image.src).toBe('https://images.example.com/vehicle.jpg');
+    await act(async () => {
+      image.dispatchEvent(new Event('error'));
+    });
+    expect(image.hidden).toBe(true);
+    expect(view.container.querySelector('.intercity-vehicle-photo-placeholder').hidden).toBe(false);
     view.cleanup();
   });
 });
