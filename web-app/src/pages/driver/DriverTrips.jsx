@@ -10,7 +10,7 @@ import Badge from '../../components/common/Badge';
 import { EmptyStateIllustration } from '../../components/common/Backgrounds';
 import EmptyState from '../../components/common/EmptyState';
 import InAppChat from '../../components/passenger/InAppChat';
-import { FaCar, FaStar, FaMapMarkerAlt, FaCalendar, FaComment, FaEye, FaUser, FaMoneyBillWave, FaUsers, FaQrcode } from 'react-icons/fa';
+import { FaCar, FaStar, FaMapMarkerAlt, FaCalendar, FaComment, FaEye, FaUser, FaMoneyBillWave, FaUsers, FaQrcode, FaCamera, FaImage, FaCheckCircle } from 'react-icons/fa';
 import './Driver.css';
 
 const formatTripStatus = (status) => {
@@ -80,7 +80,12 @@ const DriverTrips = () => {
   const [showScanner, setShowScanner] = useState(false);
   const [ticketCode, setTicketCode] = useState('');
   const [scanResult, setScanResult] = useState(null);
+  const [scannerReady, setScannerReady] = useState(false);
+  const [scannerStatus, setScannerStatus] = useState('');
+  const [verifyingTicket, setVerifyingTicket] = useState(false);
+  const [tripActionId, setTripActionId] = useState(null);
   const videoRef = useRef(null);
+  const ticketImageInputRef = useRef(null);
   const scannerControlsRef = useRef(null);
   const scannerSessionRef = useRef(0);
   const [page, setPage] = useState(1);
@@ -158,11 +163,13 @@ const DriverTrips = () => {
     return () => navigator.geolocation.clearWatch(watchId);
   }, [activeTripId, emitLocationUpdate]);
 
+  const hasBoardingTrip = trips.some(trip => trip.isVehicleTrip && trip.status === 'boarding');
+
   useEffect(() => {
-    if (activeTrip?.status !== 'in_progress') return undefined;
+    if (activeTrip?.status !== 'in_progress' && !hasBoardingTrip) return undefined;
     const timerId = setInterval(() => setClockNow(Date.now()), 1000);
     return () => clearInterval(timerId);
-  }, [activeTrip?._id, activeTrip?.status]);
+  }, [activeTrip?._id, activeTrip?.status, hasBoardingTrip]);
 
   const activeTarget = activeTrip
     ? getLocationCoordinates(activeTrip.status === 'in_progress' ? activeTrip.dropoffLocation : activeTrip.pickupLocation)
@@ -188,30 +195,58 @@ const DriverTrips = () => {
   const verifyTicket = useCallback(async (code) => {
     const value = String(code || '').trim();
     if (!value) return;
+    setVerifyingTicket(true);
     try {
       const response = await ridesAPI.verifyIntercityTicket({ bookingCode: value });
       setScanResult({ success: true, ...response.data });
       setTicketCode('');
     } catch (err) {
       setScanResult({ success: false, message: err.response?.data?.error || 'Invalid or expired ticket' });
+    } finally {
+      setVerifyingTicket(false);
     }
   }, []);
 
   const startIntercityTrip = async (tripId) => {
+    setTripActionId(tripId);
     try {
       await ridesAPI.startIntercityTrip(tripId);
       await fetchTrips(true);
     } catch (err) {
       setError(err.response?.data?.error || 'Unable to start trip');
+    } finally {
+      setTripActionId(null);
     }
   };
 
   const completeIntercityTrip = async (tripId) => {
+    setTripActionId(tripId);
     try {
       await ridesAPI.completeIntercityTrip(tripId);
       await fetchTrips(true);
     } catch (err) {
       setError(err.response?.data?.error || 'Unable to complete trip');
+    } finally {
+      setTripActionId(null);
+    }
+  };
+
+  const scanTicketImage = async (file) => {
+    if (!file) return;
+    stopScanner();
+    const imageUrl = URL.createObjectURL(file);
+    setScanResult(null);
+    setVerifyingTicket(true);
+    try {
+      const reader = new BrowserQRCodeReader();
+      const result = await reader.decodeFromImageUrl(imageUrl);
+      await verifyTicket(result.getText());
+    } catch (scanError) {
+      setScanResult({ success: false, message: 'No readable QR code found in that image. Try a clearer crop or use the camera.' });
+    } finally {
+      URL.revokeObjectURL(imageUrl);
+      setVerifyingTicket(false);
+      if (ticketImageInputRef.current) ticketImageInputRef.current.value = '';
     }
   };
 
@@ -219,10 +254,14 @@ const DriverTrips = () => {
     scannerSessionRef.current += 1;
     scannerControlsRef.current?.stop();
     scannerControlsRef.current = null;
+    setScannerReady(false);
+    setScannerStatus('Camera paused');
   }, []);
 
   const startScanner = () => {
     setScanResult(null);
+    setScannerReady(false);
+    setScannerStatus('Requesting camera access…');
     setShowScanner(true);
   };
 
@@ -231,6 +270,7 @@ const DriverTrips = () => {
     const sessionId = ++scannerSessionRef.current;
     let scanHandled = false;
     if (!navigator.mediaDevices?.getUserMedia) {
+      setScannerStatus('Camera unavailable here. Scan a ticket image or enter its code.');
       setScanResult({
         success: false,
         message: 'Camera scanning requires HTTPS and a supported browser. Enter the booking code manually.'
@@ -241,8 +281,8 @@ const DriverTrips = () => {
     }
 
     const reader = new BrowserQRCodeReader();
-    reader.decodeFromConstraints(
-      { audio: false, video: { facingMode: { ideal: 'environment' } } },
+    reader.decodeFromVideoDevice(
+      undefined,
       videoRef.current,
       (result, error, controls) => {
         if (!result || scanHandled || scannerSessionRef.current !== sessionId) return;
@@ -257,8 +297,13 @@ const DriverTrips = () => {
         return;
       }
       scannerControlsRef.current = controls;
+      setScannerReady(true);
+      setScannerStatus('Camera ready. Center the QR code in the frame.');
     }).catch(error => {
       if (scannerSessionRef.current !== sessionId) return;
+      setScannerStatus(error.name === 'NotAllowedError'
+        ? 'Camera permission denied. Allow camera access, or use an image/manual code.'
+        : 'Could not start camera. Use an image or enter the booking code.');
       setScanResult({
         success: false,
         message: error.name === 'NotAllowedError'
@@ -271,6 +316,7 @@ const DriverTrips = () => {
       if (scannerSessionRef.current === sessionId) scannerSessionRef.current += 1;
       scannerControlsRef.current?.stop();
       scannerControlsRef.current = null;
+      setScannerReady(false);
     };
   }, [showScanner, stopScanner, verifyTicket]);
 
@@ -319,7 +365,14 @@ const DriverTrips = () => {
         />
       ) : (
         <div className="driver-trips-list">
-          {pagedTrips.map(trip => (
+          {pagedTrips.map(trip => {
+            const departureTime = new Date(trip.vehicleTrip?.departureTime).getTime();
+            const startWindowOpensAt = departureTime - 30 * 60 * 1000;
+            const canStartTrip = Number.isFinite(departureTime) && clockNow >= startWindowOpensAt;
+            const minutesUntilStart = Number.isFinite(departureTime)
+              ? Math.max(0, Math.ceil((startWindowOpensAt - clockNow) / 60000))
+              : null;
+            return (
             <Card key={trip._id} className="driver-trip-item" padding="md">
               <div className="driver-trip-route">
                 <div className="trip-point">
@@ -360,7 +413,13 @@ const DriverTrips = () => {
                   <FaEye /> Details
                 </button>
                 {trip.isVehicleTrip && trip.rideType === 'intercity' && trip.status === 'boarding' && (
-                  <button className="driver-chat-btn" onClick={() => startIntercityTrip(trip._id)}>Start Trip</button>
+                  <button
+                    className="driver-chat-btn"
+                    disabled={!canStartTrip || tripActionId === trip._id}
+                    onClick={() => startIntercityTrip(trip._id)}
+                  >
+                    {tripActionId === trip._id ? 'Starting…' : 'Start Trip'}
+                  </button>
                 )}
                 {trip.isVehicleTrip && trip.rideType === 'intercity' && trip.status === 'in_progress' && (
                   <button className="driver-chat-btn" onClick={() => completeIntercityTrip(trip._id)}>Complete Trip</button>
@@ -375,6 +434,17 @@ const DriverTrips = () => {
                   )}
                 </button>
               </div>
+              {trip.isVehicleTrip && trip.rideType === 'intercity' && trip.status === 'scheduled' && (
+                <p className="driver-intercity-trip-guidance">
+                  Scan and check in a passenger ticket to open boarding. The trip can start within 30 minutes of departure.
+                </p>
+              )}
+              {trip.isVehicleTrip && trip.rideType === 'intercity' && trip.status === 'boarding' && !canStartTrip && (
+                <p className="driver-intercity-trip-guidance">
+                  Starting opens 30 minutes before departure
+                  {minutesUntilStart !== null ? ` (about ${minutesUntilStart} min from now)` : '.'}.
+                </p>
+              )}
               {ACTIVE_STATUSES.includes(trip.status) && (
                 <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 10, background: 'var(--bg-secondary)', color: 'var(--text-secondary)', fontSize: 13 }}>
                   <strong style={{ color: 'var(--primary)' }}>{getNextStep(trip.status)}</strong>
@@ -403,7 +473,8 @@ const DriverTrips = () => {
                 </div>
               )}
             </Card>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -446,31 +517,63 @@ const DriverTrips = () => {
       )}
 
       <Modal isOpen={showScanner} onClose={() => { stopScanner(); setShowScanner(false); }} title="Verify Boarding Ticket">
-        <div style={{ display: 'grid', gap: 12 }}>
-          <video ref={videoRef} autoPlay muted playsInline style={{ width: '100%', maxHeight: 260, background: '#111827', borderRadius: 10, objectFit: 'cover' }} />
-          <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>
-            Point the camera at the passenger QR code, or enter the booking code or paste the QR text.
+        <div className="driver-ticket-scanner">
+          <div className="driver-ticket-scanner__viewport">
+            <video ref={videoRef} autoPlay muted playsInline />
+            <div className="driver-ticket-scanner__frame" aria-hidden="true"><span /></div>
+            {!scannerReady && (
+              <div className="driver-ticket-scanner__loading">
+                <FaCamera />
+                <span>{scannerStatus || 'Starting camera…'}</span>
+              </div>
+            )}
+          </div>
+          <p className="driver-ticket-scanner__hint" role="status">
+            {scannerReady
+              ? 'Keep the passenger QR code well lit, steady, and centered inside the frame.'
+              : 'Allow camera access when prompted, or use a ticket image or booking code below.'}
           </p>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <label className="driver-ticket-scanner__image-button">
+            <FaImage /> Scan from ticket image
             <input
-              value={ticketCode}
-              onChange={event => setTicketCode(event.target.value)}
-              placeholder="DIRS-... or paste QR text"
-              style={{ flex: 1 }}
+              ref={ticketImageInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={event => scanTicketImage(event.target.files?.[0])}
             />
-            <button
-              className="btn btn-primary"
-              onClick={() => {
-                stopScanner();
-                verifyTicket(ticketCode);
-              }}
-            >
-              Verify
-            </button>
+          </label>
+          <div className="driver-ticket-scanner__manual">
+            <label htmlFor="driver-ticket-code">Or enter booking code / QR text</label>
+            <div>
+              <input
+                id="driver-ticket-code"
+                value={ticketCode}
+                onChange={event => setTicketCode(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === 'Enter' && ticketCode.trim() && !verifyingTicket) {
+                    stopScanner();
+                    verifyTicket(ticketCode);
+                  }
+                }}
+                placeholder="DIRS-..."
+              />
+              <button
+                className="btn btn-primary"
+                disabled={!ticketCode.trim() || verifyingTicket}
+                onClick={() => {
+                  stopScanner();
+                  verifyTicket(ticketCode);
+                }}
+              >
+                {verifyingTicket ? 'Checking…' : 'Verify ticket'}
+              </button>
+            </div>
           </div>
           {scanResult && (
-            <div style={{ padding: 12, borderRadius: 8, background: scanResult.success ? '#dcfce7' : '#fee2e2', color: scanResult.success ? '#166534' : '#991b1b' }}>
-              {scanResult.success ? 'Ticket valid. Passenger checked in.' : scanResult.message}
+            <div className={`driver-ticket-scanner__result ${scanResult.success ? 'is-success' : 'is-error'}`} role={scanResult.success ? 'status' : 'alert'}>
+              {scanResult.success && <FaCheckCircle />}
+              <span>{scanResult.success ? 'Ticket valid. Passenger checked in.' : scanResult.message}</span>
             </div>
           )}
         </div>

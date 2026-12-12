@@ -994,12 +994,22 @@ exports.startScheduledTrip = asyncHandler(async (req, res) => {
     const driver = await Driver.findOne({ user: req.user._id, verificationStatus: 'approved', isSuspended: { $ne: true }, isBanned: { $ne: true } });
     if (!driver) return res.status(403).json({ error: 'Only approved active drivers can start trips' });
   }
+  if (trip.status !== 'boarding') {
+    return res.status(409).json({
+      error: trip.status === 'scheduled'
+        ? 'Scan and check in a passenger ticket before starting this trip'
+        : `Trip cannot start while its status is ${trip.status}`
+    });
+  }
+  if (trip.departureTime > new Date(Date.now() + 30 * 60 * 1000)) {
+    return res.status(409).json({ error: 'Trip can start 30 minutes before its scheduled departure' });
+  }
   const updated = await VehicleTrip.findOneAndUpdate(
     { _id: trip._id, status: 'boarding', departureTime: { $lte: new Date(Date.now() + 30 * 60 * 1000) } },
     { $set: { status: 'in_progress' } },
     { new: true }
   );
-  if (!updated) return res.status(409).json({ error: 'Trip must be boarding and within 30 minutes of scheduled departure' });
+  if (!updated) return res.status(409).json({ error: 'Trip status changed. Refresh the trip and try again.' });
   emitIntercitySeatUpdate(updated);
   res.json({ trip: updated });
 });

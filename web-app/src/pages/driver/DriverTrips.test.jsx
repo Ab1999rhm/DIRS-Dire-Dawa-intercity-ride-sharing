@@ -20,7 +20,8 @@ jest.mock('../../context/AuthContext', () => ({
 jest.mock('../../services/api', () => ({
   ridesAPI: {
     driverTrips: jest.fn(),
-    verifyIntercityTicket: jest.fn()
+    verifyIntercityTicket: jest.fn(),
+    startIntercityTrip: jest.fn()
   }
 }));
 
@@ -54,9 +55,12 @@ jest.mock('../../components/passenger/InAppChat', () => ({
 
 jest.mock('@zxing/browser', () => ({
   BrowserQRCodeReader: class {
-    decodeFromConstraints(_constraints, _video, callback) {
+    decodeFromVideoDevice(_deviceId, _video, callback) {
       mockScannerState.callback = callback;
       return Promise.resolve({ stop: jest.fn() });
+    }
+    decodeFromImageUrl() {
+      return Promise.resolve({ getText: () => 'DIRS-IMAGE' });
     }
   }
 }));
@@ -66,6 +70,7 @@ describe('DriverTrips ticket scanner', () => {
     jest.clearAllMocks();
     ridesAPI.driverTrips.mockResolvedValue({ data: { trips: [], vehicleTrips: [] } });
     ridesAPI.verifyIntercityTicket.mockResolvedValue({ data: { bookingCode: 'DIRS-TEST' } });
+    ridesAPI.startIntercityTrip.mockResolvedValue({ data: { trip: { status: 'in_progress' } } });
   });
 
   const renderDriverTrips = async () => {
@@ -92,7 +97,7 @@ describe('DriverTrips ticket scanner', () => {
       await Promise.resolve();
     });
 
-    expect(container.textContent).toContain('Point the camera at the passenger QR code');
+    expect(container.textContent).toContain('ticket image or booking code below');
     act(() => root.unmount());
     container.remove();
   });
@@ -131,5 +136,64 @@ describe('DriverTrips ticket scanner', () => {
 
     if (originalMediaDevices) Object.defineProperty(navigator, 'mediaDevices', originalMediaDevices);
     else delete navigator.mediaDevices;
+  });
+
+  test('lets a driver scan a QR code from a ticket image', async () => {
+    const createObjectURL = URL.createObjectURL;
+    const revokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = jest.fn(() => 'blob:ticket-image');
+    URL.revokeObjectURL = jest.fn();
+    const { container, root } = await renderDriverTrips();
+    const scanButton = [...container.querySelectorAll('button')]
+      .find(button => button.textContent.includes('Scan Boarding Ticket'));
+
+    await act(async () => {
+      scanButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+    });
+
+    const uploadInput = container.querySelector('input[type="file"]');
+    const image = new File(['ticket'], 'ticket.png', { type: 'image/png' });
+    await act(async () => {
+      Object.defineProperty(uploadInput, 'files', { configurable: true, value: [image] });
+      uploadInput.dispatchEvent(new Event('change', { bubbles: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(ridesAPI.verifyIntercityTicket).toHaveBeenCalledWith({ bookingCode: 'DIRS-IMAGE' });
+    expect(container.textContent).toContain('Ticket valid. Passenger checked in.');
+    act(() => root.unmount());
+    container.remove();
+    URL.createObjectURL = createObjectURL;
+    URL.revokeObjectURL = revokeObjectURL;
+  });
+
+  test('explains why an upcoming boarding trip cannot start yet', async () => {
+    ridesAPI.driverTrips.mockResolvedValue({
+      data: {
+        trips: [],
+        vehicleTrips: [{
+          _id: 'trip-id',
+          rideType: 'intercity',
+          status: 'boarding',
+          departureTime: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+          seats: [],
+          passengers: []
+        }]
+      }
+    });
+
+    const { container, root } = await renderDriverTrips();
+    const startButton = [...container.querySelectorAll('button')]
+      .find(button => button.textContent.includes('Start Trip'));
+
+    expect(startButton).toBeTruthy();
+    expect(startButton.disabled).toBe(true);
+    expect(container.textContent).toContain('Starting opens 30 minutes before departure');
+    expect(ridesAPI.startIntercityTrip).not.toHaveBeenCalled();
+
+    act(() => root.unmount());
+    container.remove();
   });
 });

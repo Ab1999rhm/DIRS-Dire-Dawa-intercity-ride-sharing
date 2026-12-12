@@ -924,12 +924,32 @@ describe('intercity booking settlement', () => {
     expect(paymentResponse.body.ticket.bookingId).toBeTruthy();
     expect(paymentResponse.body.simulated).toBe(method === 'chapa' ? true : undefined);
 
+    const beforeBoardingStart = await request(app)
+      .post(`/api/rides/intercity/trips/${trip._id}/start`)
+      .set('Authorization', `Bearer ${driverToken}`);
+    expect(beforeBoardingStart.statusCode).toBe(409);
+    expect(beforeBoardingStart.body.error).toMatch(/scan and check in/i);
+
     const checkInResponse = await request(app)
       .post('/api/rides/intercity/verify-ticket')
       .set('Authorization', `Bearer ${driverToken}`)
       .send({ code: paymentResponse.body.ticket.qrCode });
     expect(checkInResponse.statusCode).toBe(200);
     expect(checkInResponse.body.checkedIn).toBe(true);
+
+    await VehicleTrip.updateOne(
+      { _id: trip._id },
+      { $set: { departureTime: new Date(Date.now() + 60 * 60 * 1000) } }
+    );
+    const tooEarlyStart = await request(app)
+      .post(`/api/rides/intercity/trips/${trip._id}/start`)
+      .set('Authorization', `Bearer ${driverToken}`);
+    expect(tooEarlyStart.statusCode).toBe(409);
+    expect(tooEarlyStart.body.error).toMatch(/30 minutes before/i);
+    await VehicleTrip.updateOne(
+      { _id: trip._id },
+      { $set: { departureTime: new Date(Date.now() + 10 * 60 * 1000) } }
+    );
 
     const duplicateCheckIn = await request(app)
       .post('/api/rides/intercity/verify-ticket')
