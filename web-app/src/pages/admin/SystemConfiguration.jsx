@@ -12,6 +12,7 @@ import {
 } from 'react-icons/fa';
 import { useLanguage } from '../../context/LanguageContext';
 import { adminAPI, vehiclesAPI } from '../../services/api';
+import { uploadToCloudinary } from '../../services/cloudinary';
 import { useToast } from '../../components/common/Toast';
 import { getAuditChangeDetails, getAuditPerformerLabel } from './auditLogUtils';
 import './Admin.css';
@@ -160,6 +161,7 @@ const SystemConfiguration = () => {
   const [fleetVehicle, setFleetVehicle] = useState(createEmptyFleetVehicle);
   const [fleetVehicleError, setFleetVehicleError] = useState('');
   const [savingFleetVehicle, setSavingFleetVehicle] = useState(false);
+  const [uploadingFleetPhoto, setUploadingFleetPhoto] = useState(null);
   const [search, setSearch] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -273,6 +275,53 @@ const SystemConfiguration = () => {
       setFleetVehicleError(err.response?.data?.error || err.message || 'Failed to register fleet vehicle');
     } finally {
       setSavingFleetVehicle(false);
+    }
+  };
+
+  const uploadFleetVehiclePhoto = async (event, vehicleId = null) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Choose an image file');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('Image size must be under 5MB');
+      return;
+    }
+
+    const uploadKey = vehicleId || 'new';
+    try {
+      setUploadingFleetPhoto(uploadKey);
+      const photoUrl = await uploadToCloudinary(file, 'dirs-vehicles');
+      if (vehicleId) {
+        await vehiclesAPI.adminUpdate(vehicleId, {
+          vehiclePhoto: photoUrl,
+          photos: [
+            photoUrl,
+            ...(fleetVehicles.find((vehicle) => vehicle._id === vehicleId)?.photos || [])
+              .filter((photo) => photo !== photoUrl)
+          ]
+        });
+        setFleetVehicles((current) => current.map((vehicle) => (
+          vehicle._id === vehicleId
+            ? { ...vehicle, vehiclePhoto: photoUrl, photos: [photoUrl, ...(vehicle.photos || []).filter((photo) => photo !== photoUrl)] }
+            : vehicle
+        )));
+        toast.success('Fleet vehicle photo updated');
+      } else {
+        setFleetVehicle((current) => {
+          const existingPhotos = current.photosText.split(/\r?\n/).map((url) => url.trim()).filter(Boolean);
+          return { ...current, photosText: [photoUrl, ...existingPhotos.filter((url) => url !== photoUrl)].join('\n') };
+        });
+        toast.success('Vehicle photo uploaded');
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.error || err.message || 'Photo upload failed');
+    } finally {
+      setUploadingFleetPhoto(null);
     }
   };
 
@@ -1051,6 +1100,14 @@ const SystemConfiguration = () => {
                       </div>
                       <span className={`status-badge ${status}`}>{status === 'active' ? 'Active' : 'Inactive'}</span>
                     </div>
+                    {(vehicle.vehiclePhoto || vehicle.photos?.[0]) && (
+                      <img
+                        src={vehicle.vehiclePhoto || vehicle.photos[0]}
+                        alt={`${vehicle.make} ${vehicle.model}`}
+                        onError={(event) => { event.currentTarget.hidden = true; }}
+                        style={{ width: '100%', height: 140, objectFit: 'cover', borderRadius: 8, marginTop: 12 }}
+                      />
+                    )}
                     <div className="config-card-stats">
                       <span>Service: {vehicle.serviceType?.replace('_', '-') || 'both'}</span>
                     </div>
@@ -1065,6 +1122,21 @@ const SystemConfiguration = () => {
                         <option value="active">Active</option>
                         <option value="inactive">Inactive</option>
                       </select>
+                      <input
+                        id={`fleet-photo-${vehicle._id}`}
+                        type="file"
+                        accept="image/*"
+                        hidden
+                        disabled={uploadingFleetPhoto === vehicle._id}
+                        onChange={(event) => uploadFleetVehiclePhoto(event, vehicle._id)}
+                      />
+                      <label
+                        htmlFor={`fleet-photo-${vehicle._id}`}
+                        className="btn btn-ghost"
+                        style={{ cursor: uploadingFleetPhoto === vehicle._id ? 'wait' : 'pointer' }}
+                      >
+                        {uploadingFleetPhoto === vehicle._id ? 'Uploading…' : (vehicle.vehiclePhoto || vehicle.photos?.length ? 'Replace photo' : 'Upload photo')}
+                      </label>
                     </div>
                   </div>
                 );
@@ -1535,7 +1607,17 @@ const SystemConfiguration = () => {
                   </select>
                 </label>
                 <label className="config-field" style={{ gridColumn: '1 / -1' }}>
-                  Vehicle photo URLs (optional; one URL per line)
+                  Upload vehicle photo
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={uploadingFleetPhoto === 'new'}
+                    onChange={(event) => uploadFleetVehiclePhoto(event)}
+                  />
+                  <small>Images are uploaded and attached to this vehicle. You can also enter direct image URLs below; product-page links are not image URLs.</small>
+                </label>
+                <label className="config-field" style={{ gridColumn: '1 / -1' }}>
+                  Additional direct image URLs (optional; one URL per line)
                   <textarea
                     rows="3"
                     value={fleetVehicle.photosText}
@@ -1545,8 +1627,8 @@ const SystemConfiguration = () => {
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                 <button className="btn btn-ghost" type="button" onClick={() => setShowFleetVehicleForm(false)} disabled={savingFleetVehicle}>Cancel</button>
-                <button className="btn btn-primary" type="submit" disabled={savingFleetVehicle || !fleetCategoryOptions.length}>
-                  {savingFleetVehicle ? 'Registering…' : 'Register Vehicle'}
+                <button className="btn btn-primary" type="submit" disabled={savingFleetVehicle || uploadingFleetPhoto === 'new' || !fleetCategoryOptions.length}>
+                  {savingFleetVehicle ? 'Registering…' : uploadingFleetPhoto === 'new' ? 'Uploading…' : 'Register Vehicle'}
                 </button>
               </div>
             </form>
