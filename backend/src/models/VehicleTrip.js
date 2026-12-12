@@ -16,6 +16,33 @@ const seatSchema = new mongoose.Schema({
   checkedInAt: { type: Date, default: null }
 }, { _id: false });
 
+const farePricingSchema = new mongoose.Schema({
+  source: {
+    type: String,
+    enum: ['tariff', 'override'],
+    default: 'tariff'
+  },
+  distanceKm: { type: Number, default: null },
+  durationMinutes: { type: Number, default: null },
+  routeSource: { type: String, default: null },
+  pricingConfig: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'PricingConfig',
+    default: null
+  },
+  calculatedFarePerSeat: { type: Number, default: null },
+  fareBreakdown: {
+    baseFare: Number,
+    distanceFare: Number,
+    timeFare: Number,
+    surgeMultiplier: Number,
+    totalFare: Number,
+    minimumFare: Number,
+    maximumFare: { type: Number, default: null },
+    currency: { type: String, default: 'ETB' }
+  }
+}, { _id: false });
+
 const vehicleTripSchema = new mongoose.Schema({
   vehicle: {
     type: mongoose.Schema.Types.ObjectId,
@@ -83,6 +110,10 @@ const vehicleTripSchema = new mongoose.Schema({
   farePerSeat: {
     type: Number,
     default: 0
+  },
+  farePricing: {
+    type: farePricingSchema,
+    default: null
   },
   passengers: [{
     type: mongoose.Schema.Types.ObjectId,

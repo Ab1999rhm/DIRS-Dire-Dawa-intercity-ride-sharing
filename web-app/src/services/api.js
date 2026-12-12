@@ -174,6 +174,7 @@ export const ridesAPI = {
   getVehicleTripSeats: (tripId) => api.get(`/rides/vehicle-trip/${tripId}/seats`),
   getIntercityTrips: (params) => api.get('/rides/intercity/trips', { params }),
   getMyIntercityBookings: () => api.get('/rides/intercity/bookings'),
+  quoteIntercityTripFare: (data) => api.post('/rides/intercity/price-quote', data),
   createIntercityTrip: (data) => api.post('/rides/intercity/trips', data),
   updateIntercityTrip: (tripId, data) => api.put(`/rides/intercity/trips/${tripId}`, data),
   reserveIntercitySeats: (tripId, seatIds) => api.post(`/rides/intercity/trips/${tripId}/reserve`, { seatIds }),

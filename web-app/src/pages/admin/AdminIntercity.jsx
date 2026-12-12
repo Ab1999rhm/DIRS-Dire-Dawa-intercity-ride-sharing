@@ -17,6 +17,7 @@ const createEmptyTrip = () => ({
   departureTime: '',
   estimatedArrivalTime: '',
   farePerSeat: '',
+  fareOverrideEnabled: false,
   baggagePolicy: '',
   holdDurationMinutes: 60
 });
@@ -35,6 +36,9 @@ const AdminIntercity = () => {
   const [error, setError] = useState('');
   const [formError, setFormError] = useState('');
   const [savingForm, setSavingForm] = useState(false);
+  const [fareQuote, setFareQuote] = useState(null);
+  const [fareQuoteError, setFareQuoteError] = useState('');
+  const [fareQuoteLoading, setFareQuoteLoading] = useState(false);
 
   const load = async () => {
     try {
@@ -58,6 +62,55 @@ const AdminIntercity = () => {
   };
 
   useEffect(() => { load(); }, []);
+
+  useEffect(() => {
+    if (!showTrip || !trip.vehicle || !trip.destinationCity.trim()) {
+      setFareQuote(null);
+      setFareQuoteError('');
+      setFareQuoteLoading(false);
+      return undefined;
+    }
+
+    setFareQuote(null);
+    setFareQuoteError('');
+    setFareQuoteLoading(true);
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const response = await ridesAPI.quoteIntercityTripFare({
+          vehicle: trip.vehicle,
+          departureCity: trip.departureCity,
+          destinationCity: trip.destinationCity,
+          departureTime: trip.departureTime,
+          estimatedArrivalTime: trip.estimatedArrivalTime
+        });
+        if (!active) return;
+        const quote = response.data;
+        setFareQuote(quote);
+        setTrip((current) => current.fareOverrideEnabled
+          ? current
+          : { ...current, farePerSeat: String(quote.farePerSeat) });
+      } catch (err) {
+        if (!active) return;
+        setFareQuote(null);
+        setFareQuoteError(err.response?.data?.error || 'Unable to calculate the intercity tariff for this route');
+      } finally {
+        if (active) setFareQuoteLoading(false);
+      }
+    }, 350);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [
+    showTrip,
+    trip.vehicle,
+    trip.departureCity,
+    trip.destinationCity,
+    trip.departureTime,
+    trip.estimatedArrivalTime
+  ]);
 
   const saveTrip = async (event) => {
     event.preventDefault();
@@ -116,9 +169,12 @@ const AdminIntercity = () => {
       departureTime: toLocalInput(item.departureTime),
       estimatedArrivalTime: toLocalInput(item.estimatedArrivalTime),
       farePerSeat: item.farePerSeat || '',
+      fareOverrideEnabled: item.farePricing?.source !== 'tariff',
       baggagePolicy: item.baggagePolicy || '',
       holdDurationMinutes: item.holdDurationMinutes || 60
     });
+    setFareQuote(null);
+    setFareQuoteError('');
     setShowTrip(true);
   };
 
@@ -146,6 +202,8 @@ const AdminIntercity = () => {
     setFormError('');
     setEditingTrip(null);
     setTrip(createEmptyTrip());
+    setFareQuote(null);
+    setFareQuoteError('');
     setShowTrip(true);
   };
 
@@ -154,6 +212,8 @@ const AdminIntercity = () => {
     setShowTrip(false);
     setEditingTrip(null);
     setFormError('');
+    setFareQuote(null);
+    setFareQuoteError('');
   };
 
   return (
@@ -162,7 +222,7 @@ const AdminIntercity = () => {
         <div>
           <span className="intercity-eyebrow">TRANSPORT MANAGEMENT</span>
           <h1><FaBus /> Intercity Operations</h1>
-          <p>Manage schedules, bookings, and settlement. Register physical vehicles under System Configuration → Vehicles → Registered Fleet. Scheduled ticket prices are fixed per seat.</p>
+          <p>Manage schedules, bookings, and settlement. Scheduled prices are calculated from the saved intercity vehicle tariff and locked per seat; a trip-specific override is available.</p>
         </div>
       </div>
       {error && <div className="intercity-page-error" role="alert">{error}</div>}
@@ -219,7 +279,10 @@ const AdminIntercity = () => {
           <div className="admin-table-row intercity-table-row intercity-trip-row" key={item._id}>
             <div><strong>{item.departureCity} → {item.destinationCity}</strong><small>{item.departureTerminal || 'Terminal not set'} → {item.destinationTerminal || 'Terminal not set'}</small></div>
             <div><span className="intercity-data-label">Departure</span>{new Date(item.departureTime).toLocaleString()}</div>
-            <div><span className="intercity-data-label">Vehicle · Fare</span>{item.vehicle?.plateNumber || '—'} · {item.farePerSeat} ETB / seat</div>
+            <div>
+              <span className="intercity-data-label">Vehicle · Fare</span>
+              {item.vehicle?.plateNumber || '—'} · {item.farePerSeat} ETB / seat · {item.farePricing?.source === 'tariff' ? 'Tariff' : 'Manual'}
+            </div>
             <div><span className="intercity-data-label">Seats · Status</span>{item.status} · {item.seats?.filter(seat => seat.status === 'available').length}/{item.capacity} available · {item.seats?.filter(seat => ['booked', 'occupied'].includes(seat.status)).length} booked</div>
             <div className="intercity-trip-actions">
               {item.status === 'scheduled' && item.seats?.every(seat => seat.status === 'available') && (
@@ -263,6 +326,7 @@ const AdminIntercity = () => {
       <Modal isOpen={showTrip} onClose={closeTripForm} title={editingTrip ? 'Edit Intercity Trip' : 'Schedule Intercity Trip'} size="lg">
         <form className="intercity-form" onSubmit={saveTrip}>
           <p className="intercity-form-intro">Set the route, departure, assigned vehicle, and booking rules for this service.</p>
+          <p className="intercity-form-intro">The tariff-based seat price is saved with the trip, so later tariff changes do not alter existing bookings.</p>
           {formError && <div className="intercity-form-error" role="alert">{formError}</div>}
           <section className="intercity-form-section">
             <h4>Vehicle and route</h4>
@@ -303,9 +367,58 @@ const AdminIntercity = () => {
           <label className="intercity-field" htmlFor="intercity-trip-arrival-time">Estimated arrival <span className="intercity-optional">(optional)</span>
             <input id="intercity-trip-arrival-time" type="datetime-local" value={trip.estimatedArrivalTime} onChange={e => setTrip({ ...trip, estimatedArrivalTime: e.target.value })} />
           </label>
-          <label className="intercity-field" htmlFor="intercity-trip-fare">Ticket price per seat (ETB)
-            <input id="intercity-trip-fare" required type="number" min="0.01" step="0.01" placeholder="e.g. 800" value={trip.farePerSeat} onChange={e => setTrip({ ...trip, farePerSeat: e.target.value })} />
+          <label className="intercity-field" htmlFor="intercity-trip-fare">
+            Ticket price per seat (ETB) {trip.fareOverrideEnabled ? '· Manual override' : '· From intercity tariff'}
+            <input
+              id="intercity-trip-fare"
+              required={trip.fareOverrideEnabled}
+              type="number"
+              min="0.01"
+              step="0.01"
+              placeholder={fareQuoteLoading ? 'Calculating…' : 'Calculated from tariff'}
+              value={trip.farePerSeat}
+              readOnly={!trip.fareOverrideEnabled}
+              onChange={e => setTrip({ ...trip, farePerSeat: e.target.value })}
+            />
           </label>
+          <label className="intercity-field intercity-field-full" htmlFor="intercity-trip-fare-override">
+            <span>
+              <input
+                id="intercity-trip-fare-override"
+                type="checkbox"
+                checked={trip.fareOverrideEnabled}
+                onChange={e => setTrip(current => ({
+                  ...current,
+                  fareOverrideEnabled: e.target.checked,
+                  farePerSeat: !e.target.checked && fareQuote
+                    ? String(fareQuote.farePerSeat)
+                    : current.farePerSeat
+                }))}
+              />
+              Set a manual per-seat price for this trip
+            </span>
+          </label>
+          {(fareQuoteLoading || fareQuoteError || fareQuote?.farePricing?.fareBreakdown) && (
+            <div className="intercity-field intercity-field-full" role={fareQuoteError ? 'alert' : 'status'}>
+              {fareQuoteLoading && <small>Calculating the route fare from the saved intercity tariff…</small>}
+              {fareQuoteError && (
+                <small>
+                  {trip.fareOverrideEnabled
+                    ? `Tariff preview unavailable; the manual price will be used. ${fareQuoteError}`
+                    : fareQuoteError}
+                </small>
+              )}
+              {fareQuote?.farePricing?.fareBreakdown && (
+                <small>
+                  Calculated fare: {fareQuote.farePricing.distanceKm} km · {fareQuote.farePricing.durationMinutes} min ·
+                  base {fareQuote.farePricing.fareBreakdown.baseFare} + distance {fareQuote.farePricing.fareBreakdown.distanceFare} +
+                  time {fareQuote.farePricing.fareBreakdown.timeFare} ETB = {fareQuote.farePricing.calculatedFarePerSeat} ETB / seat
+                  {fareQuote.pricingConfigured ? ' (saved category/zone tariff)' : ' (default intercity rates; no matching saved tariff)'}.
+                  {trip.fareOverrideEnabled && ` Charged price: ${trip.farePerSeat} ETB / seat.`}
+                </small>
+              )}
+            </div>
+          )}
           <label className="intercity-field" htmlFor="intercity-trip-hold-duration">Seat hold duration (minutes)
             <input id="intercity-trip-hold-duration" type="number" min="1" max="120" value={trip.holdDurationMinutes} onChange={e => setTrip({ ...trip, holdDurationMinutes: Number(e.target.value) })} />
             <small>How long a passenger has to finish payment. Choose 1–120 minutes.</small>
@@ -317,7 +430,13 @@ const AdminIntercity = () => {
           </section>
           <div className="intercity-form-actions">
             <button className="btn btn-ghost" type="button" onClick={closeTripForm} disabled={savingForm}>Cancel</button>
-            <button className="btn btn-primary" type="submit" disabled={savingForm}>{savingForm ? 'Saving…' : editingTrip ? 'Save Trip Changes' : 'Schedule Trip'}</button>
+            <button
+              className="btn btn-primary"
+              type="submit"
+              disabled={savingForm || fareQuoteLoading || (!trip.fareOverrideEnabled && !fareQuote)}
+            >
+              {savingForm ? 'Saving…' : editingTrip ? 'Save Trip Changes' : 'Schedule Trip'}
+            </button>
           </div>
         </form>
       </Modal>

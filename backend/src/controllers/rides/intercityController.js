@@ -12,8 +12,10 @@ const { asyncHandler } = require('../../middleware/errorHandler');
 const logger = require('../../config/logger');
 const { confirmPaidBooking } = require('../../services/intercityBookingService');
 const { emitIntercitySeatUpdate, releaseExpiredHolds } = require('../../services/intercitySeatService');
+const { calculateScheduledIntercityFare } = require('../../services/scheduledIntercityPricingService');
 const { createNotification } = require('../../services/notificationService');
 const Rating = require('../../models/Rating');
+const { getVehicleCategory, supportsRideType } = require('../../services/vehicleCategoryService');
 
 function makeSeatLayout(capacity) {
   const seats = [];
@@ -47,35 +49,52 @@ function ticketPayload(booking, trip, passenger) {
   };
 }
 
+const getEligibleIntercityVehicle = async (vehicleId) => {
+  if (!mongoose.isValidObjectId(vehicleId)) {
+    throw Object.assign(new Error('Select a valid registered vehicle'), { statusCode: 400 });
+  }
+  const vehicle = await Vehicle.findById(vehicleId);
+  if (!vehicle || !vehicle.isActive || vehicle.status === 'inactive') {
+    throw Object.assign(new Error('Active vehicle not found'), { statusCode: 400 });
+  }
+  const category = await getVehicleCategory(vehicle.vehicleType);
+  if (!supportsRideType(category, 'intercity')) {
+    throw Object.assign(new Error('The selected vehicle category is not enabled for intercity trips'), { statusCode: 400 });
+  }
+  return { vehicle, category };
+};
+
+const quoteIntercityTrip = async (req, res) => {
+  const { vehicle, ...tripDetails } = req.body;
+  const { vehicle: vehicleDoc } = await getEligibleIntercityVehicle(vehicle);
+  const quote = await calculateScheduledIntercityFare({
+    ...tripDetails,
+    vehicleType: vehicleDoc.vehicleType
+  });
+  res.json({
+    ...quote,
+    pricingConfigured: Boolean(quote.farePricing.pricingConfig)
+  });
+};
+
 exports.createScheduledTrip = asyncHandler(async (req, res) => {
   const {
     vehicle, driver, departureCity = 'Dire Dawa', destinationCity,
     departureTerminal, destinationTerminal, departureDate, departureTime,
-    estimatedArrivalTime, farePerSeat, baggagePolicy,
+    estimatedArrivalTime, farePerSeat, fareOverrideEnabled = false, baggagePolicy,
     holdDurationMinutes = 60
   } = req.body;
 
-  if (!mongoose.isValidObjectId(vehicle) || !destinationCity) {
-    return res.status(400).json({ error: 'Vehicle and destination city are required' });
+  if (!destinationCity) {
+    return res.status(400).json({ error: 'Destination city is required' });
   }
-  const vehicleDoc = await Vehicle.findById(vehicle);
-  if (!vehicleDoc || !vehicleDoc.isActive || vehicleDoc.status === 'inactive') {
-    return res.status(400).json({ error: 'Active vehicle not found' });
-  }
-  const { getVehicleCategory, supportsRideType } = require('../../services/vehicleCategoryService');
-  const category = await getVehicleCategory(vehicleDoc.vehicleType);
-  if (!supportsRideType(category, 'intercity')) {
-    return res.status(400).json({ error: 'The selected vehicle category is not enabled for intercity trips' });
-  }
+  const { vehicle: vehicleDoc, category } = await getEligibleIntercityVehicle(vehicle);
   const departure = departureTime ? new Date(departureTime) : new Date(departureDate);
   if (!departureDate && !departureTime || Number.isNaN(departure.getTime())) {
     return res.status(400).json({ error: 'Valid departure date/time is required' });
   }
   if (departure <= new Date()) {
     return res.status(400).json({ error: 'Departure date/time must be in the future' });
-  }
-  if (!Number.isFinite(Number(farePerSeat)) || Number(farePerSeat) <= 0) {
-    return res.status(400).json({ error: 'Ticket price must be greater than zero' });
   }
   if (estimatedArrivalTime) {
     const arrival = new Date(estimatedArrivalTime);
@@ -86,6 +105,15 @@ exports.createScheduledTrip = asyncHandler(async (req, res) => {
   if (vehicleDoc.capacity > Number(category.capacity.passengers)) {
     return res.status(400).json({ error: `Vehicle capacity cannot exceed ${category.capacity.passengers} seats for this category` });
   }
+  const fare = await calculateScheduledIntercityFare({
+    departureCity,
+    destinationCity,
+    departureTime: departure,
+    estimatedArrivalTime,
+    vehicleType: vehicleDoc.vehicleType,
+    fareOverrideEnabled,
+    farePerSeat
+  });
 
   let tripDriver = driver || null;
   if (!tripDriver && vehicleDoc.driver) {
@@ -117,7 +145,8 @@ exports.createScheduledTrip = asyncHandler(async (req, res) => {
     departureDate: departure,
     departureTime: departure,
     estimatedArrivalTime: estimatedArrivalTime ? new Date(estimatedArrivalTime) : null,
-    farePerSeat,
+    farePerSeat: fare.farePerSeat,
+    farePricing: fare.farePricing,
     baggagePolicy,
     holdDurationMinutes: Math.min(120, Math.max(1, Number(holdDurationMinutes) || 60)),
     capacity: vehicleDoc.capacity,
@@ -126,6 +155,8 @@ exports.createScheduledTrip = asyncHandler(async (req, res) => {
   });
   res.status(201).json({ trip });
 });
+
+exports.quoteScheduledTripFare = asyncHandler(quoteIntercityTrip);
 
 exports.listScheduledTrips = asyncHandler(async (req, res) => {
   const { departureCity, destinationCity, date, status } = req.query;
@@ -273,7 +304,6 @@ exports.updateScheduledTrip = asyncHandler(async (req, res) => {
     'destinationTerminal',
     'departureTime',
     'estimatedArrivalTime',
-    'farePerSeat',
     'baggagePolicy',
     'holdDurationMinutes'
   ];
@@ -283,10 +313,6 @@ exports.updateScheduledTrip = asyncHandler(async (req, res) => {
   if (!String(trip.departureCity || '').trim() || !String(trip.destinationCity || '').trim()) {
     return res.status(400).json({ error: 'Departure and destination cities are required' });
   }
-  if (!Number.isFinite(Number(trip.farePerSeat)) || Number(trip.farePerSeat) <= 0) {
-    return res.status(400).json({ error: 'Ticket price must be greater than zero' });
-  }
-  trip.farePerSeat = Number(trip.farePerSeat);
   trip.holdDurationMinutes = Math.min(120, Math.max(1, Number(trip.holdDurationMinutes) || 60));
   const updatedDeparture = new Date(trip.departureTime);
   if (Number.isNaN(updatedDeparture.getTime()) || updatedDeparture <= new Date()) {
@@ -298,6 +324,20 @@ exports.updateScheduledTrip = asyncHandler(async (req, res) => {
       return res.status(400).json({ error: 'Estimated arrival must be after departure' });
     }
   }
+  const fareOverrideEnabled = Object.prototype.hasOwnProperty.call(req.body, 'fareOverrideEnabled')
+    ? req.body.fareOverrideEnabled === true || req.body.fareOverrideEnabled === 'true'
+    : trip.farePricing?.source !== 'tariff';
+  const fare = await calculateScheduledIntercityFare({
+    departureCity: trip.departureCity,
+    destinationCity: trip.destinationCity,
+    departureTime: trip.departureTime,
+    estimatedArrivalTime: trip.estimatedArrivalTime,
+    vehicleType: trip.vehicleType,
+    fareOverrideEnabled,
+    farePerSeat: req.body.farePerSeat ?? trip.farePerSeat
+  });
+  trip.farePerSeat = fare.farePerSeat;
+  trip.farePricing = fare.farePricing;
   await trip.save();
   res.json({ trip });
 });

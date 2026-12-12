@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { FaSave, FaUndo, FaBolt } from 'react-icons/fa';
 import { useToast } from '../../components/common/Toast';
 import { useLanguage } from '../../context/LanguageContext';
-import { adminAPI } from '../../services/api';
+import { adminAPI, vehiclesAPI } from '../../services/api';
 import './Admin.css';
 
 const DEFAULT_VEHICLES = [
@@ -68,7 +68,7 @@ const AdminTariffs = () => {
     Promise.all([
       adminAPI.getPricingConfigs({ limit: 500 }),
       adminAPI.getServiceZones(),
-      adminAPI.getVehicleCategories({ limit: 500 }),
+      vehiclesAPI.getCategories(),
     ]).then(([pricingRes, zoneRes, vehicleRes]) => {
       if (!mounted) return;
       const zones = zoneRes.data?.zones || [];

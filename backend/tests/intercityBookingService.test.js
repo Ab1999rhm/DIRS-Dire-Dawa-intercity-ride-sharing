@@ -7,6 +7,8 @@ const User = require('../src/models/User');
 const Driver = require('../src/models/Driver');
 const Vehicle = require('../src/models/Vehicle');
 const VehicleCategory = require('../src/models/VehicleCategory');
+const PricingConfig = require('../src/models/PricingConfig');
+const ServiceZone = require('../src/models/ServiceZone');
 const RideRequest = require('../src/models/RideRequest');
 const VehicleTrip = require('../src/models/VehicleTrip');
 const Payment = require('../src/models/Payment');
@@ -43,6 +45,8 @@ beforeEach(async () => {
   await Rating.deleteMany({});
   await Vehicle.deleteMany({});
   await VehicleCategory.deleteMany({});
+  await PricingConfig.deleteMany({});
+  await ServiceZone.deleteMany({});
   await Driver.deleteMany({});
   await User.deleteMany({});
   await Notification.deleteMany({});
@@ -131,6 +135,121 @@ describe('intercity booking settlement', () => {
 
     expect(response.statusCode).toBe(201);
     expect(response.body.vehicle.serviceType).toBe('intra_city');
+  });
+
+  it('exposes built-in intercity categories through the shared category endpoint', async () => {
+    const response = await request(app).get('/api/vehicles/categories');
+    const vipBus = response.body.categories.find(category => category.name === 'vip_bus');
+
+    expect(response.statusCode).toBe(200);
+    expect(vipBus).toMatchObject({
+      displayName: 'VIP Bus',
+      serviceType: 'intercity',
+      capacity: { passengers: 24 }
+    });
+  });
+
+  it('uses the saved intercity category tariff for scheduled ticket and seat reservation prices', async () => {
+    const admin = await User.create({
+      firstName: 'Fare',
+      lastName: 'Admin',
+      phoneNumber: '+251900000364',
+      password: 'admin_test_password',
+      role: 'admin',
+      isVerified: true
+    });
+    const driverUser = await User.create({
+      firstName: 'Fare',
+      lastName: 'Driver',
+      phoneNumber: '+251900000365',
+      password: 'driver_test_password',
+      role: 'driver',
+      isVerified: true
+    });
+    const passenger = await User.create({
+      firstName: 'Fare',
+      lastName: 'Passenger',
+      phoneNumber: '+251900000366',
+      password: 'passenger_test_password',
+      role: 'passenger',
+      isVerified: true
+    });
+    const driver = await Driver.create({
+      user: driverUser._id,
+      licenseNumber: 'FARE-DL-001',
+      licenseExpiry: new Date('2030-12-31'),
+      licensePhoto: 'https://example.com/license.jpg',
+      nationalId: 'FARE-NID-001',
+      nationalIdPhoto: 'https://example.com/id.jpg',
+      verificationStatus: 'approved'
+    });
+    const vehicle = await Vehicle.create({
+      driver: driver._id,
+      vehicleType: 'vip_bus',
+      make: 'Test',
+      model: 'VIP Coach',
+      year: 2024,
+      color: 'White',
+      plateNumber: 'FARE-TEST-1',
+      capacity: 24,
+      serviceType: 'intercity'
+    });
+    const zone = await ServiceZone.create({
+      name: 'Dire Dawa Intercity Fare Zone',
+      zoneType: 'intercity',
+      boundaries: {
+        type: 'Polygon',
+        coordinates: [[
+          [41.7, 9.5],
+          [42.0, 9.5],
+          [42.0, 9.8],
+          [41.7, 9.8],
+          [41.7, 9.5]
+        ]]
+      },
+      centerPoint: { type: 'Point', coordinates: [41.85, 9.6] },
+      createdBy: admin._id
+    });
+    const tariff = await PricingConfig.create({
+      zoneId: zone._id,
+      vehicleType: 'vip_bus',
+      rideType: 'intercity',
+      baseFare: 200,
+      perKmRate: 2,
+      perMinuteRate: 1,
+      minimumFare: 50,
+      createdBy: admin._id
+    });
+    const departureTime = new Date(Date.now() + 4 * 60 * 60 * 1000);
+    const estimatedArrivalTime = new Date(departureTime.getTime() + 90 * 60 * 1000);
+
+    const scheduleResponse = await request(app)
+      .post('/api/rides/intercity/trips')
+      .set('Authorization', `Bearer ${generateTokens(admin._id).accessToken}`)
+      .send({
+        vehicle: vehicle._id,
+        driver: driverUser._id,
+        departureCity: 'Dire Dawa',
+        destinationCity: 'Harar',
+        departureTime: departureTime.toISOString(),
+        estimatedArrivalTime: estimatedArrivalTime.toISOString(),
+        fareOverrideEnabled: false
+      });
+
+    expect(scheduleResponse.statusCode).toBe(201);
+    const trip = scheduleResponse.body.trip;
+    expect(trip.farePricing.pricingConfig).toBe(String(tariff._id));
+    expect(trip.farePricing.source).toBe('tariff');
+    expect(trip.farePerSeat).toBe(trip.farePricing.fareBreakdown.totalFare);
+    expect(trip.farePerSeat).toBeGreaterThan(200);
+
+    const reservationResponse = await request(app)
+      .post(`/api/rides/intercity/trips/${trip._id}/reserve`)
+      .set('Authorization', `Bearer ${generateTokens(passenger._id).accessToken}`)
+      .send({ seatIds: ['1A'] });
+
+    expect(reservationResponse.statusCode).toBe(201);
+    expect(reservationResponse.body.booking.amount).toBe(trip.farePerSeat);
   });
 
   it('rejects a physical vehicle service type that its category does not support', async () => {

@@ -142,6 +142,7 @@ const SystemConfiguration = () => {
   const [tariffs, setTariffs] = useState([]);
   const [serviceAreas, setServiceAreas] = useState([]);
   const [vehicleCategories, setVehicleCategories] = useState([]);
+  const [availableVehicleCategories, setAvailableVehicleCategories] = useState([]);
   const [fleetVehicles, setFleetVehicles] = useState([]);
   const [drivers, setDrivers] = useState([]);
   const [platformSettings, setPlatformSettings] = useState(null);
@@ -179,11 +180,11 @@ const SystemConfiguration = () => {
   const ZONE_TYPE = opts(['city', 'region', 'highway', 'intercity']);
   const VEHICLE_TYPE = Array.from(new Set([
     'car', 'minivan', 'minibus', 'bajaj', 'bus',
-    ...vehicleCategories.map((category) => category.name),
+    ...availableVehicleCategories.map((category) => category.name),
     'all'
   ])).map((name) => ({
     v: name,
-    l: vehicleCategories.find((category) => category.name === name)?.displayName || name.replace(/_/g, ' ')
+    l: availableVehicleCategories.find((category) => category.name === name)?.displayName || name.replace(/_/g, ' ')
   }));
   const RIDE_SERVICE_TYPE = opts(['intra_city', 'intercity', 'both']);
   const FLAG_CATEGORY = opts(['core', 'marketing', 'analytics', 'security', 'ui', 'experimental']);
@@ -193,12 +194,13 @@ const SystemConfiguration = () => {
   const fetchConfigurationData = async () => {
     setLoading(true);
     try {
-      const [pricingRes, zonesRes, vehiclesRes, platformRes, notificationRes,
+      const [pricingRes, zonesRes, vehiclesRes, availableVehiclesRes, platformRes, notificationRes,
             securityRes, flagsRes, performanceRes, localizationRes, auditRes,
             keysRes, webhooksRes, fleetRes, driversRes] = await Promise.all([
         adminAPI.getPricingConfigs({}).catch(() => null),
         adminAPI.getServiceZones({}).catch(() => null),
         adminAPI.getVehicleCategories({}).catch(() => null),
+        vehiclesAPI.getCategories().catch(() => null),
         adminAPI.getPlatformSettings().catch(() => null),
         adminAPI.getNotificationSettings().catch(() => null),
         adminAPI.getSecuritySettings().catch(() => null),
@@ -214,6 +216,9 @@ const SystemConfiguration = () => {
       setTariffs(pricingRes?.data?.configs || []);
       setServiceAreas(zonesRes?.data?.zones || []);
       setVehicleCategories(vehiclesRes?.data?.categories || []);
+      setAvailableVehicleCategories(
+        availableVehiclesRes?.data?.categories || vehiclesRes?.data?.categories || []
+      );
       setFleetVehicles(fleetRes?.data?.vehicles || []);
       setDrivers(driversRes?.data?.drivers || []);
       setPlatformSettings(platformRes?.data?.settings || null);
@@ -231,7 +236,7 @@ const SystemConfiguration = () => {
     setLoading(false);
   };
 
-  const categoriesForService = (serviceType) => vehicleCategories.filter((category) => (
+  const categoriesForService = (serviceType) => availableVehicleCategories.filter((category) => (
     category.isActive !== false
     && (category.serviceType === 'both' || category.serviceType === serviceType)
   ));
@@ -892,7 +897,7 @@ const SystemConfiguration = () => {
   const canCreate = ['tariff', 'service', 'vehicles', 'features', 'api', 'webhooks'].includes(activeTab);
   const showCategoryList = activeTab !== 'vehicles' || vehicleView === 'categories';
   const fleetCategoryOptions = categoriesForService(fleetVehicle.serviceType);
-  const selectedFleetCategory = vehicleCategories.find((category) => category.name === fleetVehicle.vehicleType);
+  const selectedFleetCategory = availableVehicleCategories.find((category) => category.name === fleetVehicle.vehicleType);
 
   return (
     <div className="admin-page">
@@ -1025,14 +1030,14 @@ const SystemConfiguration = () => {
             enabled for intercity service when you schedule a trip.
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 14 }}>
-            <button className="btn btn-primary" onClick={openFleetVehicleForm} disabled={!vehicleCategories.some((category) => category.isActive !== false)}>
+            <button className="btn btn-primary" onClick={openFleetVehicleForm} disabled={!availableVehicleCategories.some((category) => category.isActive !== false)}>
               <FaPlus /> Register Fleet Vehicle
             </button>
           </div>
           {fleetVehicles.length ? (
             <div className="config-card-grid">
               {fleetVehicles.map((vehicle) => {
-                const category = vehicleCategories.find((item) => item.name === vehicle.vehicleType);
+                const category = availableVehicleCategories.find((item) => item.name === vehicle.vehicleType);
                 const status = vehicle.status || (vehicle.isActive ? 'active' : 'inactive');
                 return (
                   <div key={vehicle._id} className="config-card">
@@ -1069,7 +1074,7 @@ const SystemConfiguration = () => {
             <div className="content-empty-card">
               <FaCar className="content-empty-icon" />
               <span>No physical fleet vehicles registered yet.</span>
-              <button className="content-action-btn content-action-primary" onClick={openFleetVehicleForm} disabled={!vehicleCategories.some((category) => category.isActive !== false)}>
+              <button className="content-action-btn content-action-primary" onClick={openFleetVehicleForm} disabled={!availableVehicleCategories.some((category) => category.isActive !== false)}>
                 <FaPlus /> Register Fleet Vehicle
               </button>
             </div>
