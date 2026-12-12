@@ -405,9 +405,16 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
       <div className="intercity-bookings-list">
         {bookings.map(booking => {
           const holdActive = booking.holdExpiresAt && new Date(booking.holdExpiresAt).getTime() > currentTime;
+          const holdExpired = booking.bookingStatus === 'expired'
+            || (booking.bookingStatus === 'reserved' && booking.holdExpiresAt && !holdActive);
           const canContinuePayment = booking.bookingStatus === 'reserved'
             && ['unpaid', 'failed', 'pending', 'processing'].includes(booking.paymentStatus)
             && holdActive;
+          const canRebook = holdExpired
+            && ['unpaid', 'failed'].includes(booking.paymentStatus)
+            && ['scheduled', 'boarding'].includes(booking.trip?.status)
+            && new Date(booking.trip.departureTime).getTime() > currentTime
+            && booking.trip.seats?.some(seat => seat.status === 'available');
           return (
             <article className="intercity-booking-card" key={booking._id}>
               <strong className="intercity-booking-route">{booking.trip?.departureCity} → {booking.trip?.destinationCity}</strong>
@@ -422,9 +429,27 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
                       : 'Seat hold expired. Choose the seats again to book.'}
                   </span>
                 )}
+                {booking.bookingStatus === 'expired' && ['unpaid', 'failed'].includes(booking.paymentStatus) && (
+                  <span className="intercity-hold-expired">Seat hold expired; the seats have been released.</span>
+                )}
                 {booking.refundStatus === 'pending' && <span className="intercity-refund-note">Refund: {booking.refundAmount} ETB pending admin processing</span>}
               </div>
               <div className="intercity-booking-actions">
+                {canRebook && (
+                  <button
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      setError('');
+                      setSelectedTrip(booking.trip);
+                      setSelectedSeats((booking.selectedSeats || []).filter(seatId => (
+                        booking.trip.seats.some(seat => seat.seatId === seatId && seat.status === 'available')
+                      )));
+                      setReservation(null);
+                    }}
+                  >
+                    Rebook seats
+                  </button>
+                )}
                 {canContinuePayment && (
                   <button className="btn btn-primary btn-sm" onClick={() => resumeBookingPayment(booking)}>
                     Continue payment

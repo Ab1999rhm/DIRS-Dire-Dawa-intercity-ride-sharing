@@ -52,9 +52,11 @@ beforeEach(async () => {
   await Notification.deleteMany({});
 });
 
-async function createReservedBooking({ holdExpiresAt = new Date(Date.now() + 60_000) } = {}) {
+async function createReservedBooking({
+  holdExpiresAt = new Date(Date.now() + 60_000),
+  passengerId = new mongoose.Types.ObjectId()
+} = {}) {
   const tripId = new mongoose.Types.ObjectId();
-  const passengerId = new mongoose.Types.ObjectId();
   const bookingId = new mongoose.Types.ObjectId();
   const seatId = '1A';
 
@@ -590,6 +592,38 @@ describe('intercity booking settlement', () => {
     } finally {
       jest.restoreAllMocks();
     }
+  });
+
+  it('returns released seats and trip details for an expired unpaid booking', async () => {
+    const passenger = await User.create({
+      firstName: 'Expired',
+      lastName: 'Passenger',
+      phoneNumber: '+251900000368',
+      password: 'passenger_test_password',
+      role: 'passenger',
+      isVerified: true
+    });
+    const { bookingId } = await createReservedBooking({
+      holdExpiresAt: new Date(Date.now() - 60_000),
+      passengerId: passenger._id
+    });
+    await RideRequest.updateOne({ _id: bookingId }, { $set: { paymentStatus: 'unpaid' } });
+    await expireIntercitySeatHolds();
+
+    const response = await request(app)
+      .get('/api/rides/intercity/bookings')
+      .set('Authorization', `Bearer ${generateTokens(passenger._id).accessToken}`);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.bookings[0]).toMatchObject({
+      bookingStatus: 'expired',
+      paymentStatus: 'unpaid',
+      trip: {
+        capacity: 1,
+        status: 'scheduled',
+        seats: [{ seatId: '1A', status: 'available' }]
+      }
+    });
   });
 
   it('confirms a paid booking once and issues a scannable ticket', async () => {

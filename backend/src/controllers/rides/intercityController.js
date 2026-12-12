@@ -298,26 +298,38 @@ exports.listMyBookings = asyncHandler(async (req, res) => {
     rideType: 'intercity',
     vehicleTrip: { $ne: null }
   })
-    .populate('vehicleTrip', 'departureCity destinationCity departureTerminal destinationTerminal departureTime estimatedArrivalTime vehicleType farePerSeat status')
+    .populate('vehicleTrip', 'departureCity destinationCity departureTerminal destinationTerminal departureTime estimatedArrivalTime vehicleType farePerSeat status capacity seats holdDurationMinutes')
     .populate('passenger', 'firstName lastName')
     .sort({ createdAt: -1 })
     .limit(100);
+  const now = new Date();
   res.json({
-    bookings: bookings.map(booking => ({
-      _id: booking._id,
-      bookingStatus: booking.bookingStatus,
-      paymentStatus: booking.paymentStatus,
-      refundStatus: booking.refundStatus,
-      refundAmount: booking.refundAmount,
-      bookingCode: booking.bookingCode,
-      qrCode: booking.qrCode,
-      selectedSeats: booking.selectedSeats,
-      estimatedFare: booking.estimatedFare,
-      passenger: booking.passenger,
-      holdExpiresAt: booking.holdExpiresAt,
-      trip: booking.vehicleTrip,
-      createdAt: booking.createdAt
-    }))
+    bookings: bookings.map(booking => {
+      const trip = booking.vehicleTrip?.toObject();
+      if (trip) {
+        trip.seats = trip.seats.map(seat => ({
+          seatId: seat.seatId,
+          status: seat.status === 'reserved' && seat.holdExpiresAt && seat.holdExpiresAt <= now
+            ? 'available'
+            : seat.status
+        }));
+      }
+      return {
+        _id: booking._id,
+        bookingStatus: booking.bookingStatus,
+        paymentStatus: booking.paymentStatus,
+        refundStatus: booking.refundStatus,
+        refundAmount: booking.refundAmount,
+        bookingCode: booking.bookingCode,
+        qrCode: booking.qrCode,
+        selectedSeats: booking.selectedSeats,
+        estimatedFare: booking.estimatedFare,
+        passenger: booking.passenger,
+        holdExpiresAt: booking.holdExpiresAt,
+        trip,
+        createdAt: booking.createdAt
+      };
+    })
   });
 });
 

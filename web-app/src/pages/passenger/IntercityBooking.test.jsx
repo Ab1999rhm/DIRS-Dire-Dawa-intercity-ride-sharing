@@ -10,7 +10,8 @@ jest.mock('../../context/AuthContext', () => ({
 jest.mock('../../services/api', () => ({
   ridesAPI: {
     getIntercityTrips: jest.fn(),
-    getMyIntercityBookings: jest.fn()
+    getMyIntercityBookings: jest.fn(),
+    reserveIntercitySeats: jest.fn()
   }
 }));
 
@@ -22,9 +23,14 @@ const createBooking = (holdExpiresAt) => ({
   selectedSeats: ['1A'],
   estimatedFare: 300,
   trip: {
+  _id: 'trip-id',
+  capacity: 4,
+  status: 'scheduled',
+  farePerSeat: 300,
     departureCity: 'Dire Dawa',
     destinationCity: 'Harar',
-    departureTime: new Date(Date.now() + 60 * 60 * 1000).toISOString()
+  departureTime: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+  seats: [{ seatId: '1A', status: 'available' }, { seatId: '1B', status: 'available' }]
   }
 });
 
@@ -77,6 +83,45 @@ describe('IntercityBooking payment recovery', () => {
 
     expect(view.container.textContent).toContain('Seat hold expired');
     expect(view.container.textContent).not.toContain('Continue payment');
+    view.cleanup();
+  });
+
+  test('lets a passenger rebook available seats from an expired unpaid booking', async () => {
+    const booking = createBooking(new Date(Date.now() - 60 * 1000).toISOString());
+    booking.bookingStatus = 'expired';
+    booking.holdExpiresAt = null;
+    ridesAPI.reserveIntercitySeats.mockResolvedValue({
+      data: {
+        booking: {
+          rideRequestId: 'new-booking-id',
+          amount: 300,
+          holdExpiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString()
+        }
+      }
+    });
+    const view = await renderBookingPage(booking);
+
+    const rebookButton = [...view.container.querySelectorAll('button')]
+      .find(button => button.textContent.includes('Rebook seats'));
+    expect(view.container.textContent).toContain('the seats have been released');
+    expect(rebookButton).toBeTruthy();
+
+    await act(async () => {
+      rebookButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(view.container.textContent).toContain('Select Seats');
+    expect(view.container.querySelector('button[aria-pressed="true"]').textContent).toBe('1A');
+
+    const holdButton = [...view.container.querySelectorAll('button')]
+      .find(button => button.textContent.includes('Hold 1 Seat'));
+    await act(async () => {
+      holdButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+    });
+
+    expect(ridesAPI.reserveIntercitySeats).toHaveBeenCalledWith('trip-id', ['1A']);
+    expect(view.container.textContent).toContain('Pay 300 ETB');
     view.cleanup();
   });
 });
