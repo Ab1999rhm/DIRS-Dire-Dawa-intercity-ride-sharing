@@ -1885,7 +1885,9 @@
   color: var(--text);
 }
 .config-field input[type="text"],
-.config-field input[type="number"] {
+.config-field input[type="number"],
+.fleet-vehicle-form .config-field select,
+.fleet-vehicle-form .config-field textarea {
   width: 100%;
   padding: 10px 14px;
   border: 2px solid var(--border-light);

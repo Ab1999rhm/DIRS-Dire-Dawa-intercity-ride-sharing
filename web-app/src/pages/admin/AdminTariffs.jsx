@@ -310,10 +310,12 @@ const AdminTariffs = () => {
       )}
 
       <p role="note" style={{ color: 'var(--text-muted)', fontSize: 13, margin: '0 0 16px' }}>
-        Tariffs apply by vehicle category, not by individual make, model, or plate. Newly registered vehicles
-        inherit the tariff for their selected category. Add new categories under System Configuration → Vehicles;
-        active categories then appear here and in the booking flow. A fare quote uses these tariffs only when its
-        pickup is inside the selected active service zone; outside a zone, default fares are used.
+        This page prices vehicle categories, not individual fleet vehicles or plates. Categories marked “Both” appear
+        for both ride types. Newly registered fleet vehicles inherit the tariff for their category. Manage category
+        availability under System Configuration → Vehicles → Vehicle Categories; active categories then appear here
+        and in the booking flow. A fare quote uses these tariffs only when its
+        pickup is inside the selected active service zone; outside a zone, default fares are used. These distance/time
+        tariffs price on-demand rides. Scheduled intercity ticket prices are entered per seat in Intercity Operations.
       </p>
 
       {/* Surge Multiplier Toggle */}

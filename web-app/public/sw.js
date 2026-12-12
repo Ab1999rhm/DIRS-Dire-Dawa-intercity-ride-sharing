@@ -1,4 +1,4 @@
-const STATIC_CACHE = 'dirs-static-v14';
+const STATIC_CACHE = 'dirs-static-v15';
 const API_CACHE = 'dirs-api-v11';
 const IMAGE_CACHE = 'dirs-images-v11';
 
@@ -68,7 +68,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (url.pathname.match(/\.(css|js|woff2?|ttf|eot)$/)) {
-    event.respondWith(staleWhileRevalidate(request, STATIC_CACHE));
+    event.respondWith(networkFirst(request, STATIC_CACHE));
     return;
   }
 
@@ -80,24 +80,11 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(networkOnly(request));
 });
 
-async function staleWhileRevalidate(request, cacheName) {
-  const cached = await matchCached(request, cacheName);
-  const networkPromise = fetch(request).then(async (response) => {
-    if (response.ok) {
-      await storeCached(request, response.clone(), cacheName);
-    }
-    return response;
-  }).catch(() => cached || new Response('', { status: 408 }));
-
-  if (cached) return cached;
-  return networkPromise;
-}
-
 async function networkFirst(request, cacheName) {
+  const cacheKey = request.mode === 'navigate' ? '/index.html' : request;
   try {
     const response = await fetch(request);
     if (response.ok) {
-      const cacheKey = request.mode === 'navigate' ? '/index.html' : request;
       await storeCached(cacheKey, response.clone(), cacheName);
       return response;
     }
@@ -107,7 +94,6 @@ async function networkFirst(request, cacheName) {
     }
     return response;
   } catch {
-    const cacheKey = request.mode === 'navigate' ? '/index.html' : request;
     const cached = await matchCached(cacheKey, cacheName);
     if (cached) return cached;
     return new Response('', { status: 408 });

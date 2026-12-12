@@ -1,23 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FaBus, FaEdit, FaPlus, FaTimes } from 'react-icons/fa';
+import { FaBus, FaEdit, FaPlus, FaTimes, FaTrash } from 'react-icons/fa';
 import { adminAPI, ridesAPI, vehiclesAPI } from '../../services/api';
 import Modal from '../../components/common/Modal';
 import './Admin.css';
 import './AdminIntercity.css';
-
-const createEmptyVehicle = () => ({
-  vehicleType: 'bus',
-  make: '',
-  model: '',
-  year: new Date().getFullYear(),
-  color: '',
-  plateNumber: '',
-  capacity: 30,
-  serviceType: 'intercity',
-  driver: '',
-  photosText: ''
-});
 
 const createEmptyTrip = () => ({
   vehicle: '',
@@ -36,7 +23,6 @@ const createEmptyTrip = () => ({
 
 const AdminIntercity = () => {
   const navigate = useNavigate();
-  const capacityByType = { minibus: 16, hiace: 12, bus: 30, coach_bus: 30, vip_bus: 24 };
   const [vehicles, setVehicles] = useState([]);
   const [trips, setTrips] = useState([]);
   const [bookings, setBookings] = useState([]);
@@ -44,9 +30,7 @@ const AdminIntercity = () => {
   const [terminals, setTerminals] = useState([]);
   const [report, setReport] = useState({});
   const [editingTrip, setEditingTrip] = useState(null);
-  const [showVehicle, setShowVehicle] = useState(false);
   const [showTrip, setShowTrip] = useState(false);
-  const [vehicle, setVehicle] = useState(createEmptyVehicle);
   const [trip, setTrip] = useState(createEmptyTrip);
   const [error, setError] = useState('');
   const [formError, setFormError] = useState('');
@@ -74,24 +58,6 @@ const AdminIntercity = () => {
   };
 
   useEffect(() => { load(); }, []);
-
-  const registerVehicle = async (event) => {
-    event.preventDefault();
-    setFormError('');
-    setSavingForm(true);
-    try {
-      const { photosText, ...data } = vehicle;
-      data.photos = photosText.split(/\r?\n/).map(url => url.trim()).filter(Boolean);
-      await vehiclesAPI.adminRegister(data);
-      setShowVehicle(false);
-      setVehicle(createEmptyVehicle());
-      await load();
-    } catch (err) {
-      setFormError(err.response?.data?.error || 'Failed to register vehicle');
-    } finally {
-      setSavingForm(false);
-    }
-  };
 
   const saveTrip = async (event) => {
     event.preventDefault();
@@ -137,6 +103,7 @@ const AdminIntercity = () => {
       const date = new Date(value);
       return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
     };
+    setFormError('');
     setEditingTrip(item);
     setTrip({
       vehicle: item.vehicle?._id || '',
@@ -165,10 +132,14 @@ const AdminIntercity = () => {
     }
   };
 
-  const openVehicleForm = () => {
-    setFormError('');
-    setVehicle(createEmptyVehicle());
-    setShowVehicle(true);
+  const deleteTrip = async (item) => {
+    if (!window.confirm(`Permanently delete the empty scheduled trip to ${item.destinationCity}? This cannot be undone.`)) return;
+    try {
+      await adminAPI.deleteIntercityTrip(item._id);
+      await load();
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to delete intercity trip');
+    }
   };
 
   const openTripForm = () => {
@@ -176,12 +147,6 @@ const AdminIntercity = () => {
     setEditingTrip(null);
     setTrip(createEmptyTrip());
     setShowTrip(true);
-  };
-
-  const closeVehicleForm = () => {
-    if (savingForm) return;
-    setShowVehicle(false);
-    setFormError('');
   };
 
   const closeTripForm = () => {
@@ -197,14 +162,14 @@ const AdminIntercity = () => {
         <div>
           <span className="intercity-eyebrow">TRANSPORT MANAGEMENT</span>
           <h1><FaBus /> Intercity Operations</h1>
-          <p>Manage your intercity fleet, schedules, bookings, and settlement overview.</p>
+          <p>Manage schedules, bookings, and settlement. Register physical vehicles under System Configuration → Vehicles → Registered Fleet. Scheduled ticket prices are fixed per seat.</p>
         </div>
       </div>
       {error && <div className="intercity-page-error" role="alert">{error}</div>}
       <div className="intercity-page-actions">
-        <button className="btn btn-primary" onClick={openVehicleForm}><FaPlus /> Register Vehicle</button>
+        <button className="btn btn-ghost" onClick={() => navigate('/admin/configuration?tab=vehicles&view=fleet')}><FaBus /> Manage Fleet Vehicles</button>
         <button className="btn btn-primary" onClick={openTripForm}><FaPlus /> Schedule Trip</button>
-        <button className="btn btn-ghost" onClick={() => navigate('/admin/configuration')}>Vehicle Categories</button>
+        <button className="btn btn-ghost" onClick={() => navigate('/admin/configuration?tab=vehicles')}>Vehicle Categories</button>
         <button className="btn btn-ghost" onClick={() => navigate('/admin/places')}>Destinations & Terminals</button>
       </div>
 
@@ -256,12 +221,17 @@ const AdminIntercity = () => {
             <div><span className="intercity-data-label">Departure</span>{new Date(item.departureTime).toLocaleString()}</div>
             <div><span className="intercity-data-label">Vehicle · Fare</span>{item.vehicle?.plateNumber || '—'} · {item.farePerSeat} ETB / seat</div>
             <div><span className="intercity-data-label">Seats · Status</span>{item.status} · {item.seats?.filter(seat => seat.status === 'available').length}/{item.capacity} available · {item.seats?.filter(seat => ['booked', 'occupied'].includes(seat.status)).length} booked</div>
-            {item.status === 'scheduled' && item.seats?.every(seat => seat.status === 'available') && (
-              <button className="btn btn-ghost btn-sm" onClick={() => beginEditTrip(item)}><FaEdit /> Edit</button>
-            )}
-            {['scheduled', 'boarding'].includes(item.status) && (
-              <button className="btn btn-ghost btn-sm" onClick={() => cancelTrip(item)}><FaTimes /> Cancel & refund</button>
-            )}
+            <div className="intercity-trip-actions">
+              {item.status === 'scheduled' && item.seats?.every(seat => seat.status === 'available') && (
+                <>
+                  <button className="btn btn-ghost btn-sm" onClick={() => beginEditTrip(item)} title="Edit trip"><FaEdit /> Edit</button>
+                  <button className="btn btn-ghost btn-sm intercity-delete-button" onClick={() => deleteTrip(item)} title="Delete empty trip"><FaTrash /> Delete</button>
+                </>
+              )}
+              {['scheduled', 'boarding'].includes(item.status) && (
+                <button className="btn btn-ghost btn-sm intercity-cancel-button" onClick={() => cancelTrip(item)} title="Cancel trip and refund passengers"><FaTimes /> Cancel & refund</button>
+              )}
+            </div>
           </div>
         ))}
         {!trips.length && <div className="intercity-empty-state">No intercity trips scheduled.</div>}
@@ -289,65 +259,6 @@ const AdminIntercity = () => {
         {!bookings.length && <div className="intercity-empty-state">No intercity bookings yet.</div>}
         </div>
       </section>
-
-      <Modal isOpen={showVehicle} onClose={closeVehicleForm} title="Register Intercity Vehicle" size="lg">
-        <form className="intercity-form" onSubmit={registerVehicle}>
-          <p className="intercity-form-intro">Add an active vehicle to the fleet before assigning it to scheduled intercity trips.</p>
-          {formError && <div className="intercity-form-error" role="alert">{formError}</div>}
-          <section className="intercity-form-section">
-            <h4>Vehicle details</h4>
-            <div className="intercity-form-grid">
-          <label className="intercity-field" htmlFor="intercity-vehicle-type">Vehicle category
-          <select id="intercity-vehicle-type" value={vehicle.vehicleType} onChange={e => setVehicle({
-            ...vehicle,
-            vehicleType: e.target.value,
-            capacity: Math.min(vehicle.capacity, capacityByType[e.target.value] || 30)
-          })}>
-            <option value="minibus">Minibus</option><option value="hiace">Hiace</option><option value="bus">Bus</option><option value="coach_bus">Coach Bus</option><option value="vip_bus">VIP Bus</option>
-          </select>
-          </label>
-          <label className="intercity-field" htmlFor="intercity-vehicle-plate">Plate number
-            <input id="intercity-vehicle-plate" required placeholder="e.g. 3-12345" value={vehicle.plateNumber} onChange={e => setVehicle({ ...vehicle, plateNumber: e.target.value })} />
-          </label>
-          <label className="intercity-field" htmlFor="intercity-vehicle-make">Make
-            <input id="intercity-vehicle-make" required placeholder="e.g. Toyota" value={vehicle.make} onChange={e => setVehicle({ ...vehicle, make: e.target.value })} />
-          </label>
-          <label className="intercity-field" htmlFor="intercity-vehicle-model">Model
-            <input id="intercity-vehicle-model" required placeholder="e.g. Coaster" value={vehicle.model} onChange={e => setVehicle({ ...vehicle, model: e.target.value })} />
-          </label>
-          <label className="intercity-field" htmlFor="intercity-vehicle-year">Manufacture year
-            <input id="intercity-vehicle-year" required type="number" min="2000" max={new Date().getFullYear() + 1} value={vehicle.year} onChange={e => setVehicle({ ...vehicle, year: Number(e.target.value) })} />
-          </label>
-          <label className="intercity-field" htmlFor="intercity-vehicle-color">Colour
-            <input id="intercity-vehicle-color" required placeholder="e.g. White" value={vehicle.color} onChange={e => setVehicle({ ...vehicle, color: e.target.value })} />
-          </label>
-          <label className="intercity-field" htmlFor="intercity-vehicle-capacity">Passenger seat capacity
-            <input id="intercity-vehicle-capacity" required type="number" min="1" max={capacityByType[vehicle.vehicleType] || 30} value={vehicle.capacity} onChange={e => setVehicle({ ...vehicle, capacity: Number(e.target.value) })} />
-            <small>Maximum {capacityByType[vehicle.vehicleType] || 30} seats for this category.</small>
-          </label>
-            </div>
-          </section>
-          <section className="intercity-form-section">
-            <h4>Driver and photos</h4>
-            <div className="intercity-form-grid">
-          <label className="intercity-field" htmlFor="intercity-vehicle-driver">Assigned driver <span className="intercity-optional">(optional)</span>
-          <select id="intercity-vehicle-driver" value={vehicle.driver} onChange={e => setVehicle({ ...vehicle, driver: e.target.value })}>
-            <option value="">Unassigned driver</option>
-            {drivers.map(item => <option key={item._id} value={item._id}>{item.user?.firstName} {item.user?.lastName}</option>)}
-          </select>
-          </label>
-          <label className="intercity-field intercity-field-full" htmlFor="intercity-vehicle-photos">Vehicle photo URLs <span className="intercity-optional">(optional)</span>
-            <textarea id="intercity-vehicle-photos" rows="3" placeholder="Paste one publicly accessible image URL per line" value={vehicle.photosText} onChange={e => setVehicle({ ...vehicle, photosText: e.target.value })} />
-            <small>Use one image URL per line. Local file paths are not supported here.</small>
-          </label>
-            </div>
-          </section>
-          <div className="intercity-form-actions">
-            <button className="btn btn-ghost" type="button" onClick={closeVehicleForm} disabled={savingForm}>Cancel</button>
-            <button className="btn btn-primary" type="submit" disabled={savingForm}>{savingForm ? 'Registering…' : 'Register Vehicle'}</button>
-          </div>
-        </form>
-      </Modal>
 
       <Modal isOpen={showTrip} onClose={closeTripForm} title={editingTrip ? 'Edit Intercity Trip' : 'Schedule Intercity Trip'} size="lg">
         <form className="intercity-form" onSubmit={saveTrip}>

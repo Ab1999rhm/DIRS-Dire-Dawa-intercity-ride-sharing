@@ -295,6 +295,7 @@ export const adminAPI = {
   processIntercityRefund: (rideRequestId, data) => api.post(`/admin/intercity/bookings/${rideRequestId}/refund`, data),
   intercityReport: () => api.get('/admin/intercity/report'),
   cancelIntercityTrip: (tripId, data) => api.post(`/admin/intercity/trips/${tripId}/cancel`, data),
+  deleteIntercityTrip: (tripId) => api.delete(`/admin/intercity/trips/${tripId}`),
   report: (params) => api.get('/admin/reports', { params }),
   sosAlerts: (params) => api.get('/admin/sos', { params }),
   // Real-time monitoring endpoints

@@ -302,6 +302,54 @@ exports.updateScheduledTrip = asyncHandler(async (req, res) => {
   res.json({ trip });
 });
 
+exports.deleteScheduledTrip = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.tripId)) {
+    return res.status(400).json({ error: 'Invalid trip ID' });
+  }
+
+  const session = await mongoose.startSession();
+  let deletedTrip;
+  try {
+    await session.withTransaction(async () => {
+      const trip = await VehicleTrip.findOne({
+        _id: req.params.tripId,
+        rideType: 'intercity'
+      }).session(session);
+      if (!trip) throw Object.assign(new Error('Intercity trip not found'), { statusCode: 404 });
+      if (trip.status !== 'scheduled' || trip.departureTime <= new Date()) {
+        throw Object.assign(new Error('Only future scheduled trips can be deleted'), { statusCode: 409 });
+      }
+
+      const hasUnavailableSeats = trip.seats.some(seat => seat.status !== 'available');
+      if (hasUnavailableSeats || trip.passengers.length) {
+        throw Object.assign(new Error('Trips with reserved, booked, or occupied seats cannot be deleted; cancel the trip instead'), { statusCode: 409 });
+      }
+
+      const bookingExists = await RideRequest.exists({ vehicleTrip: trip._id }).session(session);
+      const paymentExists = await Payment.exists({ vehicleTrip: trip._id }).session(session);
+      if (bookingExists || paymentExists) {
+        throw Object.assign(new Error('Trips with booking or payment history cannot be deleted; cancel the trip instead'), { statusCode: 409 });
+      }
+
+      deletedTrip = await VehicleTrip.findOneAndDelete({
+        _id: trip._id,
+        rideType: 'intercity',
+        status: 'scheduled',
+        departureTime: { $gt: new Date() },
+        passengers: { $size: 0 },
+        seats: { $not: { $elemMatch: { status: { $ne: 'available' } } } }
+      }).session(session);
+      if (!deletedTrip) {
+        throw Object.assign(new Error('Trip changed while deleting. Refresh the schedule and try again.'), { statusCode: 409 });
+      }
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  res.json({ message: 'Intercity trip deleted', tripId: deletedTrip._id });
+});
+
 exports.reserveSeats = asyncHandler(async (req, res) => {
   const { seatIds } = req.body;
   if (!Array.isArray(seatIds) || !seatIds.length) {

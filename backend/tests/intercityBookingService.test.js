@@ -6,6 +6,7 @@ const { generateTokens } = require('../src/services/tokenService');
 const User = require('../src/models/User');
 const Driver = require('../src/models/Driver');
 const Vehicle = require('../src/models/Vehicle');
+const VehicleCategory = require('../src/models/VehicleCategory');
 const RideRequest = require('../src/models/RideRequest');
 const VehicleTrip = require('../src/models/VehicleTrip');
 const Payment = require('../src/models/Payment');
@@ -41,6 +42,7 @@ beforeEach(async () => {
   await Payment.deleteMany({});
   await Rating.deleteMany({});
   await Vehicle.deleteMany({});
+  await VehicleCategory.deleteMany({});
   await Driver.deleteMany({});
   await User.deleteMany({});
   await Notification.deleteMany({});
@@ -96,6 +98,127 @@ async function createReservedBooking({ holdExpiresAt = new Date(Date.now() + 60_
 }
 
 describe('intercity booking settlement', () => {
+  it('allows admins to register a physical vehicle for an enabled intra-city category', async () => {
+    const admin = await User.create({
+      firstName: 'Fleet',
+      lastName: 'Admin',
+      phoneNumber: '+251900000362',
+      password: 'admin_test_password',
+      role: 'admin',
+      isVerified: true
+    });
+    await VehicleCategory.create({
+      name: 'test_intra',
+      displayName: 'Test Intra Vehicle',
+      capacity: { passengers: 4, luggage: 2 },
+      serviceType: 'intra_city',
+      createdBy: admin._id
+    });
+
+    const response = await request(app)
+      .post('/api/vehicles/admin')
+      .set('Authorization', `Bearer ${generateTokens(admin._id).accessToken}`)
+      .send({
+        vehicleType: 'test_intra',
+        serviceType: 'intra_city',
+        make: 'Toyota',
+        model: 'Vitz',
+        year: 2022,
+        color: 'White',
+        plateNumber: 'INTRA-TEST-1',
+        capacity: 4
+      });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.body.vehicle.serviceType).toBe('intra_city');
+  });
+
+  it('rejects a physical vehicle service type that its category does not support', async () => {
+    const admin = await User.create({
+      firstName: 'Fleet',
+      lastName: 'Admin',
+      phoneNumber: '+251900000363',
+      password: 'admin_test_password',
+      role: 'admin',
+      isVerified: true
+    });
+    await VehicleCategory.create({
+      name: 'test_intra',
+      displayName: 'Test Intra Vehicle',
+      capacity: { passengers: 4, luggage: 2 },
+      serviceType: 'intra_city',
+      createdBy: admin._id
+    });
+
+    const response = await request(app)
+      .post('/api/vehicles/admin')
+      .set('Authorization', `Bearer ${generateTokens(admin._id).accessToken}`)
+      .send({
+        vehicleType: 'test_intra',
+        serviceType: 'intercity',
+        make: 'Toyota',
+        model: 'Vitz',
+        year: 2022,
+        color: 'White',
+        plateNumber: 'INTRA-TEST-2',
+        capacity: 4
+      });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.body.error).toMatch(/not enabled for intercity/i);
+  });
+
+  it('allows admins to delete a future scheduled trip with no seat or booking history', async () => {
+    const admin = await User.create({
+      firstName: 'Delete',
+      lastName: 'Admin',
+      phoneNumber: '+251900000360',
+      password: 'admin_test_password',
+      role: 'admin',
+      isVerified: true
+    });
+    const trip = await VehicleTrip.create({
+      vehicle: new mongoose.Types.ObjectId(),
+      driver: new mongoose.Types.ObjectId(),
+      rideType: 'intercity',
+      vehicleType: 'bus',
+      departureCity: 'Dire Dawa',
+      destinationCity: 'Harar',
+      departureTime: new Date(Date.now() + 2 * 60 * 60 * 1000),
+      capacity: 1,
+      farePerSeat: 800,
+      seats: [{ seatId: '1A', status: 'available' }]
+    });
+
+    const response = await request(app)
+      .delete(`/api/admin/intercity/trips/${trip._id}`)
+      .set('Authorization', `Bearer ${generateTokens(admin._id).accessToken}`);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.tripId).toBe(String(trip._id));
+    expect(await VehicleTrip.findById(trip._id)).toBeNull();
+  });
+
+  it('refuses to delete a scheduled trip that has a passenger booking', async () => {
+    const admin = await User.create({
+      firstName: 'Protected',
+      lastName: 'Admin',
+      phoneNumber: '+251900000361',
+      password: 'admin_test_password',
+      role: 'admin',
+      isVerified: true
+    });
+    const { tripId } = await createReservedBooking();
+
+    const response = await request(app)
+      .delete(`/api/admin/intercity/trips/${tripId}`)
+      .set('Authorization', `Bearer ${generateTokens(admin._id).accessToken}`);
+
+    expect(response.statusCode).toBe(409);
+    expect(response.body.error).toMatch(/cannot be deleted/i);
+    expect(await VehicleTrip.findById(tripId)).not.toBeNull();
+  });
+
   it('returns driver photos, rating summaries, and recent written reviews in search results', async () => {
     const passenger = await User.create({
       firstName: 'Search',

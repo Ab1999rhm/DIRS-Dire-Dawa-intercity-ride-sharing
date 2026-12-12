@@ -122,8 +122,12 @@ exports.adminRegisterVehicle = asyncHandler(async (req, res) => {
 
   const category = await getVehicleCategory(data.vehicleType);
   if (!category) return res.status(400).json({ error: 'Select an active vehicle category' });
-  if (!['intercity', 'both'].includes(category.serviceType)) {
-    return res.status(400).json({ error: 'Vehicle category is not enabled for intercity service' });
+  const serviceType = data.serviceType || category.serviceType;
+  if (!['intra_city', 'intercity', 'both'].includes(serviceType)) {
+    return res.status(400).json({ error: 'Select a valid vehicle service type' });
+  }
+  if (category.serviceType !== 'both' && category.serviceType !== serviceType) {
+    return res.status(400).json({ error: `Vehicle category is not enabled for ${serviceType.replace('_', '-')} service` });
   }
   if (Number(data.capacity) > Number(category.capacity.passengers)) {
     return res.status(400).json({ error: `Vehicle capacity cannot exceed ${category.capacity.passengers} seats for this category` });
@@ -132,6 +136,7 @@ exports.adminRegisterVehicle = asyncHandler(async (req, res) => {
   const vehicle = await Vehicle.create({
     ...data,
     driver: data.driver || null,
+    serviceType,
     plateNumber: String(data.plateNumber).trim(),
     status: data.status || (data.isActive === false ? 'inactive' : 'active'),
     isActive: data.isActive !== false && data.status !== 'inactive',

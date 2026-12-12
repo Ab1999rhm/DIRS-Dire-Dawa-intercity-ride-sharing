@@ -146,7 +146,7 @@
 }
 
 .intercity-trip-row {
-  grid-template-columns: minmax(190px, 1.2fr) minmax(155px, 0.9fr) minmax(150px, 0.9fr) minmax(210px, 1.2fr) auto;
+  grid-template-columns: minmax(180px, 1.2fr) minmax(145px, 0.9fr) minmax(140px, 0.9fr) minmax(190px, 1.2fr) minmax(220px, auto);
 }
 
 .intercity-booking-row {
@@ -195,6 +195,28 @@
 
 .intercity-table-row > .btn {
   justify-self: end;
+}
+
+.intercity-trip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.intercity-trip-actions .btn {
+  min-height: 36px;
+  white-space: nowrap;
+}
+
+.intercity-delete-button {
+  color: var(--danger);
+}
+
+.intercity-delete-button:hover,
+.intercity-cancel-button:hover {
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
 .intercity-empty-state {
@@ -321,6 +343,11 @@
   .intercity-booking-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .intercity-trip-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
 }
 
 @media (max-width: 640px) {
@@ -362,6 +389,22 @@
 
   .intercity-table-row > .btn {
     justify-self: stretch;
+  }
+
+  .intercity-trip-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-column: auto;
+  }
+
+  .intercity-trip-actions .btn {
+    justify-content: center;
+    padding: 8px;
+    font-size: 12px;
+  }
+
+  .intercity-trip-actions .intercity-cancel-button {
+    grid-column: 1 / -1;
   }
 
   .intercity-form-grid {

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { MapContainer, TileLayer, Marker, Circle, useMap, useMapEvents } from 'react-leaflet';
+import { useSearchParams } from 'react-router-dom';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
@@ -10,7 +11,7 @@ import {
   FaEnvelope, FaEye, FaCheckCircle, FaCalendarAlt, FaCopy
 } from 'react-icons/fa';
 import { useLanguage } from '../../context/LanguageContext';
-import { adminAPI } from '../../services/api';
+import { adminAPI, vehiclesAPI } from '../../services/api';
 import { useToast } from '../../components/common/Toast';
 import { getAuditChangeDetails, getAuditPerformerLabel } from './auditLogUtils';
 import './Admin.css';
@@ -120,13 +121,29 @@ const ZoneCenterPicker = ({ latitude, longitude, radiusKm, onChange }) => {
   );
 };
 
+const createEmptyFleetVehicle = () => ({
+  vehicleType: 'bus',
+  serviceType: 'intercity',
+  make: '',
+  model: '',
+  year: new Date().getFullYear(),
+  color: '',
+  plateNumber: '',
+  capacity: 30,
+  driver: '',
+  photosText: ''
+});
+
 const SystemConfiguration = () => {
+  const [searchParams] = useSearchParams();
   const { t } = useLanguage();
   const toast = useToast();
   const [loading, setLoading] = useState(true);
   const [tariffs, setTariffs] = useState([]);
   const [serviceAreas, setServiceAreas] = useState([]);
   const [vehicleCategories, setVehicleCategories] = useState([]);
+  const [fleetVehicles, setFleetVehicles] = useState([]);
+  const [drivers, setDrivers] = useState([]);
   const [platformSettings, setPlatformSettings] = useState(null);
   const [notificationSettings, setNotificationSettings] = useState(null);
   const [securitySettings, setSecuritySettings] = useState(null);
@@ -136,7 +153,12 @@ const SystemConfiguration = () => {
   const [auditLogs, setAuditLogs] = useState([]);
   const [apiKeys, setApiKeys] = useState([]);
   const [webhooks, setWebhooks] = useState([]);
-  const [activeTab, setActiveTab] = useState('tariff');
+  const [activeTab, setActiveTab] = useState(() => searchParams.get('tab') === 'vehicles' ? 'vehicles' : 'tariff');
+  const [vehicleView, setVehicleView] = useState(() => searchParams.get('view') === 'fleet' ? 'fleet' : 'categories');
+  const [showFleetVehicleForm, setShowFleetVehicleForm] = useState(false);
+  const [fleetVehicle, setFleetVehicle] = useState(createEmptyFleetVehicle);
+  const [fleetVehicleError, setFleetVehicleError] = useState('');
+  const [savingFleetVehicle, setSavingFleetVehicle] = useState(false);
   const [search, setSearch] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -173,7 +195,7 @@ const SystemConfiguration = () => {
     try {
       const [pricingRes, zonesRes, vehiclesRes, platformRes, notificationRes,
             securityRes, flagsRes, performanceRes, localizationRes, auditRes,
-            keysRes, webhooksRes] = await Promise.all([
+            keysRes, webhooksRes, fleetRes, driversRes] = await Promise.all([
         adminAPI.getPricingConfigs({}).catch(() => null),
         adminAPI.getServiceZones({}).catch(() => null),
         adminAPI.getVehicleCategories({}).catch(() => null),
@@ -185,11 +207,15 @@ const SystemConfiguration = () => {
         adminAPI.getLocalizationConfig().catch(() => null),
         adminAPI.getAuditLogs({}).catch(() => null),
         adminAPI.getAPIKeys({}).catch(() => null),
-        adminAPI.getWebhooks({}).catch(() => null)
+        adminAPI.getWebhooks({}).catch(() => null),
+        vehiclesAPI.adminList({}).catch(() => null),
+        adminAPI.drivers({ status: 'active' }).catch(() => null)
       ]);
       setTariffs(pricingRes?.data?.configs || []);
       setServiceAreas(zonesRes?.data?.zones || []);
       setVehicleCategories(vehiclesRes?.data?.categories || []);
+      setFleetVehicles(fleetRes?.data?.vehicles || []);
+      setDrivers(driversRes?.data?.drivers || []);
       setPlatformSettings(platformRes?.data?.settings || null);
       setNotificationSettings(notificationRes?.data?.settings || null);
       setSecuritySettings(securityRes?.data?.settings || null);
@@ -203,6 +229,57 @@ const SystemConfiguration = () => {
       console.error('Failed to fetch configuration data:', err);
     }
     setLoading(false);
+  };
+
+  const categoriesForService = (serviceType) => vehicleCategories.filter((category) => (
+    category.isActive !== false
+    && (category.serviceType === 'both' || category.serviceType === serviceType)
+  ));
+
+  const openFleetVehicleForm = () => {
+    const category = categoriesForService('intercity').find((item) => item.name === 'bus')
+      || categoriesForService('intercity')[0];
+    if (!category) {
+      toast.error('Create an active vehicle category for this service type first.');
+      return;
+    }
+    setFleetVehicle({
+      ...createEmptyFleetVehicle(),
+      vehicleType: category.name,
+      capacity: Number(category.capacity?.passengers) || 4
+    });
+    setFleetVehicleError('');
+    setShowFleetVehicleForm(true);
+  };
+
+  const registerFleetVehicle = async (event) => {
+    event.preventDefault();
+    setSavingFleetVehicle(true);
+    setFleetVehicleError('');
+    try {
+      const { photosText, ...data } = fleetVehicle;
+      data.photos = photosText.split(/\r?\n/).map((url) => url.trim()).filter(Boolean);
+      const response = await vehiclesAPI.adminRegister(data);
+      setFleetVehicles((current) => [response.data.vehicle, ...current]);
+      setShowFleetVehicleForm(false);
+      setFleetVehicle(createEmptyFleetVehicle());
+      toast.success('Fleet vehicle registered');
+    } catch (err) {
+      setFleetVehicleError(err.response?.data?.error || err.message || 'Failed to register fleet vehicle');
+    } finally {
+      setSavingFleetVehicle(false);
+    }
+  };
+
+  const updateFleetVehicleStatus = async (vehicleId, status) => {
+    try {
+      await vehiclesAPI.adminUpdate(vehicleId, { status });
+      setFleetVehicles((current) => current.map((vehicle) => (
+        vehicle._id === vehicleId ? { ...vehicle, status, isActive: status === 'active' } : vehicle
+      )));
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to update vehicle status');
+    }
   };
 
   const TAB_META = useMemo(() => ({
@@ -813,6 +890,9 @@ const SystemConfiguration = () => {
   }
 
   const canCreate = ['tariff', 'service', 'vehicles', 'features', 'api', 'webhooks'].includes(activeTab);
+  const showCategoryList = activeTab !== 'vehicles' || vehicleView === 'categories';
+  const fleetCategoryOptions = categoriesForService(fleetVehicle.serviceType);
+  const selectedFleetCategory = vehicleCategories.find((category) => category.name === fleetVehicle.vehicleType);
 
   return (
     <div className="admin-page">
@@ -852,8 +932,55 @@ const SystemConfiguration = () => {
         ))}
       </div>
 
+      {activeTab === 'vehicles' && (
+        <div className="content-tab-row" aria-label="Vehicle management sections">
+          <button className={`analytics-tab-btn ${vehicleView === 'categories' ? 'active' : ''}`} onClick={() => setVehicleView('categories')}>
+            Vehicle Categories
+          </button>
+          <button className={`analytics-tab-btn ${vehicleView === 'fleet' ? 'active' : ''}`} onClick={() => setVehicleView('fleet')}>
+            Registered Fleet ({fleetVehicles.length})
+          </button>
+        </div>
+      )}
+
+      {activeTab === 'vehicles' && vehicleView === 'categories' && (
+        <div role="note" style={{
+          margin: '0 0 16px',
+          padding: 14,
+          border: '1px solid #bfdbfe',
+          borderRadius: 10,
+          background: '#eff6ff',
+          color: '#1e3a8a',
+          fontSize: 13,
+          lineHeight: 1.6
+        }}>
+          <strong>Vehicle Categories define types and eligibility</strong> (for example VIP Bus, capacity, and whether
+          that category supports intra-city, intercity, or both). To register an individual vehicle with a plate,
+          model, and photos, open <strong>Registered Fleet</strong>.
+        </div>
+      )}
+
+      {activeTab === 'service' && (
+        <div role="note" style={{
+          margin: '0 0 16px',
+          padding: 14,
+          border: '1px solid #bfdbfe',
+          borderRadius: 10,
+          background: '#eff6ff',
+          color: '#1e3a8a',
+          fontSize: 13,
+          lineHeight: 1.6
+        }}>
+          <strong>Service Areas define map coverage, not trip schedules or fare type.</strong>
+          {' '}Create a zone covering the pickup area (for example, Dire Dawa). The “Zone Type” is only a geographic
+          classification; it does not select intra-city or intercity pricing. Configure those separately in
+          <strong> Tariffs</strong>, where you choose both the zone and ride type. For scheduled intercity travel,
+          create trips and set the fixed ticket price per seat in <strong>Intercity Operations</strong>.
+        </div>
+      )}
+
       {/* Search for list tabs */}
-      {!meta.isSettings && (
+      {!meta.isSettings && showCategoryList && (
         <div className="content-search-bar">
           <FaSearch className="content-search-icon" />
           <input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder={`Search ${meta.label.toLowerCase()}...`} />
@@ -861,7 +988,7 @@ const SystemConfiguration = () => {
       )}
 
       {/* ===== LIST TABS ===== */}
-      {!meta.isSettings && (
+      {!meta.isSettings && showCategoryList && (
         filteredItems.length === 0 ? (
           <div className="content-empty-card">
             <div className="content-empty-icon">{meta.icon}</div>
@@ -880,6 +1007,74 @@ const SystemConfiguration = () => {
             )}
           </div>
         )
+      )}
+
+      {activeTab === 'vehicles' && vehicleView === 'fleet' && (
+        <section>
+          <div role="note" style={{
+            margin: '0 0 16px',
+            padding: 14,
+            border: '1px solid #bfdbfe',
+            borderRadius: 10,
+            background: '#eff6ff',
+            color: '#1e3a8a',
+            fontSize: 13,
+            lineHeight: 1.6
+          }}>
+            Register each physical vehicle once here. Choose its service type; Intercity Operations will list vehicles
+            enabled for intercity service when you schedule a trip.
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 14 }}>
+            <button className="btn btn-primary" onClick={openFleetVehicleForm} disabled={!vehicleCategories.some((category) => category.isActive !== false)}>
+              <FaPlus /> Register Fleet Vehicle
+            </button>
+          </div>
+          {fleetVehicles.length ? (
+            <div className="config-card-grid">
+              {fleetVehicles.map((vehicle) => {
+                const category = vehicleCategories.find((item) => item.name === vehicle.vehicleType);
+                const status = vehicle.status || (vehicle.isActive ? 'active' : 'inactive');
+                return (
+                  <div key={vehicle._id} className="config-card">
+                    <div className="config-card-header">
+                      <div className="config-card-icon" style={{ background: '#f59e0b14', color: '#f59e0b' }}><FaCar /></div>
+                      <div className="config-card-info">
+                        <div className="config-card-title">{vehicle.plateNumber}</div>
+                        <div className="config-card-subtitle">
+                          {category?.displayName || vehicle.vehicleType} · {vehicle.make} {vehicle.model} · {vehicle.capacity} seats
+                        </div>
+                      </div>
+                      <span className={`status-badge ${status}`}>{status === 'active' ? 'Active' : 'Inactive'}</span>
+                    </div>
+                    <div className="config-card-stats">
+                      <span>Service: {vehicle.serviceType?.replace('_', '-') || 'both'}</span>
+                    </div>
+                    <div className="config-card-actions" style={{ alignItems: 'center', gap: 8 }}>
+                      <label htmlFor={`fleet-status-${vehicle._id}`}>Status</label>
+                      <select
+                        id={`fleet-status-${vehicle._id}`}
+                        value={status}
+                        onChange={(event) => updateFleetVehicleStatus(vehicle._id, event.target.value)}
+                        style={{ padding: '7px 10px', border: '1px solid var(--border-light)', borderRadius: 8, background: 'var(--card)', color: 'var(--text)' }}
+                      >
+                        <option value="active">Active</option>
+                        <option value="inactive">Inactive</option>
+                      </select>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="content-empty-card">
+              <FaCar className="content-empty-icon" />
+              <span>No physical fleet vehicles registered yet.</span>
+              <button className="content-action-btn content-action-primary" onClick={openFleetVehicleForm} disabled={!vehicleCategories.some((category) => category.isActive !== false)}>
+                <FaPlus /> Register Fleet Vehicle
+              </button>
+            </div>
+          )}
+        </section>
       )}
 
       {/* ===== PLATFORM TAB ===== */}
@@ -1226,6 +1421,134 @@ const SystemConfiguration = () => {
       )}
 
       {/* ===== CREATE MODAL ===== */}
+      {showFleetVehicleForm && (
+        <div className="modal-overlay" onClick={() => !savingFleetVehicle && setShowFleetVehicleForm(false)}>
+          <div className="modal-content" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Register Fleet Vehicle</h3>
+              <button className="modal-close" type="button" onClick={() => setShowFleetVehicleForm(false)} disabled={savingFleetVehicle}><FaTimes /></button>
+            </div>
+            <form className="fleet-vehicle-form" onSubmit={registerFleetVehicle} style={{ display: 'grid', gap: 14 }}>
+              <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>
+                Register this physical vehicle once. Its service type controls which operations can assign it.
+              </p>
+              {fleetVehicleError && (
+                <div role="alert" style={{ padding: 10, border: '1px solid #fecaca', borderRadius: 8, background: '#fef2f2', color: '#b91c1c' }}>
+                  {fleetVehicleError}
+                </div>
+              )}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+                <label className="config-field">
+                  Service type
+                  <select
+                    required
+                    value={fleetVehicle.serviceType}
+                    onChange={(event) => {
+                      const serviceType = event.target.value;
+                      const categories = categoriesForService(serviceType);
+                      const category = categories.find((item) => item.name === fleetVehicle.vehicleType) || categories[0];
+                      setFleetVehicle((current) => ({
+                        ...current,
+                        serviceType,
+                        vehicleType: category?.name || '',
+                        capacity: Math.min(current.capacity, Number(category?.capacity?.passengers) || 30)
+                      }));
+                    }}
+                  >
+                    <option value="intra_city">Intra-city</option>
+                    <option value="intercity">Intercity</option>
+                    <option value="both">Both</option>
+                  </select>
+                </label>
+                <label className="config-field">
+                  Vehicle category
+                  <select
+                    required
+                    value={fleetVehicle.vehicleType}
+                    onChange={(event) => {
+                      const category = fleetCategoryOptions.find((item) => item.name === event.target.value);
+                      setFleetVehicle((current) => ({
+                        ...current,
+                        vehicleType: event.target.value,
+                        capacity: Math.min(current.capacity, Number(category?.capacity?.passengers) || 30)
+                      }));
+                    }}
+                  >
+                    {fleetCategoryOptions.map((category) => (
+                      <option key={category.name} value={category.name}>{category.displayName || category.name}</option>
+                    ))}
+                  </select>
+                </label>
+                {[
+                  ['plateNumber', 'Plate number', 'e.g. 3-12345'],
+                  ['make', 'Make', 'e.g. Toyota'],
+                  ['model', 'Model', 'e.g. Coaster'],
+                  ['color', 'Colour', 'e.g. White']
+                ].map(([key, label, placeholder]) => (
+                  <label className="config-field" key={key}>
+                    {label}
+                    <input
+                      required
+                      value={fleetVehicle[key]}
+                      placeholder={placeholder}
+                      onChange={(event) => setFleetVehicle((current) => ({ ...current, [key]: event.target.value }))}
+                    />
+                  </label>
+                ))}
+                <label className="config-field">
+                  Manufacture year
+                  <input
+                    required
+                    type="number"
+                    min="2000"
+                    max={new Date().getFullYear() + 1}
+                    value={fleetVehicle.year}
+                    onChange={(event) => setFleetVehicle((current) => ({ ...current, year: Number(event.target.value) }))}
+                  />
+                </label>
+                <label className="config-field">
+                  Passenger seat capacity
+                  <input
+                    required
+                    type="number"
+                    min="1"
+                    max={Number(selectedFleetCategory?.capacity?.passengers) || 30}
+                    value={fleetVehicle.capacity}
+                    onChange={(event) => setFleetVehicle((current) => ({ ...current, capacity: Number(event.target.value) }))}
+                  />
+                  <small>Maximum {selectedFleetCategory?.capacity?.passengers || 30} seats for this category.</small>
+                </label>
+                <label className="config-field">
+                  Assigned driver (optional)
+                  <select value={fleetVehicle.driver} onChange={(event) => setFleetVehicle((current) => ({ ...current, driver: event.target.value }))}>
+                    <option value="">Unassigned</option>
+                    {drivers.map((driver) => (
+                      <option key={driver._id} value={driver._id}>
+                        {driver.user?.firstName || driver.firstName} {driver.user?.lastName || driver.lastName}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="config-field" style={{ gridColumn: '1 / -1' }}>
+                  Vehicle photo URLs (optional; one URL per line)
+                  <textarea
+                    rows="3"
+                    value={fleetVehicle.photosText}
+                    onChange={(event) => setFleetVehicle((current) => ({ ...current, photosText: event.target.value }))}
+                  />
+                </label>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button className="btn btn-ghost" type="button" onClick={() => setShowFleetVehicleForm(false)} disabled={savingFleetVehicle}>Cancel</button>
+                <button className="btn btn-primary" type="submit" disabled={savingFleetVehicle || !fleetCategoryOptions.length}>
+                  {savingFleetVehicle ? 'Registering…' : 'Register Vehicle'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {showCreateModal && (
         <div className="modal-overlay" onClick={() => setShowCreateModal(false)}>
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
