@@ -28,11 +28,9 @@ const CITY_ALIASES = {
   'dire': 'chiro',
   'addis': 'addis ababa',
   'bahirdar': 'bahir dar',
-  'bahirdar': 'bahir dar',
   'bahri dar': 'bahir dar',
   'debremarkos': 'debre markos',
   'debre markos': 'debre markos',
-  'mekelle': 'mekelle',
   'mekelle': 'mekelle',
   'awash': 'awash',
   'hawassa': 'hawassa',
@@ -123,7 +121,7 @@ const matchDestinationCity = async (dropoffAddress, placeId) => {
   let bestKey = null;
   let bestDist = Infinity;
   const words = lower.split(/\s+/);
-  for (const [key, dest] of Object.entries(destinations)) {
+  for (const key of Object.keys(destinations)) {
     const keyWords = key.split(/\s+/);
     // Check individual words
     for (const w of words) {

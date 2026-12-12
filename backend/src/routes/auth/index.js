@@ -3,7 +3,6 @@ const router = express.Router();
 const authController = require('../../controllers/auth/authController');
 const documentController = require('../../controllers/auth/documentController');
 const { protect, authorize } = require('../../middleware/auth');
-const upload = require('../../middleware/upload');
 const {
   validateRegistration,
   validateLogin,

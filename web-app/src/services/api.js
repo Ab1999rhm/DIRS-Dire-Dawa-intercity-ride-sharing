@@ -172,6 +172,17 @@ export const ridesAPI = {
   available: (params) => api.get('/rides/available', { params }),
   getSharedTrips: (params) => api.get('/rides/shared-trips', { params }),
   getVehicleTripSeats: (tripId) => api.get(`/rides/vehicle-trip/${tripId}/seats`),
+  getIntercityTrips: (params) => api.get('/rides/intercity/trips', { params }),
+  getMyIntercityBookings: () => api.get('/rides/intercity/bookings'),
+  createIntercityTrip: (data) => api.post('/rides/intercity/trips', data),
+  updateIntercityTrip: (tripId, data) => api.put(`/rides/intercity/trips/${tripId}`, data),
+  reserveIntercitySeats: (tripId, seatIds) => api.post(`/rides/intercity/trips/${tripId}/reserve`, { seatIds }),
+  confirmIntercityBooking: (rideRequestId, data) => api.post(`/rides/intercity/bookings/${rideRequestId}/confirm`, data),
+  cancelIntercityBooking: (rideRequestId) => api.post(`/rides/intercity/bookings/${rideRequestId}/cancel`),
+  verifyIntercityTicket: (code) => api.post('/rides/intercity/verify-ticket', code),
+  startIntercityTrip: (tripId) => api.post(`/rides/intercity/trips/${tripId}/start`),
+  completeIntercityTrip: (tripId) => api.post(`/rides/intercity/trips/${tripId}/complete`),
+  intercityBookingPaymentStatus: (rideRequestId) => api.get(`/payments/intercity/bookings/${rideRequestId}/status`),
 };
 
 export const chatAPI = {
@@ -255,6 +266,9 @@ export const vehiclesAPI = {
   getMy: () => api.get('/vehicles/my'),
   register: (data) => api.post('/vehicles', data),
   update: (data) => api.put('/vehicles/my', data),
+  adminList: (params) => api.get('/vehicles/admin', { params }),
+  adminRegister: (data) => api.post('/vehicles/admin', data),
+  adminUpdate: (id, data) => api.put(`/vehicles/admin/${id}`, data),
 };
 
 export const documentsAPI = {
@@ -277,6 +291,10 @@ export const adminAPI = {
   pendingDrivers: (params) => api.get('/admin/drivers/pending', { params }),
   verifyDriver: (id, action, reason) => api.post(`/admin/drivers/${id}/verify`, { action, reason }),
   trips: (params) => api.get('/admin/trips', { params }),
+  intercityBookings: () => api.get('/admin/intercity/bookings'),
+  processIntercityRefund: (rideRequestId, data) => api.post(`/admin/intercity/bookings/${rideRequestId}/refund`, data),
+  intercityReport: () => api.get('/admin/intercity/report'),
+  cancelIntercityTrip: (tripId, data) => api.post(`/admin/intercity/trips/${tripId}/cancel`, data),
   report: (params) => api.get('/admin/reports', { params }),
   sosAlerts: (params) => api.get('/admin/sos', { params }),
   // Real-time monitoring endpoints

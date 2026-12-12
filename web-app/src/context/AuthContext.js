@@ -79,6 +79,14 @@ export const AuthProvider = ({ children }) => {
         });
         if (typeof data.unreadCount === 'number') setUnreadCount(data.unreadCount);
         else setUnreadCount(prev => prev + 1);
+        if (data.notification.type === 'intercity_trip_reminder') {
+          window.dispatchEvent(new CustomEvent('app-toast', {
+            detail: {
+              message: `${data.notification.title}: ${data.notification.message}`,
+              type: 'info'
+            }
+          }));
+        }
       } else if (data?.title || data?.body) {
         setNotifications(prev => [{ ...data, _key: `push-${Date.now()}` }, ...prev].slice(0, 100));
         setUnreadCount(prev => prev + 1);

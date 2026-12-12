@@ -1,4 +1,4 @@
-const { body, param, query, validationResult } = require('express-validator');
+const { body, param, validationResult } = require('express-validator');
 const { getVehicleCategory } = require('../services/vehicleCategoryService');
 
 const handleValidation = (req, res, next) => {
@@ -52,7 +52,7 @@ const validateRideRequest = [
   body('pickupLocation.coordinates').isArray({ min: 2, max: 2 }).withMessage('Pickup coordinates required'),
   body('dropoffLocation.address').notEmpty().withMessage('Dropoff address is required'),
   body('dropoffLocation.coordinates').isArray({ min: 2, max: 2 }).withMessage('Dropoff coordinates required'),
-  body('estimatedFare').isNumeric().withMessage('Estimated fare must be a number'),
+  body('estimatedFare').optional().isNumeric().withMessage('Estimated fare must be a number'),
   handleValidation
 ];
 

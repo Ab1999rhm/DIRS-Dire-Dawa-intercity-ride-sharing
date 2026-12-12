@@ -1,13 +1,11 @@
 const User = require('../../models/User');
 const Driver = require('../../models/Driver');
 const Vehicle = require('../../models/Vehicle');
-const Referral = require('../../models/Referral');
 const OtpCode = require('../../models/OtpCode');
 const { generateTokens, verifyRefreshToken } = require('../../services/tokenService');
 const { generateOTP, sendOTP: sendOTPSms, sendEmailOTP } = require('../../services/smsService');
 const logger = require('../../config/logger');
 const { asyncHandler } = require('../../middleware/errorHandler');
-const upload = require('../../middleware/upload');
 
 const MAX_OTP_ATTEMPTS = 5;
 

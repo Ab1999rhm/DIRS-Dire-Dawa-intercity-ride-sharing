@@ -34,6 +34,30 @@ const DEFAULT_VEHICLE_CATEGORIES = [
     serviceType: 'intercity',
     supportsSharedSeats: true,
     supportsSeatSelection: true
+  },
+  {
+    name: 'hiace',
+    displayName: 'Hiace',
+    capacity: { passengers: 12, luggage: 6 },
+    serviceType: 'intercity',
+    supportsSharedSeats: true,
+    supportsSeatSelection: true
+  },
+  {
+    name: 'coach_bus',
+    displayName: 'Coach Bus',
+    capacity: { passengers: 30, luggage: 20 },
+    serviceType: 'intercity',
+    supportsSharedSeats: true,
+    supportsSeatSelection: true
+  },
+  {
+    name: 'vip_bus',
+    displayName: 'VIP Bus',
+    capacity: { passengers: 24, luggage: 12 },
+    serviceType: 'intercity',
+    supportsSharedSeats: true,
+    supportsSeatSelection: true
   }
 ];
 

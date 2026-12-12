@@ -389,14 +389,6 @@ exports.deleteUser = asyncHandler(async (req, res) => {
     await Vehicle.deleteMany({ driver: driverId });
   }
 
-  const orFilters = [
-    { passenger: userId },
-    { user: userId },
-    { rater: userId },
-    { ratee: userId },
-    ...(driverId ? [{ driver: driverId }] : [])
-  ];
-
   await Trip.deleteMany({ $or: [{ passenger: userId }, ...(driverId ? [{ driver: driverId }] : [])] });
   await Payment.deleteMany({ $or: [{ passenger: userId }, { user: userId }, ...(driverId ? [{ driver: driverId }] : [])] });
   await Rating.deleteMany({ $or: [{ rater: userId }, { ratee: userId }, ...(driverId ? [{ driver: driverId }] : [])] });
@@ -1439,8 +1431,6 @@ exports.getDisputes = asyncHandler(async (req, res) => {
     .skip((page - 1) * limit)
     .limit(parseInt(limit));
   
-  const total = await Trip.countDocuments({ ...query, hasDispute: true });
-  
   const formattedDisputes = disputes.map(d => ({
     _id: d._id,
     driverId: d.driver?._id,
@@ -1484,8 +1474,6 @@ exports.getLostItems = asyncHandler(async (req, res) => {
     .skip((page - 1) * limit)
     .limit(parseInt(limit));
   
-  const total = await Trip.countDocuments({ ...query, hasLostItem: true });
-  
   const formattedItems = lostItems.map(l => ({
     _id: l._id,
     driverId: l.driver?._id,
@@ -1517,8 +1505,6 @@ exports.getDriverIssues = asyncHandler(async (req, res) => {
     .sort({ createdAt: -1 })
     .skip((page - 1) * limit)
     .limit(parseInt(limit));
-  
-  const total = await Trip.countDocuments({ ...query, hasDriverIssue: true });
   
   const formattedIssues = issues.map(i => ({
     _id: i._id,
@@ -2359,7 +2345,7 @@ exports.handleRouteDispute = asyncHandler(async (req, res) => {
 
 exports.handleBehaviorComplaint = asyncHandler(async (req, res) => {
   const { tripId } = req.params;
-  const { resolution, party, action } = req.body; // party: 'driver' or 'passenger'
+  const { resolution, party } = req.body; // party: 'driver' or 'passenger'
 
   const trip = await Trip.findById(tripId);
   if (!trip) {
@@ -3957,7 +3943,7 @@ exports.getSLACompliance = asyncHandler(async (req, res) => {
 
 // Revenue Analytics
 exports.getRevenueTrends = asyncHandler(async (req, res) => {
-  const { period = 'month', startDate, endDate } = req.query;
+  const { startDate, endDate } = req.query;
   
   const dateFilter = {};
   if (startDate && !isNaN(new Date(startDate).getTime())) dateFilter.$gte = new Date(startDate);
@@ -5337,7 +5323,7 @@ exports.cancelPushNotification = asyncHandler(async (req, res) => {
 });
 
 exports.trackNotificationOpen = asyncHandler(async (req, res) => {
-  const notification = await PushNotification.findByIdAndUpdate(
+  await PushNotification.findByIdAndUpdate(
     req.params.id,
     { $inc: { openedCount: 1 } },
     { new: true }
@@ -5346,7 +5332,7 @@ exports.trackNotificationOpen = asyncHandler(async (req, res) => {
 });
 
 exports.trackNotificationClick = asyncHandler(async (req, res) => {
-  const notification = await PushNotification.findByIdAndUpdate(
+  await PushNotification.findByIdAndUpdate(
     req.params.id,
     { $inc: { clickedCount: 1 } },
     { new: true }
@@ -5507,7 +5493,7 @@ exports.pinAnnouncement = asyncHandler(async (req, res) => {
 });
 
 exports.trackAnnouncementView = asyncHandler(async (req, res) => {
-  const announcement = await Announcement.findByIdAndUpdate(
+  await Announcement.findByIdAndUpdate(
     req.params.id,
     { $inc: { viewCount: 1 } },
     { new: true }
@@ -5516,7 +5502,7 @@ exports.trackAnnouncementView = asyncHandler(async (req, res) => {
 });
 
 exports.trackAnnouncementClick = asyncHandler(async (req, res) => {
-  const announcement = await Announcement.findByIdAndUpdate(
+  await Announcement.findByIdAndUpdate(
     req.params.id,
     { $inc: { clickCount: 1 } },
     { new: true }
@@ -5567,7 +5553,7 @@ exports.getPromoCode = asyncHandler(async (req, res) => {
 });
 
 exports.validatePromoCode = asyncHandler(async (req, res) => {
-  const { code, fare, vehicleType, userId } = req.body;
+  const { code, fare, vehicleType } = req.body;
   
   const promoCode = await PromoCode.findOne({ 
     code: code.toUpperCase(),
@@ -5993,7 +5979,7 @@ exports.deleteInAppContent = asyncHandler(async (req, res) => {
 });
 
 exports.trackContentView = asyncHandler(async (req, res) => {
-  const content = await InAppContent.findByIdAndUpdate(
+  await InAppContent.findByIdAndUpdate(
     req.params.id,
     { $inc: { viewCount: 1 } },
     { new: true }
@@ -6002,7 +5988,7 @@ exports.trackContentView = asyncHandler(async (req, res) => {
 });
 
 exports.trackContentClick = asyncHandler(async (req, res) => {
-  const content = await InAppContent.findByIdAndUpdate(
+  await InAppContent.findByIdAndUpdate(
     req.params.id,
     { $inc: { clickCount: 1 } },
     { new: true }
@@ -6435,7 +6421,6 @@ async function calculateSegmentSize(segment) {
   }
   
   if (segment.segmentType === 'spending' && segment.criteria.spending) {
-    const spending = segment.criteria.spending;
     // This would require aggregating payment data
     // Placeholder for spending-based segmentation
   }

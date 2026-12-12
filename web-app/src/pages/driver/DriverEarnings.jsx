@@ -312,9 +312,11 @@ const DriverEarnings = () => {
                     <h4>
                       {payment.type === 'withdrawal' 
                         ? `Withdrawal - ${payment.method || 'N/A'}`
-                        : payment.trip?.pickupLocation?.address 
-                          ? `${payment.trip.pickupLocation.address} → ${payment.trip.dropoffLocation?.address || 'N/A'}`
-                          : 'Trip Earning'
+                        : payment.vehicleTrip
+                          ? `${payment.vehicleTrip.departureCity} → ${payment.vehicleTrip.destinationCity}`
+                          : payment.trip?.pickupLocation?.address
+                            ? `${payment.trip.pickupLocation.address} → ${payment.trip.dropoffLocation?.address || 'N/A'}`
+                            : 'Trip Earning'
                       }
                     </h4>
                     <span className="history-date">{formatDate(payment.createdAt)}</span>

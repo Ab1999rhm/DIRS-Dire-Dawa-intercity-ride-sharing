@@ -4,11 +4,16 @@ const seatSchema = new mongoose.Schema({
   seatId: { type: String, required: true },
   status: {
     type: String,
-    enum: ['available', 'reserved', 'occupied'],
+    enum: ['available', 'reserved', 'booked', 'occupied', 'expired'],
     default: 'available'
   },
   passenger: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
-  rideRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'RideRequest', default: null }
+  rideRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'RideRequest', default: null },
+  holdExpiresAt: { type: Date, default: null },
+  bookingCode: { type: String, default: null },
+  qrCode: { type: String, default: null },
+  bookedAt: { type: Date, default: null },
+  checkedInAt: { type: Date, default: null }
 }, { _id: false });
 
 const vehicleTripSchema = new mongoose.Schema({
@@ -37,6 +42,30 @@ const vehicleTripSchema = new mongoose.Schema({
     type: String,
     default: null
   },
+  departureCity: {
+    type: String,
+    default: 'Dire Dawa'
+  },
+  departureTerminal: {
+    type: String,
+    default: null
+  },
+  destinationTerminal: {
+    type: String,
+    default: null
+  },
+  departureDate: {
+    type: Date,
+    default: null
+  },
+  estimatedArrivalTime: {
+    type: Date,
+    default: null
+  },
+  baggagePolicy: {
+    type: String,
+    default: null
+  },
   departureTime: {
     type: Date,
     default: Date.now
@@ -62,6 +91,41 @@ const vehicleTripSchema = new mongoose.Schema({
   totalCollected: {
     type: Number,
     default: 0
+  },
+  holdDurationMinutes: {
+    type: Number,
+    default: 60,
+    min: 1,
+    max: 120
+  },
+  escrowAmount: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
+  escrowStatus: {
+    type: String,
+    enum: ['none', 'held', 'released', 'refunded'],
+    default: 'none'
+  },
+  payoutStatus: {
+    type: String,
+    enum: ['not_due', 'pending', 'paid', 'partially_paid'],
+    default: 'not_due'
+  },
+  platformCommission: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
+  driverPayoutAmount: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
+  payoutSettledAt: {
+    type: Date,
+    default: null
   },
   createdAt: {
     type: Date,

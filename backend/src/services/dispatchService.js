@@ -1,5 +1,4 @@
 const { sendEmail } = require('./smsService');
-const logger = require('../config/logger');
 
 const TYPE_LABELS = {
   vehicle_damage: 'Lost Item',

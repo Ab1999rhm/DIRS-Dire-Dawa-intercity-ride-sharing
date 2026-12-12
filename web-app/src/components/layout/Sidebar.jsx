@@ -9,7 +9,7 @@ import {
   FaSiren, FaNewspaper, FaWrench, FaChartBar, FaChartPie,
   FaUserShield, FaUserTie, FaUserGraduate, FaCarSide, FaCarCrash,
   FaBullseye, FaFlag, FaGlobe, FaCheckCircle, FaDatabase,
-  FaTools, FaServer, FaLock, FaPalette, FaPhone
+  FaTools, FaServer, FaLock, FaPalette, FaPhone, FaBus
 } from 'react-icons/fa';
 import { useLanguage } from '../../context/LanguageContext';
 import { adminAPI, notificationsAPI } from '../../services/api';
@@ -109,6 +109,7 @@ const Sidebar = ({ mobileOpen, onClose }) => {
         { path: '/admin/passenger-management', icon: <FaUsers />, label: t('admin.passengerManagement'), badge: null },
         { path: '/admin/users', icon: <FaUsers />, label: t('admin.allUsers') || 'All Users', badge: null },
         { path: '/admin/trip-management', icon: <FaRoute />, label: t('admin.tripManagement'), badge: null },
+        { path: '/admin/intercity', icon: <FaBus />, label: 'Intercity Operations', badge: null },
       ]
     },
     {

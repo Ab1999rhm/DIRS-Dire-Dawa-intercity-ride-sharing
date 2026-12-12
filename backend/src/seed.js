@@ -195,7 +195,7 @@ const seed = async () => {
       referralCode: 'DIRS-HANA2026', credits: 0, totalCreditsEarned: 0
     });
 
-    const admin = await User.create({
+    await User.create({
       firstName: 'Admin', lastName: 'DIRS', phoneNumber: '+251933333333',
       email: 'admin@dirs.com', password: await hash('password123'),
       role: 'admin', isVerified: true, isActive: true, preferredLanguage: 'en',

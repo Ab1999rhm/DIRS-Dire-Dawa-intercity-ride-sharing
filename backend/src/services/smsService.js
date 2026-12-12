@@ -216,25 +216,6 @@ const sendOTP = async (phoneNumber, otp) => {
 };
 
 const sendRideNotification = async (phoneNumber, type, data) => {
-  let message = '';
-
-  switch (type) {
-    case 'ride_accepted':
-      message = `Your ride has been accepted! Driver: ${data.driverName}, Vehicle: ${data.vehicleInfo}, ETA: ${data.eta} min`;
-      break;
-    case 'driver_arriving':
-      message = `Your driver is arriving at pickup location. Please be ready.`;
-      break;
-    case 'trip_completed':
-      message = `Trip completed! Fare: ${data.fare} ETB. Thank you for using DIRS.`;
-      break;
-    case 'sos_alert':
-      message = `SOS ALERT: ${data.userName} has triggered an emergency alert at ${data.location}. Please respond immediately.`;
-      break;
-    default:
-      message = `DIRS Update: ${data.message}`;
-  }
-
   logger.info('Ride notification', { phone: phoneNumber.replace(/(\d{3})\d{4}(\d{3})/, '$1****$2'), type });
   return { success: true, message: 'Notification logged' };
 };

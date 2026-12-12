@@ -27,6 +27,7 @@ const PassengerFavorites = React.lazy(() => import('./pages/passenger/PassengerF
 const PassengerProfile = React.lazy(() => import('./pages/passenger/PassengerProfile'));
 const PassengerWallet = React.lazy(() => import('./pages/passenger/PassengerWallet'));
 const PassengerTripDetail = React.lazy(() => import('./pages/passenger/PassengerTripDetail'));
+const IntercityBooking = React.lazy(() => import('./pages/passenger/IntercityBooking'));
 const DriverDashboard = React.lazy(() => import('./pages/driver/DriverDashboard'));
 const DriverTrips = React.lazy(() => import('./pages/driver/DriverTrips'));
 const DriverEarnings = React.lazy(() => import('./pages/driver/DriverEarnings'));
@@ -36,6 +37,7 @@ const AdminDashboard = React.lazy(() => import('./pages/admin/AdminDashboard'));
 const AdminUsers = React.lazy(() => import('./pages/admin/AdminUsers'));
 const AdminDrivers = React.lazy(() => import('./pages/admin/AdminDrivers'));
 const AdminTrips = React.lazy(() => import('./pages/admin/AdminTrips'));
+const AdminIntercity = React.lazy(() => import('./pages/admin/AdminIntercity'));
 const AdminSOS = React.lazy(() => import('./pages/admin/AdminSOS'));
 const AdminReports = React.lazy(() => import('./pages/admin/AdminReports'));
 const AdminTariffs = React.lazy(() => import('./pages/admin/AdminTariffs'));
@@ -221,6 +223,7 @@ const PassengerRoutes = React.memo(() => (
   <Suspense fallback={<LoadingSpinner />}>
     <Routes>
       <Route index element={<PassengerHome />} />
+      <Route path="intercity" element={<IntercityBooking />} />
       <Route path="trip/:tripId" element={<PassengerTripDetail />} />
       <Route path="wallet" element={<PassengerWallet />} />
       <Route path="history" element={<PassengerHistory />} />
@@ -261,6 +264,7 @@ const AdminRoutes = React.memo(() => (
       <Route path="users" element={<AdminUsers />} />
       <Route path="drivers" element={<AdminDrivers />} />
       <Route path="trips" element={<AdminTrips />} />
+      <Route path="intercity" element={<AdminIntercity />} />
       <Route path="sos" element={<AdminSOS />} />
       <Route path="reports" element={<AdminReports />} />
       <Route path="tariffs" element={<AdminTariffs />} />

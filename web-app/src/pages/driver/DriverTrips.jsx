@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
@@ -9,7 +9,7 @@ import Badge from '../../components/common/Badge';
 import { EmptyStateIllustration } from '../../components/common/Backgrounds';
 import EmptyState from '../../components/common/EmptyState';
 import InAppChat from '../../components/passenger/InAppChat';
-import { FaCar, FaStar, FaMapMarkerAlt, FaCalendar, FaComment, FaEye, FaUser, FaMoneyBillWave, FaUsers } from 'react-icons/fa';
+import { FaCar, FaStar, FaMapMarkerAlt, FaCalendar, FaComment, FaEye, FaUser, FaMoneyBillWave, FaUsers, FaQrcode } from 'react-icons/fa';
 import './Driver.css';
 
 const formatTripStatus = (status) => {
@@ -76,6 +76,12 @@ const DriverTrips = () => {
   const [chatTrip, setChatTrip] = useState(null);
   const [selectedTrip, setSelectedTrip] = useState(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
+  const [showScanner, setShowScanner] = useState(false);
+  const [ticketCode, setTicketCode] = useState('');
+  const [scanResult, setScanResult] = useState(null);
+  const videoRef = useRef(null);
+  const scannerStreamRef = useRef(null);
+  const scannerLoopRef = useRef(null);
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 5;
 
@@ -105,12 +111,13 @@ const DriverTrips = () => {
         _id: vt._id,
         isVehicleTrip: true,
         status: vt.status,
+        rideType: vt.rideType,
         passenger: vt.passengers?.[0] ? { firstName: `${vt.passengers.length} passengers`, lastName: '', averageRating: 0 } : { firstName: 'Shared', lastName: 'Trip', averageRating: 0 },
         vehicle: vt.vehicle,
-        pickupLocation: { address: vt.destinationCity || 'Shared Trip' },
+        pickupLocation: { address: vt.departureCity || 'Dire Dawa' },
         dropoffLocation: { address: vt.destinationCity || '' },
         fare: { totalFare: vt.totalCollected || 0 },
-        createdAt: vt.createdAt,
+        createdAt: vt.departureTime || vt.createdAt,
         seats: vt.seats,
         vehicleTrip: vt
       }));
@@ -177,10 +184,87 @@ const DriverTrips = () => {
   const totalPages = Math.max(1, Math.ceil(sortedTrips.length / PAGE_SIZE));
   const pagedTrips = sortedTrips.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
+  const verifyTicket = async (code) => {
+    const value = String(code || ticketCode).trim();
+    if (!value) return;
+    try {
+      const response = await ridesAPI.verifyIntercityTicket({ bookingCode: value });
+      setScanResult({ success: true, ...response.data });
+      setTicketCode('');
+    } catch (err) {
+      setScanResult({ success: false, message: err.response?.data?.error || 'Invalid or expired ticket' });
+    }
+  };
+
+  const startIntercityTrip = async (tripId) => {
+    try {
+      await ridesAPI.startIntercityTrip(tripId);
+      await fetchTrips(true);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Unable to start trip');
+    }
+  };
+
+  const completeIntercityTrip = async (tripId) => {
+    try {
+      await ridesAPI.completeIntercityTrip(tripId);
+      await fetchTrips(true);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Unable to complete trip');
+    }
+  };
+
+  const stopScanner = () => {
+    if (scannerLoopRef.current) cancelAnimationFrame(scannerLoopRef.current);
+    if (scannerStreamRef.current) {
+      scannerStreamRef.current.getTracks().forEach(track => track.stop());
+    }
+    scannerStreamRef.current = null;
+  };
+
+  const startScanner = async () => {
+    setScanResult(null);
+    setShowScanner(true);
+    if (!navigator.mediaDevices?.getUserMedia || !window.BarcodeDetector) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      scannerStreamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+      }
+      const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+      const scan = async () => {
+        if (!videoRef.current || videoRef.current.readyState < 2) {
+          scannerLoopRef.current = requestAnimationFrame(scan);
+          return;
+        }
+        try {
+          const codes = await detector.detect(videoRef.current);
+          if (codes[0]?.rawValue) {
+            stopScanner();
+            await verifyTicket(codes[0].rawValue);
+            return;
+          }
+        } catch (_) {}
+        scannerLoopRef.current = requestAnimationFrame(scan);
+      };
+      scannerLoopRef.current = requestAnimationFrame(scan);
+    } catch (err) {
+      setScanResult({ success: false, message: 'Camera access unavailable. Enter the booking code manually.' });
+    }
+  };
+
   if (loading) {
     return (
       <div className="driver-page">
         <h1 className="page-title">{t('driver.myTrips')}</h1>
+        <button className="btn btn-primary" onClick={startScanner} style={{ marginBottom: 12 }}>
+          <FaQrcode /> Scan Boarding Ticket
+        </button>
+        <button className="btn btn-primary" onClick={startScanner} style={{ marginBottom: 12 }}>
+          <FaQrcode /> Scan Boarding Ticket
+        </button>
         <div className="driver-trips-list">
           {[1, 2, 3].map(i => (
             <div key={i} className="skeleton-card" />
@@ -233,7 +317,7 @@ const DriverTrips = () => {
               </div>
               {trip.isVehicleTrip && (
                 <div style={{ padding: '6px 10px', background: 'var(--primary-50)', borderRadius: 6, margin: '6px 0', fontSize: 12, fontWeight: 600, color: 'var(--primary)' }}>
-                  Shared Ride · {trip.seats?.filter(s => s.status === 'occupied' || s.status === 'reserved').length || 0} of {trip.seats?.length || 0} seats
+                  {trip.rideType === 'intercity' ? 'Intercity Schedule' : 'Shared Ride'} · {trip.seats?.filter(s => s.status === 'occupied' || s.status === 'booked' || s.status === 'reserved').length || 0} of {trip.seats?.length || 0} seats
                 </div>
               )}
               <div className="driver-trip-meta">
@@ -256,6 +340,12 @@ const DriverTrips = () => {
                 >
                   <FaEye /> Details
                 </button>
+                {trip.isVehicleTrip && trip.rideType === 'intercity' && trip.status === 'boarding' && (
+                  <button className="driver-chat-btn" onClick={() => startIntercityTrip(trip._id)}>Start Trip</button>
+                )}
+                {trip.isVehicleTrip && trip.rideType === 'intercity' && trip.status === 'in_progress' && (
+                  <button className="driver-chat-btn" onClick={() => completeIntercityTrip(trip._id)}>Complete Trip</button>
+                )}
                 <button
                   className="driver-chat-btn"
                   onClick={() => setChatTrip(trip)}
@@ -335,6 +425,29 @@ const DriverTrips = () => {
           }
         />
       )}
+
+      <Modal isOpen={showScanner} onClose={() => { stopScanner(); setShowScanner(false); }} title="Verify Boarding Ticket">
+        <div style={{ display: 'grid', gap: 12 }}>
+          <video ref={videoRef} muted playsInline style={{ width: '100%', maxHeight: 260, background: '#111827', borderRadius: 10 }} />
+          <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>
+            Point the camera at the passenger QR code. If scanning is unavailable, enter the booking code.
+          </p>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input
+              value={ticketCode}
+              onChange={event => setTicketCode(event.target.value)}
+              placeholder="DIRS-..."
+              style={{ flex: 1 }}
+            />
+            <button className="btn btn-primary" onClick={() => verifyTicket(ticketCode)}>Verify</button>
+          </div>
+          {scanResult && (
+            <div style={{ padding: 12, borderRadius: 8, background: scanResult.success ? '#dcfce7' : '#fee2e2', color: scanResult.success ? '#166534' : '#991b1b' }}>
+              {scanResult.success ? 'Ticket valid. Passenger checked in.' : scanResult.message}
+            </div>
+          )}
+        </div>
+      </Modal>
 
       <Modal isOpen={showDetailModal} onClose={() => setShowDetailModal(false)} title={t('driver.tripDetails') || 'Trip Details'}>
         {selectedTrip && (

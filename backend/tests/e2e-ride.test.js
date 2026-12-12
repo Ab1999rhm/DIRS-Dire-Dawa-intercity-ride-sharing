@@ -1304,3 +1304,69 @@ describe('Admin driver safety checks', () => {
     expect(invalidUpdate.statusCode).toBe(400);
   });
 });
+
+describe('Intercity seat reservations', () => {
+  it('atomically holds every requested seat and keeps active bookings out of the TTL expiry index', async () => {
+    const VehicleTrip = require('../src/models/VehicleTrip');
+    const RideRequest = require('../src/models/RideRequest');
+    const driverProfile = await Driver.findOne({ user: driverUser._id });
+    const vehicle = await Vehicle.create({
+      driver: driverProfile._id,
+      vehicleType: 'bus',
+      make: 'Test',
+      model: 'Intercity',
+      year: 2024,
+      color: 'White',
+      plateNumber: 'DIR-E2E-INT-001',
+      capacity: 4,
+      serviceType: 'intercity'
+    });
+    const trip = await VehicleTrip.create({
+      vehicle: vehicle._id,
+      driver: driverUser._id,
+      rideType: 'intercity',
+      vehicleType: 'bus',
+      departureCity: 'Dire Dawa',
+      destinationCity: 'Harar',
+      departureTime: new Date(Date.now() + 2 * 60 * 60 * 1000),
+      capacity: 4,
+      farePerSeat: 800,
+      holdDurationMinutes: 60,
+      seats: ['1A', '1B', '1C', '1D'].map(seatId => ({ seatId, status: 'available' }))
+    });
+
+    const reserve = (token, seatIds) => request(app)
+      .post(`/api/rides/intercity/trips/${trip._id}/reserve`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ seatIds });
+    const [first, second] = await Promise.all([
+      reserve(passengerToken, ['1A', '1B']),
+      reserve(otherPassengerToken, ['1B', '1C'])
+    ]);
+
+    expect([first.statusCode, second.statusCode].sort()).toEqual([201, 409]);
+    const updatedTrip = await VehicleTrip.findById(trip._id);
+    const reservedSeats = updatedTrip.seats.filter(seat => seat.status === 'reserved');
+    const successfulResponse = first.statusCode === 201 ? first : second;
+    expect(reservedSeats.map(seat => seat.seatId).sort()).toEqual(
+      successfulResponse.body.booking.seatNumbers.sort()
+    );
+
+    const booking = await RideRequest.findById(successfulResponse.body.booking.rideRequestId);
+    expect(booking.bookingStatus).toBe('reserved');
+    expect(booking.expiresAt).toBeNull();
+
+    const [adminBookings, adminTrips] = await Promise.all([
+      request(app)
+        .get('/api/admin/intercity/bookings')
+        .set('Authorization', `Bearer ${adminToken}`),
+      request(app)
+        .get('/api/rides/intercity/trips?status=all')
+        .set('Authorization', `Bearer ${adminToken}`)
+    ]);
+    expect(adminBookings.statusCode).toBe(200);
+    expect(adminBookings.body.bookings.some(item => String(item._id) === String(booking._id))).toBe(true);
+    expect(adminTrips.statusCode).toBe(200);
+    expect(adminTrips.body.trips.some(item => String(item._id) === String(trip._id))).toBe(true);
+  });
+});

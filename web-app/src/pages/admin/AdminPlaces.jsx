@@ -14,6 +14,7 @@ const CATEGORIES = [
   { value: 'hospital', label: 'Hospital' },
   { value: 'school', label: 'School' },
   { value: 'transport', label: 'Transport' },
+  { value: 'terminal', label: 'Bus terminal' },
   { value: 'hotel', label: 'Hotel' },
   { value: 'government', label: 'Government' },
   { value: 'landmark', label: 'Landmark' },
@@ -140,7 +141,7 @@ const AdminPlaces = () => {
       <div className="admin-page-header">
         <h1><FaMapMarkerAlt /> Places Management</h1>
         <p style={{ color: 'var(--text-muted)', fontSize: 13, marginTop: 4 }}>
-          Manage pickup locations and intercity destinations
+          Manage pickup locations, intercity destinations, and bus terminals
         </p>
       </div>
 

@@ -506,4 +506,6 @@ const getIO = () => {
   return io;
 };
 
-module.exports = { initializeSocket, getIO };
+const isInitialized = () => Boolean(io);
+
+module.exports = { initializeSocket, getIO, isInitialized };

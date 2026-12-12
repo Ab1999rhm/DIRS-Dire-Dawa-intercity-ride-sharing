@@ -1,0 +1,88 @@
+.intercity-driver {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.intercity-driver-photo {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.intercity-driver-placeholder {
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: #64748b;
+  font-weight: 700;
+}
+
+.intercity-driver-rating,
+.intercity-driver-review > span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #a16207;
+  font-size: 13px;
+}
+
+.intercity-driver-reviews {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.intercity-driver-review {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.intercity-driver-review p {
+  margin: 4px 0 0;
+  color: #475569;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.digital-ticket {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 18px;
+  color: #111827;
+  background: #fff;
+}
+
+.digital-ticket p,
+.digital-ticket h3 {
+  margin: 4px 0;
+}
+
+@media print {
+  body.print-intercity-ticket * {
+    visibility: hidden !important;
+  }
+
+  body.print-intercity-ticket .digital-ticket,
+  body.print-intercity-ticket .digital-ticket * {
+    visibility: visible !important;
+  }
+
+  body.print-intercity-ticket .digital-ticket {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    min-height: 100vh;
+    padding: 32px;
+    box-sizing: border-box;
+  }
+
+  body.print-intercity-ticket .digital-ticket button {
+    display: none;
+  }
+}

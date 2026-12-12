@@ -200,8 +200,6 @@ exports.markRead = asyncHandler(async (req, res) => {
 });
 
 exports.getUnread = asyncHandler(async (req, res) => {
-  const userId = req.user._id.toString();
-
   const driver = req.user.role === 'driver'
     ? await require('../../models/Driver').findOne({ user: req.user._id }).lean()
     : null;

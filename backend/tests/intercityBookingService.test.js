@@ -1,0 +1,776 @@
+const mongoose = require('mongoose');
+const request = require('supertest');
+const { MongoMemoryReplSet } = require('mongodb-memory-server');
+const { app } = require('../src/server');
+const { generateTokens } = require('../src/services/tokenService');
+const User = require('../src/models/User');
+const Driver = require('../src/models/Driver');
+const Vehicle = require('../src/models/Vehicle');
+const RideRequest = require('../src/models/RideRequest');
+const VehicleTrip = require('../src/models/VehicleTrip');
+const Payment = require('../src/models/Payment');
+const Notification = require('../src/models/Notification');
+const Rating = require('../src/models/Rating');
+const { confirmPaidBooking } = require('../src/services/intercityBookingService');
+const { expireIntercitySeatHolds } = require('../src/services/intercitySeatService');
+const { sendIntercityTripReminders } = require('../src/services/intercityReminderService');
+const socketManager = require('../src/sockets/socketManager');
+
+process.env.JWT_SECRET = process.env.JWT_SECRET || 'intercity_test_secret';
+const originalSimulatedPayments = process.env.ALLOW_SIMULATED_PAYMENTS;
+jest.setTimeout(60000);
+
+let replSet;
+
+beforeAll(async () => {
+  process.env.ALLOW_SIMULATED_PAYMENTS = 'true';
+  replSet = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+  await mongoose.connect(replSet.getUri());
+});
+
+afterAll(async () => {
+  await mongoose.disconnect();
+  if (replSet) await replSet.stop();
+  if (originalSimulatedPayments === undefined) delete process.env.ALLOW_SIMULATED_PAYMENTS;
+  else process.env.ALLOW_SIMULATED_PAYMENTS = originalSimulatedPayments;
+});
+
+beforeEach(async () => {
+  await RideRequest.deleteMany({});
+  await VehicleTrip.deleteMany({});
+  await Payment.deleteMany({});
+  await Rating.deleteMany({});
+  await Vehicle.deleteMany({});
+  await Driver.deleteMany({});
+  await User.deleteMany({});
+  await Notification.deleteMany({});
+});
+
+async function createReservedBooking({ holdExpiresAt = new Date(Date.now() + 60_000) } = {}) {
+  const tripId = new mongoose.Types.ObjectId();
+  const passengerId = new mongoose.Types.ObjectId();
+  const bookingId = new mongoose.Types.ObjectId();
+  const seatId = '1A';
+
+  await VehicleTrip.create({
+    _id: tripId,
+    vehicle: new mongoose.Types.ObjectId(),
+    driver: new mongoose.Types.ObjectId(),
+    rideType: 'intercity',
+    vehicleType: 'bus',
+    destinationCity: 'Harar',
+    departureTime: new Date(Date.now() + 2 * 60 * 60 * 1000),
+    capacity: 1,
+    farePerSeat: 800,
+    seats: [{
+      seatId,
+      status: 'reserved',
+      passenger: passengerId,
+      rideRequest: bookingId,
+      holdExpiresAt
+    }]
+  });
+
+  await RideRequest.create({
+    _id: bookingId,
+    passenger: passengerId,
+    rideType: 'intercity',
+    pickupLocation: {
+      address: 'Dire Dawa',
+      coordinates: { type: 'Point', coordinates: [41.85, 9.6] }
+    },
+    dropoffLocation: {
+      address: 'Harar',
+      coordinates: { type: 'Point', coordinates: [42.13, 9.31] }
+    },
+    estimatedFare: 800,
+    selectedSeats: [seatId],
+    vehicleTrip: tripId,
+    bookingStatus: 'reserved',
+    paymentStatus: 'completed',
+    holdExpiresAt,
+    expiresAt: null
+  });
+
+  return { bookingId, tripId, passengerId };
+}
+
+describe('intercity booking settlement', () => {
+  it('returns driver photos, rating summaries, and recent written reviews in search results', async () => {
+    const passenger = await User.create({
+      firstName: 'Search',
+      lastName: 'Passenger',
+      phoneNumber: '+251900000350',
+      password: 'passenger_test_password',
+      role: 'passenger',
+      isVerified: true
+    });
+    const reviewer = await User.create({
+      firstName: 'Review',
+      lastName: 'Passenger',
+      phoneNumber: '+251900000351',
+      password: 'passenger_test_password',
+      role: 'passenger',
+      isVerified: true
+    });
+    const driver = await User.create({
+      firstName: 'Search',
+      lastName: 'Driver',
+      phoneNumber: '+251900000352',
+      password: 'driver_test_password',
+      role: 'driver',
+      isVerified: true,
+      profilePhoto: 'https://example.com/driver.jpg'
+    });
+    await VehicleTrip.create({
+      vehicle: new mongoose.Types.ObjectId(),
+      driver: driver._id,
+      rideType: 'intercity',
+      vehicleType: 'bus',
+      departureCity: 'Dire Dawa',
+      destinationCity: 'Harar',
+      departureTime: new Date(Date.now() + 2 * 60 * 60 * 1000),
+      capacity: 2,
+      farePerSeat: 800,
+      seats: [{ seatId: '1A', status: 'available' }, { seatId: '1B', status: 'available' }]
+    });
+    await Rating.create([
+      {
+        trip: new mongoose.Types.ObjectId(),
+        rater: passenger._id,
+        ratee: driver._id,
+        rating: 5,
+        comment: 'Very professional driver.'
+      },
+      {
+        trip: new mongoose.Types.ObjectId(),
+        rater: reviewer._id,
+        ratee: driver._id,
+        rating: 4,
+        comment: 'Comfortable and safe trip.'
+      }
+    ]);
+
+    const response = await request(app)
+      .get('/api/rides/intercity/trips?departureCity=Dire%20Dawa&destinationCity=Harar')
+      .set('Authorization', `Bearer ${generateTokens(passenger._id).accessToken}`);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.trips[0].driver).toMatchObject({
+      firstName: 'Search',
+      profilePhoto: 'https://example.com/driver.jpg',
+      averageRating: 4.5,
+      totalRatings: 2
+    });
+    expect(response.body.trips[0].driver.recentReviews).toHaveLength(2);
+    expect(response.body.trips[0].driver.recentReviews.map(review => review.comment)).toEqual(
+      expect.arrayContaining(['Very professional driver.', 'Comfortable and safe trip.'])
+    );
+    expect(response.body.trips[0].driver.recentReviews[0]).not.toHaveProperty('rater');
+  });
+
+  it('broadcasts seat holds and paid confirmations to connected passenger clients', async () => {
+    const passenger = await User.create({
+      firstName: 'Live',
+      lastName: 'Passenger',
+      phoneNumber: '+251900000353',
+      password: 'passenger_test_password',
+      role: 'passenger',
+      isVerified: true
+    });
+    const driverUser = await User.create({
+      firstName: 'Live',
+      lastName: 'Driver',
+      phoneNumber: '+251900000354',
+      password: 'driver_test_password',
+      role: 'driver',
+      isVerified: true
+    });
+    await Driver.create({
+      user: driverUser._id,
+      licenseNumber: 'LIVE-DL-001',
+      licenseExpiry: new Date('2030-12-31'),
+      licensePhoto: 'https://example.com/license.jpg',
+      nationalId: 'LIVE-NID-001',
+      nationalIdPhoto: 'https://example.com/id.jpg',
+      verificationStatus: 'approved'
+    });
+    const trip = await VehicleTrip.create({
+      vehicle: new mongoose.Types.ObjectId(),
+      driver: driverUser._id,
+      rideType: 'intercity',
+      vehicleType: 'bus',
+      departureCity: 'Dire Dawa',
+      destinationCity: 'Harar',
+      departureTime: new Date(Date.now() + 2 * 60 * 60 * 1000),
+      capacity: 1,
+      farePerSeat: 800,
+      seats: [{ seatId: '1A', status: 'available' }]
+    });
+
+    const emit = jest.fn();
+    const to = jest.fn(() => ({ emit }));
+    jest.spyOn(socketManager, 'isInitialized').mockReturnValue(true);
+    jest.spyOn(socketManager, 'getIO').mockReturnValue({ to });
+    try {
+      const passengerToken = generateTokens(passenger._id).accessToken;
+      const reservation = await request(app)
+        .post(`/api/rides/intercity/trips/${trip._id}/reserve`)
+        .set('Authorization', `Bearer ${passengerToken}`)
+        .send({ seatIds: ['1A'] });
+      expect(reservation.statusCode).toBe(201);
+      expect(emit).toHaveBeenLastCalledWith('intercity_seats_updated', expect.objectContaining({
+        tripId: String(trip._id),
+        availableSeats: 0,
+        seats: [{ seatId: '1A', status: 'reserved' }]
+      }));
+
+      const payment = await request(app)
+        .post(`/api/rides/intercity/bookings/${reservation.body.booking.rideRequestId}/confirm`)
+        .set('Authorization', `Bearer ${passengerToken}`)
+        .send({ method: 'chapa' });
+      expect(payment.statusCode).toBe(200);
+      expect(emit).toHaveBeenLastCalledWith('intercity_seats_updated', expect.objectContaining({
+        tripId: String(trip._id),
+        availableSeats: 0,
+        seats: [{ seatId: '1A', status: 'booked' }]
+      }));
+      expect(to).toHaveBeenCalledWith('passengers');
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('releases expired holds and broadcasts the newly available seat', async () => {
+    const { bookingId, tripId } = await createReservedBooking();
+    const expiredAt = new Date(Date.now() - 1000);
+    await RideRequest.updateOne({ _id: bookingId }, { $set: { holdExpiresAt: expiredAt } });
+    await VehicleTrip.updateOne(
+      { _id: tripId },
+      { $set: { 'seats.$[seat].holdExpiresAt': expiredAt } },
+      { arrayFilters: [{ 'seat.seatId': '1A' }] }
+    );
+    const emit = jest.fn();
+    const to = jest.fn(() => ({ emit }));
+    jest.spyOn(socketManager, 'isInitialized').mockReturnValue(true);
+    jest.spyOn(socketManager, 'getIO').mockReturnValue({ to });
+    try {
+      await expireIntercitySeatHolds();
+
+      const [trip, booking] = await Promise.all([
+        VehicleTrip.findById(tripId),
+        RideRequest.findById(bookingId)
+      ]);
+      expect(trip.seats[0].status).toBe('available');
+      expect(booking.bookingStatus).toBe('expired');
+      expect(emit).toHaveBeenCalledWith('intercity_seats_updated', expect.objectContaining({
+        tripId: String(tripId),
+        availableSeats: 1,
+        seats: [{ seatId: '1A', status: 'available' }]
+      }));
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('confirms a paid booking once and issues a scannable ticket', async () => {
+    const { bookingId, tripId } = await createReservedBooking();
+
+    const first = await confirmPaidBooking(bookingId);
+    const second = await confirmPaidBooking(bookingId);
+    const trip = await VehicleTrip.findById(tripId);
+    const seat = trip.seats[0];
+
+    expect(first.booking.bookingStatus).toBe('confirmed');
+    expect(first.booking.bookingCode).toMatch(/^DIRS-[A-F0-9]+$/);
+    expect(JSON.parse(first.booking.qrCode).bookingCode).toBe(first.booking.bookingCode);
+    expect(second.alreadyConfirmed).toBe(true);
+    expect(trip.totalCollected).toBe(800);
+    expect(trip.escrowAmount).toBe(800);
+    expect(seat.status).toBe('booked');
+    expect(seat.bookingCode).toBe(first.booking.bookingCode);
+  });
+
+  it('marks a late payment for refund instead of confirming an expired seat hold', async () => {
+    const { bookingId, tripId } = await createReservedBooking({
+      holdExpiresAt: new Date(Date.now() - 60_000)
+    });
+
+    const result = await confirmPaidBooking(bookingId);
+    const booking = await RideRequest.findById(bookingId);
+    const trip = await VehicleTrip.findById(tripId);
+
+    expect(result.holdExpired).toBe(true);
+    expect(booking.bookingStatus).toBe('expired');
+    expect(booking.paymentStatus).toBe('refund_pending');
+    expect(booking.refundStatus).toBe('pending');
+    expect(booking.refundAmount).toBe(800);
+    expect(trip.totalCollected).toBe(0);
+    expect(trip.escrowAmount).toBe(0);
+  });
+
+  it('creates one in-app notification for an upcoming intercity trip', async () => {
+    const { bookingId, passengerId } = await createReservedBooking();
+    await User.create({
+      _id: passengerId,
+      firstName: 'Reminder',
+      lastName: 'Passenger',
+      phoneNumber: '+251900000301',
+      password: 'passenger_test_password',
+      role: 'passenger',
+      isVerified: true
+    });
+    await RideRequest.updateOne({ _id: bookingId }, { $set: { bookingStatus: 'confirmed' } });
+
+    await sendIntercityTripReminders();
+    await sendIntercityTripReminders();
+
+    const notifications = await Notification.find({
+      recipient: passengerId,
+      type: 'intercity_trip_reminder'
+    });
+    const booking = await RideRequest.findById(bookingId);
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0].channel).toBe('in_app');
+    expect(booking.reminder24hSentAt).toBeTruthy();
+  });
+
+  it('records a partial cancellation refund and retained amount in trip accounting', async () => {
+    const { bookingId, passengerId, tripId } = await createReservedBooking();
+    const passenger = await User.create({
+      _id: passengerId,
+      firstName: 'Partial',
+      lastName: 'Refund',
+      phoneNumber: '+251900000302',
+      password: 'passenger_test_password',
+      role: 'passenger',
+      isVerified: true,
+      walletBalance: 0
+    });
+    const admin = await User.create({
+      firstName: 'Report',
+      lastName: 'Admin',
+      phoneNumber: '+251900000303',
+      password: 'admin_test_password',
+      role: 'admin',
+      isVerified: true
+    });
+    const trip = await VehicleTrip.findById(tripId);
+    trip.departureTime = new Date(Date.now() + 12 * 60 * 60 * 1000);
+    trip.totalCollected = 800;
+    trip.escrowAmount = 800;
+    trip.escrowStatus = 'held';
+    trip.seats[0].status = 'booked';
+    trip.seats[0].holdExpiresAt = null;
+    await trip.save();
+    const payment = await Payment.create({
+      type: 'trip_payment',
+      vehicleTrip: tripId,
+      rideRequest: bookingId,
+      passenger: passengerId,
+      amount: 800,
+      fareAmount: 800,
+      method: 'wallet',
+      status: 'completed',
+      paidAt: new Date(),
+      transactionId: 'WALLET-PARTIAL-1'
+    });
+    await RideRequest.updateOne(
+      { _id: bookingId },
+      { $set: { bookingStatus: 'confirmed', paymentStatus: 'completed', paymentId: payment._id } }
+    );
+    const passengerToken = generateTokens(passenger._id).accessToken;
+    const cancellation = await request(app)
+      .post(`/api/rides/intercity/bookings/${bookingId}/cancel`)
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({});
+
+    expect(cancellation.statusCode).toBe(200);
+    expect(cancellation.body.refundAmount).toBe(720);
+    const [savedPassenger, savedTrip, savedPayment] = await Promise.all([
+      User.findById(passengerId),
+      VehicleTrip.findById(tripId),
+      Payment.findById(payment._id)
+    ]);
+    expect(savedPassenger.walletBalance).toBe(720);
+    expect(savedTrip.totalCollected).toBe(80);
+    expect(savedTrip.escrowAmount).toBe(0);
+    expect(savedTrip.platformCommission).toBe(80);
+    expect(savedTrip.escrowStatus).toBe('released');
+    expect(savedPayment.refundedAmount).toBe(720);
+
+    const report = await request(app)
+      .get('/api/admin/intercity/report')
+      .set('Authorization', `Bearer ${generateTokens(admin._id).accessToken}`);
+    expect(report.statusCode).toBe(200);
+    expect(report.body.collectedAmount).toBe(80);
+    expect(report.body.platformCommission).toBe(80);
+  });
+
+  it('credits a pending Chapa refund to the DIRS wallet and settles trip accounting', async () => {
+    const { bookingId, passengerId, tripId } = await createReservedBooking();
+    const passenger = await User.create({
+      _id: passengerId,
+      firstName: 'Chapa',
+      lastName: 'Refund',
+      phoneNumber: '+251900000304',
+      password: 'passenger_test_password',
+      role: 'passenger',
+      isVerified: true,
+      walletBalance: 0
+    });
+    const admin = await User.create({
+      firstName: 'Refund',
+      lastName: 'Admin',
+      phoneNumber: '+251900000305',
+      password: 'admin_test_password',
+      role: 'admin',
+      isVerified: true
+    });
+    const trip = await VehicleTrip.findById(tripId);
+    trip.departureTime = new Date(Date.now() + 12 * 60 * 60 * 1000);
+    trip.totalCollected = 800;
+    trip.escrowAmount = 800;
+    trip.escrowStatus = 'held';
+    trip.seats[0].status = 'booked';
+    trip.seats[0].holdExpiresAt = null;
+    await trip.save();
+    const payment = await Payment.create({
+      type: 'trip_payment',
+      vehicleTrip: tripId,
+      rideRequest: bookingId,
+      passenger: passengerId,
+      amount: 800,
+      fareAmount: 800,
+      method: 'chapa',
+      status: 'completed',
+      paidAt: new Date(),
+      transactionId: 'CHAPA-PARTIAL-1'
+    });
+    await RideRequest.updateOne(
+      { _id: bookingId },
+      { $set: { bookingStatus: 'confirmed', paymentStatus: 'completed', paymentId: payment._id } }
+    );
+    const passengerToken = generateTokens(passenger._id).accessToken;
+    const adminToken = generateTokens(admin._id).accessToken;
+    const cancellation = await request(app)
+      .post(`/api/rides/intercity/bookings/${bookingId}/cancel`)
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({});
+    expect(cancellation.statusCode).toBe(200);
+    expect(cancellation.body.refundStatus).toBe('pending');
+    expect((await VehicleTrip.findById(tripId)).escrowAmount).toBe(800);
+
+    const refund = await request(app)
+      .post(`/api/admin/intercity/bookings/${bookingId}/refund`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ reason: 'Approved Chapa refund' });
+    expect(refund.statusCode).toBe(200);
+    expect(refund.body.method).toBe('wallet');
+    expect(refund.body.amount).toBe(720);
+
+    const [savedPassenger, savedTrip, savedPayment, savedBooking] = await Promise.all([
+      User.findById(passengerId),
+      VehicleTrip.findById(tripId),
+      Payment.findById(payment._id),
+      RideRequest.findById(bookingId)
+    ]);
+    expect(savedPassenger.walletBalance).toBe(720);
+    expect(savedTrip.totalCollected).toBe(80);
+    expect(savedTrip.escrowAmount).toBe(0);
+    expect(savedTrip.platformCommission).toBe(80);
+    expect(savedPayment.refundedAmount).toBe(720);
+    expect(savedBooking.refundStatus).toBe('processed');
+  });
+
+  it.each(['wallet', 'chapa'])('completes %s payment, QR check-in, trip completion, and driver settlement end to end', async (method) => {
+    const passenger = await User.create({
+      firstName: 'Intercity',
+      lastName: 'Passenger',
+      phoneNumber: '+251900000101',
+      password: 'passenger_test_password',
+      role: 'passenger',
+      isVerified: true,
+      walletBalance: 1000
+    });
+    const driverUser = await User.create({
+      firstName: 'Intercity',
+      lastName: 'Driver',
+      phoneNumber: '+251900000102',
+      password: 'driver_test_password',
+      role: 'driver',
+      isVerified: true
+    });
+    const driverProfile = await Driver.create({
+      user: driverUser._id,
+      licenseNumber: 'INT-DL-001',
+      licenseExpiry: new Date('2030-12-31'),
+      licensePhoto: 'https://example.com/license.jpg',
+      nationalId: 'INT-NID-001',
+      nationalIdPhoto: 'https://example.com/id.jpg',
+      verificationStatus: 'approved'
+    });
+    const vehicle = await Vehicle.create({
+      driver: driverProfile._id,
+      vehicleType: 'bus',
+      make: 'Test',
+      model: 'Coach',
+      year: 2024,
+      color: 'White',
+      plateNumber: 'INT-TEST-001',
+      capacity: 1,
+      serviceType: 'intercity'
+    });
+    const trip = await VehicleTrip.create({
+      vehicle: vehicle._id,
+      driver: driverUser._id,
+      rideType: 'intercity',
+      vehicleType: 'bus',
+      destinationCity: 'Harar',
+      departureTime: new Date(Date.now() + 10 * 60 * 1000),
+      capacity: 1,
+      farePerSeat: 800,
+      seats: [{
+        seatId: '1A',
+        status: 'reserved',
+        passenger: passenger._id,
+        holdExpiresAt: new Date(Date.now() + 60 * 60 * 1000)
+      }]
+    });
+    const booking = await RideRequest.create({
+      passenger: passenger._id,
+      rideType: 'intercity',
+      pickupLocation: {
+        address: 'Dire Dawa',
+        coordinates: { type: 'Point', coordinates: [41.85, 9.6] }
+      },
+      dropoffLocation: {
+        address: 'Harar',
+        coordinates: { type: 'Point', coordinates: [42.13, 9.31] }
+      },
+      estimatedFare: 800,
+      selectedSeats: ['1A'],
+      vehicleTrip: trip._id,
+      vehicle: vehicle._id,
+      vehicleType: 'bus',
+      bookingStatus: 'reserved',
+      paymentStatus: 'unpaid',
+      holdExpiresAt: trip.seats[0].holdExpiresAt,
+      expiresAt: null
+    });
+    trip.seats[0].rideRequest = booking._id;
+    await trip.save();
+
+    const passengerToken = generateTokens(passenger._id).accessToken;
+    const driverToken = generateTokens(driverUser._id).accessToken;
+    const paymentResponse = await request(app)
+      .post(`/api/rides/intercity/bookings/${booking._id}/confirm`)
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({ method });
+    expect(paymentResponse.statusCode).toBe(200);
+    expect(paymentResponse.body.ticket.bookingId).toBeTruthy();
+    expect(paymentResponse.body.simulated).toBe(method === 'chapa' ? true : undefined);
+
+    const checkInResponse = await request(app)
+      .post('/api/rides/intercity/verify-ticket')
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({ code: paymentResponse.body.ticket.qrCode });
+    expect(checkInResponse.statusCode).toBe(200);
+    expect(checkInResponse.body.checkedIn).toBe(true);
+
+    const duplicateCheckIn = await request(app)
+      .post('/api/rides/intercity/verify-ticket')
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({ code: paymentResponse.body.ticket.bookingId });
+    expect(duplicateCheckIn.statusCode).toBe(404);
+
+    const startResponse = await request(app)
+      .post(`/api/rides/intercity/trips/${trip._id}/start`)
+      .set('Authorization', `Bearer ${driverToken}`);
+    expect(startResponse.statusCode).toBe(200);
+
+    const completeResponse = await request(app)
+      .post(`/api/rides/intercity/trips/${trip._id}/complete`)
+      .set('Authorization', `Bearer ${driverToken}`);
+    expect(completeResponse.statusCode).toBe(200);
+    expect(completeResponse.body.driverAmount).toBe(720);
+    expect(completeResponse.body.commissionAmount).toBe(80);
+    expect(completeResponse.body.payoutStatus).toBe('paid');
+
+    const [savedPassenger, savedDriver, savedTrip, savedPayment] = await Promise.all([
+      User.findById(passenger._id),
+      Driver.findById(driverProfile._id),
+      VehicleTrip.findById(trip._id),
+      Payment.findOne({ rideRequest: booking._id })
+    ]);
+    expect(savedPassenger.walletBalance).toBe(method === 'wallet' ? 200 : 1000);
+    expect(savedDriver.availableBalance).toBe(720);
+    expect(savedTrip.status).toBe('completed');
+    expect(savedTrip.escrowStatus).toBe('released');
+    expect(savedTrip.platformCommission).toBe(80);
+    expect(savedPayment.driver).toEqual(driverProfile._id);
+    expect(savedPayment.platformCommission).toBe(80);
+    expect(savedPayment.driverEarnings).toBe(720);
+
+    const earningsResponse = await request(app)
+      .get('/api/payments/earnings')
+      .set('Authorization', `Bearer ${driverToken}`);
+    expect(earningsResponse.statusCode).toBe(200);
+    expect(earningsResponse.body.totalEarnings).toBe(720);
+    expect(earningsResponse.body.availableBalance).toBe(720);
+    const earningsHistory = await request(app)
+      .get('/api/payments/earnings/history')
+      .set('Authorization', `Bearer ${driverToken}`);
+    expect(earningsHistory.statusCode).toBe(200);
+    expect(earningsHistory.body.payments[0].vehicleTrip.destinationCity).toBe('Harar');
+  });
+
+  it('cancels a scheduled trip, refunds paid passengers to DIRS wallets, and reports occupancy and revenue', async () => {
+    const passenger = await User.create({
+      firstName: 'Refund',
+      lastName: 'Passenger',
+      phoneNumber: '+251900000201',
+      password: 'passenger_test_password',
+      role: 'passenger',
+      isVerified: true,
+      walletBalance: 0
+    });
+    const admin = await User.create({
+      firstName: 'Test',
+      lastName: 'Admin',
+      phoneNumber: '+251900000202',
+      password: 'admin_test_password',
+      role: 'admin',
+      isVerified: true
+    });
+    const driverUser = await User.create({
+      firstName: 'Refund',
+      lastName: 'Driver',
+      phoneNumber: '+251900000203',
+      password: 'driver_test_password',
+      role: 'driver',
+      isVerified: true
+    });
+    const driver = await Driver.create({
+      user: driverUser._id,
+      licenseNumber: 'INT-DL-002',
+      licenseExpiry: new Date('2030-12-31'),
+      licensePhoto: 'https://example.com/license.jpg',
+      nationalId: 'INT-NID-002',
+      nationalIdPhoto: 'https://example.com/id.jpg',
+      verificationStatus: 'approved'
+    });
+    const vehicle = await Vehicle.create({
+      driver: driver._id,
+      vehicleType: 'bus',
+      make: 'Test',
+      model: 'Coach',
+      year: 2024,
+      color: 'White',
+      plateNumber: 'INT-TEST-002',
+      capacity: 1,
+      serviceType: 'intercity'
+    });
+    const bookingId = new mongoose.Types.ObjectId();
+    const trip = await VehicleTrip.create({
+      vehicle: vehicle._id,
+      driver: driverUser._id,
+      rideType: 'intercity',
+      vehicleType: 'bus',
+      departureCity: 'Dire Dawa',
+      destinationCity: 'Harar',
+      departureTime: new Date(Date.now() + 2 * 60 * 60 * 1000),
+      capacity: 1,
+      farePerSeat: 800,
+      totalCollected: 800,
+      escrowAmount: 800,
+      escrowStatus: 'held',
+      passengers: [bookingId],
+      seats: [{
+        seatId: '1A',
+        status: 'booked',
+        passenger: passenger._id,
+        rideRequest: bookingId,
+        bookingCode: 'DIRS-REFUND-1'
+      }]
+    });
+    const payment = await Payment.create({
+      type: 'trip_payment',
+      vehicleTrip: trip._id,
+      rideRequest: bookingId,
+      passenger: passenger._id,
+      driver: driver._id,
+      amount: 800,
+      fareAmount: 800,
+      method: 'chapa',
+      status: 'completed',
+      paidAt: new Date(),
+      transactionId: 'CHAPA-REFUND-1'
+    });
+    await RideRequest.create({
+      _id: bookingId,
+      passenger: passenger._id,
+      rideType: 'intercity',
+      pickupLocation: {
+        address: 'Dire Dawa',
+        coordinates: { type: 'Point', coordinates: [41.85, 9.6] }
+      },
+      dropoffLocation: {
+        address: 'Harar',
+        coordinates: { type: 'Point', coordinates: [42.13, 9.31] }
+      },
+      estimatedFare: 800,
+      selectedSeats: ['1A'],
+      vehicleTrip: trip._id,
+      vehicle: vehicle._id,
+      vehicleType: 'bus',
+      bookingStatus: 'confirmed',
+      paymentStatus: 'completed',
+      paymentId: payment._id,
+      bookingCode: 'DIRS-REFUND-1',
+      qrCode: '{"bookingCode":"DIRS-REFUND-1"}',
+      expiresAt: null
+    });
+    const adminToken = generateTokens(admin._id).accessToken;
+    const cancellation = await request(app)
+      .post(`/api/admin/intercity/trips/${trip._id}/cancel`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ reason: 'Vehicle issue' });
+
+    expect(cancellation.statusCode).toBe(200);
+    expect(cancellation.body.refundedAmount).toBe(800);
+    const [savedPassenger, savedPayment, savedBooking, savedTrip, notification] = await Promise.all([
+      User.findById(passenger._id),
+      Payment.findById(payment._id),
+      RideRequest.findById(bookingId),
+      VehicleTrip.findById(trip._id),
+      Notification.findOne({ recipient: passenger._id, type: 'trip_cancelled' })
+    ]);
+    expect(savedPassenger.walletBalance).toBe(800);
+    expect(savedPayment.status).toBe('refunded');
+    expect(savedPayment.refundedAmount).toBe(800);
+    expect(savedPayment.refunds[0].method).toBe('wallet');
+    expect(savedBooking.bookingStatus).toBe('cancelled');
+    expect(savedBooking.paymentStatus).toBe('refunded');
+    expect(savedTrip.status).toBe('cancelled');
+    expect(savedTrip.totalCollected).toBe(0);
+    expect(savedTrip.escrowAmount).toBe(0);
+    expect(savedTrip.seats[0].status).toBe('available');
+    expect(notification).toBeTruthy();
+
+    const duplicateCancellation = await request(app)
+      .post(`/api/admin/intercity/trips/${trip._id}/cancel`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ reason: 'Retry' });
+    expect(duplicateCancellation.statusCode).toBe(200);
+    expect((await User.findById(passenger._id)).walletBalance).toBe(800);
+
+    const report = await request(app)
+      .get('/api/admin/intercity/report')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(report.statusCode).toBe(200);
+    expect(report.body.cancelledTrips).toBe(1);
+    expect(report.body.collectedAmount).toBe(0);
+    expect(report.body.occupancyRate).toBe(0);
+  });
+});

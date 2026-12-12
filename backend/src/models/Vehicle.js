@@ -4,7 +4,7 @@ const vehicleSchema = new mongoose.Schema({
   driver: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Driver',
-    required: true
+    default: null
   },
   vehicleType: {
     type: String,
@@ -45,6 +45,9 @@ const vehicleSchema = new mongoose.Schema({
   vehiclePhoto: {
     type: String
   },
+  photos: [{
+    type: String
+  }],
   capacity: {
     type: Number,
     default: 4,
@@ -66,6 +69,11 @@ const vehicleSchema = new mongoose.Schema({
     type: Boolean,
     default: true
   },
+  status: {
+    type: String,
+    enum: ['active', 'inactive'],
+    default: 'active'
+  },
   createdAt: {
     type: Date,
     default: Date.now
@@ -82,6 +90,7 @@ vehicleSchema.index({ vehicleType: 1, serviceType: 1 });
 
 vehicleSchema.pre('save', function (next) {
   this.updatedAt = Date.now();
+  if (this.status) this.isActive = this.status === 'active';
   next();
 });
 

@@ -5,7 +5,6 @@ const Vehicle = require('../../models/Vehicle');
 const VehicleTrip = require('../../models/VehicleTrip');
 const Payment = require('../../models/Payment');
 const Rating = require('../../models/Rating');
-const User = require('../../models/User');
 const SuspiciousActivity = require('../../models/SuspiciousActivity');
 const { findNearbyDrivers } = require('../../services/rideMatchingService');
 const {
@@ -28,24 +27,6 @@ const { dispatchWebhooks } = require('../../services/webhookService');
 const { getIO } = require('../../sockets/socketManager');
 const logger = require('../../config/logger');
 const { asyncHandler } = require('../../middleware/errorHandler');
-
-const haversineDistance = (coords1, coords2) => {
-  const toRad = (deg) => (deg * Math.PI) / 180;
-  const R = 6371;
-  // Frontend sends [lat, lon]
-  const [lat1, lon1] = coords1;
-  const [lat2, lon2] = coords2;
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(toRad(lat1)) *
-      Math.cos(toRad(lat2)) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c;
-};
 
 const scaleFare = (fare, multiplier) => ({
   ...fare,
@@ -359,9 +340,6 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
   const isSharedType = vehicleCategory.supportsSharedSeats;
 
   if (isSharedType && normalizedRideType === 'intercity' && inputSeats && inputSeats.length > 0) {
-    const toLngLatInner = (coords) => coords && coords.length === 2 ? [coords[1], coords[0]] : coords;
-    const pickupLngLat = toLngLatInner(pickupLocation.coordinates);
-
     // 1. Find existing VehicleTrips with available seats for this destination
     const { matchDestinationCity } = require('../../services/rideMatchingService');
     const destCity = await matchDestinationCity(dropoffLocation.address, dropoffLocation.placeId);
@@ -783,7 +761,6 @@ exports.acceptRideRequest = asyncHandler(async (req, res) => {
   let vehicleTrip = null;
   const acceptedVehicleCategory = await getVehicleCategory(vehicle.vehicleType);
   if (acceptedVehicleCategory?.supportsSharedSeats && rideRequest.rideType === 'intercity') {
-    const toLngLatInner = (coords) => coords && coords.length === 2 ? [coords[1], coords[0]] : coords;
     const { matchDestinationCity } = require('../../services/rideMatchingService');
     const destCity = await matchDestinationCity(
       rideRequest.dropoffLocation.address,
@@ -1849,14 +1826,20 @@ exports.getDriverStats = asyncHandler(async (req, res) => {
 // === SHARED RIDE ENDPOINTS ===
 
 exports.getSharedTrips = asyncHandler(async (req, res) => {
-  const { destinationCity, vehicleType, rideType = 'intercity' } = req.query;
+  const { destinationCity, departureCity, vehicleType, rideType = 'intercity', date } = req.query;
 
   const query = {
     status: { $in: ['scheduled', 'boarding'] },
     rideType
   };
   if (destinationCity) query.destinationCity = destinationCity;
+  if (departureCity) query.departureCity = departureCity;
   if (vehicleType) query.vehicleType = vehicleType;
+  if (date) {
+    const start = new Date(`${date}T00:00:00`);
+    const end = new Date(`${date}T23:59:59.999`);
+    if (!Number.isNaN(start.getTime())) query.departureTime = { $gte: start, $lte: end };
+  }
 
   const trips = await VehicleTrip.find(query)
     .populate('vehicle', 'plateNumber make model color capacity vehicleType')
@@ -1869,8 +1852,14 @@ exports.getSharedTrips = asyncHandler(async (req, res) => {
     vehicle: t.vehicle,
     driver: t.driver,
     vehicleType: t.vehicleType,
+    departureCity: t.departureCity,
     destinationCity: t.destinationCity,
+    departureTerminal: t.departureTerminal,
+    destinationTerminal: t.destinationTerminal,
     departureTime: t.departureTime,
+    departureDate: t.departureDate,
+    estimatedArrivalTime: t.estimatedArrivalTime,
+    baggagePolicy: t.baggagePolicy,
     status: t.status,
     capacity: t.capacity,
     farePerSeat: t.farePerSeat,

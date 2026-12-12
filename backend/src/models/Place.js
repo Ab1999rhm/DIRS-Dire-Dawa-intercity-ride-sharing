@@ -36,7 +36,7 @@ const placeSchema = new mongoose.Schema({
   },
   category: {
     type: String,
-    enum: ['neighborhood', 'market', 'hospital', 'school', 'transport', 'hotel', 'government', 'landmark', 'city', 'other'],
+    enum: ['neighborhood', 'market', 'hospital', 'school', 'transport', 'terminal', 'hotel', 'government', 'landmark', 'city', 'other'],
     default: 'other'
   },
   isActive: {

@@ -11,6 +11,16 @@ const paymentSchema = new mongoose.Schema({
     ref: 'Trip',
     default: null
   },
+  vehicleTrip: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'VehicleTrip',
+    default: null
+  },
+  rideRequest: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'RideRequest',
+    default: null
+  },
   passenger: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
@@ -102,6 +112,13 @@ paymentSchema.index({ passenger: 1, createdAt: -1 });
 paymentSchema.index({ driver: 1, createdAt: -1 });
 paymentSchema.index({ status: 1 });
 paymentSchema.index({ receiptNumber: 1 });
+paymentSchema.index(
+  { rideRequest: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { rideRequest: { $type: 'objectId' } }
+  }
+);
 
 paymentSchema.pre('save', function (next) {
   if (!this.receiptNumber) {

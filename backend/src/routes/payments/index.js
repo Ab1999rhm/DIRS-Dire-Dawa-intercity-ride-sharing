@@ -23,6 +23,7 @@ router.get('/chapa/callback', paymentController.chapaCallback);
 router.post('/chapa/webhook', paymentController.chapaWebhook);
 router.get('/trip/:tripId/status', protect, validatePaymentRoute, paymentController.getTripPaymentStatus);
 router.get('/trip/:tripId/chapa/status', protect, validatePaymentRoute, paymentController.verifyTripPayment);
+router.get('/intercity/bookings/:rideRequestId/status', protect, paymentController.verifyIntercityBookingPayment);
 router.delete('/wallet/:paymentId', protect, validatePaymentDetailRoute, paymentController.deleteTransaction);
 router.get('/:paymentId', protect, validatePaymentDetailRoute, paymentController.getPaymentDetails);
 

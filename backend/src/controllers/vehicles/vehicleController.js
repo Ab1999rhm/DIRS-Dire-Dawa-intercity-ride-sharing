@@ -102,3 +102,50 @@ exports.getVehicleById = asyncHandler(async (req, res) => {
 
   res.json({ vehicle });
 });
+
+exports.adminListVehicles = asyncHandler(async (req, res) => {
+  const { status, vehicleType, serviceType } = req.query;
+  const query = {};
+  if (status) query.status = status;
+  if (vehicleType) query.vehicleType = String(vehicleType).toLowerCase();
+  if (serviceType) query.serviceType = { $in: [serviceType, 'both'] };
+  const vehicles = await Vehicle.find(query)
+    .populate('driver', 'user verificationStatus')
+    .sort({ createdAt: -1 });
+  res.json({ vehicles });
+});
+
+exports.adminRegisterVehicle = asyncHandler(async (req, res) => {
+  const data = req.body;
+  const existing = await Vehicle.findOne({ plateNumber: String(data.plateNumber).trim() });
+  if (existing) return res.status(400).json({ error: 'Vehicle with this plate number already exists' });
+
+  const category = await getVehicleCategory(data.vehicleType);
+  if (!category) return res.status(400).json({ error: 'Select an active vehicle category' });
+  if (!['intercity', 'both'].includes(category.serviceType)) {
+    return res.status(400).json({ error: 'Vehicle category is not enabled for intercity service' });
+  }
+  if (Number(data.capacity) > Number(category.capacity.passengers)) {
+    return res.status(400).json({ error: `Vehicle capacity cannot exceed ${category.capacity.passengers} seats for this category` });
+  }
+
+  const vehicle = await Vehicle.create({
+    ...data,
+    driver: data.driver || null,
+    plateNumber: String(data.plateNumber).trim(),
+    status: data.status || (data.isActive === false ? 'inactive' : 'active'),
+    isActive: data.isActive !== false && data.status !== 'inactive',
+    photos: Array.isArray(data.photos) ? data.photos : (data.vehiclePhotoUrl ? [data.vehiclePhotoUrl] : []),
+    vehiclePhoto: data.vehiclePhoto || (Array.isArray(data.photos) ? data.photos[0] : data.vehiclePhotoUrl)
+  });
+  res.status(201).json({ vehicle });
+});
+
+exports.adminUpdateVehicle = asyncHandler(async (req, res) => {
+  const update = { ...req.body };
+  if (update.status) update.isActive = update.status === 'active';
+  if (update.isActive !== undefined) update.status = update.isActive ? 'active' : 'inactive';
+  const vehicle = await Vehicle.findByIdAndUpdate(req.params.id, update, { new: true, runValidators: true });
+  if (!vehicle) return res.status(404).json({ error: 'Vehicle not found' });
+  res.json({ vehicle });
+});

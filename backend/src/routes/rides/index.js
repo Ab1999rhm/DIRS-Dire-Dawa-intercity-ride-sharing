@@ -5,6 +5,7 @@ const { protect, authorize } = require('../../middleware/auth');
 const { validateOptionalApiKey } = require('../../middleware/apiKey');
 const { validateRideRequest } = require('../../middleware/validation');
 const Place = require('../../models/Place');
+const intercityController = require('../../controllers/rides/intercityController');
 
 // Public endpoint - fetch active places for passenger/driver autocomplete
 // Optional x-api-key header is validated when present
@@ -31,6 +32,16 @@ router.post('/:rideRequestId/cancel', protect, authorize('passenger'), rideContr
 
 router.get('/available', protect, authorize('driver'), rideController.getAvailableRides);
 router.get('/shared-trips', protect, rideController.getSharedTrips);
+router.get('/intercity/trips', protect, intercityController.listScheduledTrips);
+router.get('/intercity/bookings', protect, authorize('passenger'), intercityController.listMyBookings);
+router.post('/intercity/trips', protect, authorize('admin'), intercityController.createScheduledTrip);
+router.put('/intercity/trips/:tripId', protect, authorize('admin'), intercityController.updateScheduledTrip);
+router.post('/intercity/trips/:tripId/reserve', protect, authorize('passenger'), intercityController.reserveSeats);
+router.post('/intercity/bookings/:rideRequestId/confirm', protect, authorize('passenger'), intercityController.confirmBooking);
+router.post('/intercity/bookings/:rideRequestId/cancel', protect, authorize('passenger'), intercityController.cancelBooking);
+router.post('/intercity/verify-ticket', protect, authorize('driver', 'admin'), intercityController.verifyTicket);
+router.post('/intercity/trips/:tripId/start', protect, authorize('driver', 'admin'), intercityController.startScheduledTrip);
+router.post('/intercity/trips/:tripId/complete', protect, authorize('driver', 'admin'), intercityController.completeTripAndPayout);
 router.get('/vehicle-trip/:tripId/seats', protect, rideController.getVehicleTripSeats);
 router.get('/driver/stats', protect, authorize('driver'), rideController.getDriverStats);
 router.get('/passenger/trips', protect, authorize('passenger'), rideController.getPassengerTrips);

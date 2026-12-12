@@ -109,6 +109,18 @@ const platformSettingsSchema = new mongoose.Schema({
     refundTimeLimit: {
       type: Number,
       default: 24 // hours
+    },
+    over24HoursPercent: {
+      type: Number,
+      default: 100,
+      min: 0,
+      max: 100
+    },
+    within24HoursPercent: {
+      type: Number,
+      default: 90,
+      min: 0,
+      max: 100
     }
   },
   isActive: {

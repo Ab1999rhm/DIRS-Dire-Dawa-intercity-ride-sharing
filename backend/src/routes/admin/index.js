@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const adminController = require('../../controllers/admin/adminController');
 const { protect, authorize } = require('../../middleware/auth');
+const intercityController = require('../../controllers/rides/intercityController');
 
 router.get('/dashboard', protect, authorize('admin'), adminController.getDashboardStats);
 router.get('/users', protect, authorize('admin'), adminController.getAllUsers);
@@ -14,6 +15,10 @@ router.get('/drivers', protect, authorize('admin'), adminController.getAllDriver
 router.get('/drivers/pending', protect, authorize('admin'), adminController.getPendingDriverVerifications);
 router.post('/drivers/:driverId/verify', protect, authorize('admin'), adminController.verifyDriver);
 router.get('/trips', protect, authorize('admin'), adminController.getAllTrips);
+router.get('/intercity/bookings', protect, authorize('admin'), intercityController.listAdminBookings);
+router.post('/intercity/bookings/:rideRequestId/refund', protect, authorize('admin'), intercityController.processIntercityRefund);
+router.get('/intercity/report', protect, authorize('admin'), intercityController.getIntercityReport);
+router.post('/intercity/trips/:tripId/cancel', protect, authorize('admin'), intercityController.cancelScheduledTrip);
 router.get('/payments', protect, authorize('admin'), adminController.getPaymentOverview);
 router.get('/reports', protect, authorize('admin'), adminController.generateReport);
 router.get('/sos', protect, authorize('admin'), adminController.getSOSAlerts);

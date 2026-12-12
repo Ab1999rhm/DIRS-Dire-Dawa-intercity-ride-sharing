@@ -12,6 +12,9 @@ const { getIO } = require('../../sockets/socketManager');
 const axios = require('axios');
 const crypto = require('crypto');
 const logger = require('../../config/logger');
+const RideRequest = require('../../models/RideRequest');
+const VehicleTrip = require('../../models/VehicleTrip');
+const { confirmPaidBooking } = require('../../services/intercityBookingService');
 
 const emitDriverEarningsUpdated = (userId, data) => {
   const io = getIO();
@@ -610,6 +613,7 @@ exports.getDriverEarningsHistory = asyncHandler(async (req, res) => {
 
   const payments = await Payment.find(query)
     .populate('trip', 'pickupLocation dropoffLocation createdAt vehicleType')
+    .populate('vehicleTrip', 'departureCity destinationCity departureTime')
     .sort({ createdAt: -1 })
     .skip((page - 1) * limit)
     .limit(parseInt(limit));
@@ -936,9 +940,9 @@ const settleChapaPayment = async (payment, verification) => {
     { $set: { status: 'completed', paidAt: new Date() } },
     { new: true }
   );
-  if (!completedPayment) return payment.status === 'completed';
+  if (!completedPayment && payment.status !== 'completed') return false;
 
-  if (payment.type === 'top_up' && payment.passenger) {
+  if (completedPayment && payment.type === 'top_up' && payment.passenger) {
     await User.findByIdAndUpdate(payment.passenger, {
       $inc: { walletBalance: payment.amount }
     });
@@ -946,6 +950,28 @@ const settleChapaPayment = async (payment, verification) => {
       amount: payment.amount,
       transactionId: payment.transactionId
     });
+  }
+
+  if (payment.type === 'trip_payment' && payment.rideRequest && payment.vehicleTrip) {
+    const rideRequest = await RideRequest.findById(payment.rideRequest);
+    if (rideRequest) {
+      rideRequest.paymentStatus = 'completed';
+      rideRequest.paymentId = payment._id;
+      await rideRequest.save();
+      const settlement = await confirmPaidBooking(rideRequest._id);
+      if (settlement?.holdExpired) {
+        logger.error('Intercity payment completed after the seat hold expired', {
+          paymentId: payment._id,
+          rideRequestId: rideRequest._id
+        });
+      } else if (completedPayment && settlement?.booking?.bookingCode) {
+        await notifyRideUpdate(rideRequest.passenger, 'payment_received', {
+          tripId: payment.vehicleTrip,
+          bookingCode: settlement.booking.bookingCode,
+          amount: payment.amount
+        });
+      }
+    }
   }
 
   if (payment.type === 'trip_payment' && payment.trip) {
@@ -997,7 +1023,7 @@ const settleChapaPayment = async (payment, verification) => {
 exports.chapaCallback = asyncHandler(async (req, res) => {
   const transactionId = req.query.trx_ref || req.query.tx_ref;
   const payment = transactionId
-    ? await Payment.findOne({ transactionId, method: 'chapa' })
+    ? await Payment.findOne({ transactionId })
     : null;
 
   if (!payment) {
@@ -1016,7 +1042,55 @@ exports.chapaCallback = asyncHandler(async (req, res) => {
   }
 
   const frontendUrl = (process.env.FRONTEND_URL || '').replace(/\/$/, '');
+  if (payment.rideRequest) {
+    return res.redirect(`${frontendUrl}/passenger/intercity?booking=${payment.rideRequest}`);
+  }
   return res.redirect(`${frontendUrl}/passenger/trip/${payment.trip}?payment=chapa`);
+});
+
+exports.verifyIntercityBookingPayment = asyncHandler(async (req, res) => {
+  const { rideRequestId } = req.params;
+  const booking = await RideRequest.findById(rideRequestId);
+  if (!booking) return res.status(404).json({ error: 'Booking not found' });
+  if (booking.passenger.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Not authorized to view this booking' });
+  }
+
+  const payment = await Payment.findOne({ rideRequest: booking._id });
+  if (!payment) {
+    return res.json({ status: booking.paymentStatus, bookingStatus: booking.bookingStatus });
+  }
+  if (payment.status === 'pending' && ['chapa', 'telebirr', 'bank'].includes(payment.method)) {
+    const verification = await verifyChapaTransaction(payment.transactionId);
+    await settleChapaPayment(payment, verification);
+  }
+
+  const refreshedBooking = await RideRequest.findById(booking._id);
+  const refreshedPayment = await Payment.findById(payment._id).select('status paidAt paymentGatewayResponse refundedAmount');
+  const trip = await VehicleTrip.findById(booking.vehicleTrip);
+  res.json({
+    status: refreshedPayment.status,
+    paymentStatus: refreshedBooking.paymentStatus,
+    bookingStatus: refreshedBooking.bookingStatus,
+    refundStatus: refreshedBooking.refundStatus,
+    booking: refreshedBooking.bookingStatus === 'confirmed' || refreshedBooking.bookingStatus === 'checked_in'
+      ? {
+          bookingId: refreshedBooking.bookingCode,
+          qrCode: refreshedBooking.qrCode,
+          passengerName: `${req.user.firstName || ''} ${req.user.lastName || ''}`.trim(),
+          tripId: trip?._id,
+          from: trip?.departureCity,
+          to: trip?.destinationCity,
+          departureTime: trip?.departureTime,
+          estimatedArrivalTime: trip?.estimatedArrivalTime,
+          seatNumbers: refreshedBooking.selectedSeats,
+          status: refreshedBooking.bookingStatus
+        }
+      : null,
+    paidAt: refreshedPayment.paidAt || null,
+    checkoutUrl: refreshedPayment.paymentGatewayResponse?.checkoutUrl || null,
+    refundedAmount: refreshedPayment.refundedAmount || 0
+  });
 });
 
 exports.verifyTripPayment = asyncHandler(async (req, res) => {
@@ -1163,7 +1237,7 @@ exports.chapaWebhook = asyncHandler(async (req, res) => {
 
   const { tx_ref, status } = req.body;
   if (status === 'success') {
-    const payment = await Payment.findOne({ transactionId: tx_ref, method: 'chapa' });
+    const payment = await Payment.findOne({ transactionId: tx_ref });
     if (!payment) {
       logger.warn('Chapa webhook: payment not found for tx_ref', { tx_ref });
       return res.json({ status: 'ok' });

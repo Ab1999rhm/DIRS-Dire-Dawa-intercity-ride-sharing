@@ -171,6 +171,10 @@ if (require.main === module) {
       logger.info(`DIRS Backend running on port ${PORT} in ${process.env.NODE_ENV || 'development'} mode`);
       const { startKeepAlive } = require('./services/keepAlive');
       startKeepAlive();
+      const { startIntercityReminderService } = require('./services/intercityReminderService');
+      startIntercityReminderService();
+      const { startIntercitySeatHoldService } = require('./services/intercitySeatService');
+      startIntercitySeatHoldService();
       const { startWithdrawalReconciliation } = require('./services/withdrawalReconciliation');
       startWithdrawalReconciliation();
 

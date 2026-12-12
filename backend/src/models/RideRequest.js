@@ -106,6 +106,65 @@ const rideRequestSchema = new mongoose.Schema({
     ref: 'VehicleTrip',
     default: null
   },
+  bookingStatus: {
+    type: String,
+    enum: ['draft', 'reserved', 'confirmed', 'checked_in', 'cancelled', 'expired', 'refunded'],
+    default: 'draft'
+  },
+  paymentStatus: {
+    type: String,
+    enum: ['unpaid', 'processing', 'pending', 'completed', 'failed', 'refund_pending', 'refunded'],
+    default: 'unpaid'
+  },
+  paymentId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Payment',
+    default: null
+  },
+  paymentProcessingAt: {
+    type: Date,
+    default: null
+  },
+  bookingCode: {
+    type: String,
+    default: undefined,
+    unique: true,
+    sparse: true
+  },
+  qrCode: {
+    type: String,
+    default: null
+  },
+  holdExpiresAt: {
+    type: Date,
+    default: null
+  },
+  paidAt: {
+    type: Date,
+    default: null
+  },
+  checkedInAt: {
+    type: Date,
+    default: null
+  },
+  reminder24hSentAt: {
+    type: Date,
+    default: null
+  },
+  reminder1hSentAt: {
+    type: Date,
+    default: null
+  },
+  refundAmount: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
+  refundStatus: {
+    type: String,
+    enum: ['none', 'pending', 'processed', 'failed'],
+    default: 'none'
+  },
   scheduledTime: {
     type: Date,
     default: null
@@ -117,7 +176,7 @@ const rideRequestSchema = new mongoose.Schema({
   cancellationReason: String,
   cancelledBy: {
     type: String,
-    enum: ['passenger', 'driver', 'system', null],
+    enum: ['passenger', 'driver', 'admin', 'system', null],
     default: null
   },
   cancelledAt: Date,
