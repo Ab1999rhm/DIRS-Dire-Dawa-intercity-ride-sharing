@@ -41,6 +41,7 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
   const [paymentChecking, setPaymentChecking] = useState(false);
   const [error, setError] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('chapa');
+  const [currentTime, setCurrentTime] = useState(Date.now());
   const tripsRequestId = useRef(0);
 
   const loadTrips = useCallback(async () => {
@@ -91,6 +92,11 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
   useEffect(() => {
     loadBookings();
   }, [loadBookings]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setCurrentTime(Date.now()), 15000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     if (!socket) return undefined;
@@ -183,6 +189,10 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
 
   const confirm = async () => {
     if (!reservation) return;
+    if (new Date(reservation.holdExpiresAt).getTime() <= currentTime) {
+      setError('This seat hold has expired. Select the seats again to make a new booking.');
+      return;
+    }
     try {
       const response = await ridesAPI.confirmIntercityBooking(reservation.rideRequestId, { method: paymentMethod });
       if (response.data.checkoutUrl) {
@@ -191,14 +201,32 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
       }
       if (response.data.ticket) {
         setTicket(response.data.ticket);
+        setSelectedTrip(null);
+        setSelectedSeats([]);
         setReservation(null);
         await loadBookings();
       } else {
-        setError('Payment is being initialized. Your booking will update automatically.');
+        setError('Payment is being initialized. Check your bookings shortly to continue or confirm payment.');
+        await loadBookings();
       }
     } catch (err) {
       setError(err.response?.data?.error || 'Payment could not be started');
     }
+  };
+
+  const resumeBookingPayment = (booking) => {
+    if (!booking.trip) {
+      setError('Trip details are unavailable. Refresh your bookings or contact support.');
+      return;
+    }
+    setError('');
+    setSelectedTrip(booking.trip);
+    setSelectedSeats(booking.selectedSeats || []);
+    setReservation({
+      rideRequestId: booking._id,
+      amount: booking.estimatedFare,
+      holdExpiresAt: booking.holdExpiresAt
+    });
   };
 
   const printTicket = () => {
@@ -375,67 +403,91 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
 
       <h2 className="intercity-bookings-title">My Intercity Bookings</h2>
       <div className="intercity-bookings-list">
-        {bookings.map(booking => (
-          <article className="intercity-booking-card" key={booking._id}>
-            <strong className="intercity-booking-route">{booking.trip?.departureCity} → {booking.trip?.destinationCity}</strong>
-            <div className="intercity-booking-details">
-              <span>{booking.trip?.departureTime ? new Date(booking.trip.departureTime).toLocaleString() : 'Trip details unavailable'}</span>
-              <span>Seats: {booking.selectedSeats?.join(', ')} · {booking.estimatedFare} ETB</span>
-              <span>Booking: {booking.bookingStatus} · Payment: {booking.paymentStatus}</span>
-              {booking.refundStatus === 'pending' && <span className="intercity-refund-note">Refund: {booking.refundAmount} ETB pending admin processing</span>}
-            </div>
-            <div className="intercity-booking-actions">
-              {booking.bookingCode && (
-                <button className="btn btn-ghost btn-sm" onClick={() => setTicket({
-                  bookingId: booking.bookingCode,
-                  qrCode: booking.qrCode,
-                  passengerName: `${booking.passenger?.firstName || ''} ${booking.passenger?.lastName || ''}`.trim(),
-                  from: booking.trip?.departureCity,
-                  to: booking.trip?.destinationCity,
-                  departureTerminal: booking.trip?.departureTerminal,
-                  destinationTerminal: booking.trip?.destinationTerminal,
-                  departureTime: booking.trip?.departureTime,
-                  estimatedArrivalTime: booking.trip?.estimatedArrivalTime,
-                  seatNumbers: booking.selectedSeats,
-                  status: booking.bookingStatus
-                })}>
-                  <FaTicketAlt /> View Ticket
-                </button>
-              )}
-              {['reserved', 'confirmed'].includes(booking.bookingStatus) && (
-                <button className="btn btn-ghost btn-sm" onClick={() => cancelBooking(booking._id)}>
-                  <FaTimes /> Cancel Booking
-                </button>
-              )}
-            </div>
-          </article>
-        ))}
+        {bookings.map(booking => {
+          const holdActive = booking.holdExpiresAt && new Date(booking.holdExpiresAt).getTime() > currentTime;
+          const canContinuePayment = booking.bookingStatus === 'reserved'
+            && ['unpaid', 'failed', 'pending', 'processing'].includes(booking.paymentStatus)
+            && holdActive;
+          return (
+            <article className="intercity-booking-card" key={booking._id}>
+              <strong className="intercity-booking-route">{booking.trip?.departureCity} → {booking.trip?.destinationCity}</strong>
+              <div className="intercity-booking-details">
+                <span>{booking.trip?.departureTime ? new Date(booking.trip.departureTime).toLocaleString() : 'Trip details unavailable'}</span>
+                <span>Seats: {booking.selectedSeats?.join(', ')} · {booking.estimatedFare} ETB</span>
+                <span>Booking: {booking.bookingStatus} · Payment: {booking.paymentStatus}</span>
+                {booking.bookingStatus === 'reserved' && booking.holdExpiresAt && (
+                  <span className={holdActive ? 'intercity-hold-active' : 'intercity-hold-expired'}>
+                    {holdActive
+                      ? `Seat hold expires at ${new Date(booking.holdExpiresAt).toLocaleTimeString()}`
+                      : 'Seat hold expired. Choose the seats again to book.'}
+                  </span>
+                )}
+                {booking.refundStatus === 'pending' && <span className="intercity-refund-note">Refund: {booking.refundAmount} ETB pending admin processing</span>}
+              </div>
+              <div className="intercity-booking-actions">
+                {canContinuePayment && (
+                  <button className="btn btn-primary btn-sm" onClick={() => resumeBookingPayment(booking)}>
+                    Continue payment
+                  </button>
+                )}
+                {booking.bookingCode && (
+                  <button className="btn btn-ghost btn-sm" onClick={() => setTicket({
+                    bookingId: booking.bookingCode,
+                    qrCode: booking.qrCode,
+                    passengerName: `${booking.passenger?.firstName || ''} ${booking.passenger?.lastName || ''}`.trim(),
+                    from: booking.trip?.departureCity,
+                    to: booking.trip?.destinationCity,
+                    departureTerminal: booking.trip?.departureTerminal,
+                    destinationTerminal: booking.trip?.destinationTerminal,
+                    departureTime: booking.trip?.departureTime,
+                    estimatedArrivalTime: booking.trip?.estimatedArrivalTime,
+                    seatNumbers: booking.selectedSeats,
+                    status: booking.bookingStatus
+                  })}>
+                    <FaTicketAlt /> View Ticket
+                  </button>
+                )}
+                {['reserved', 'confirmed'].includes(booking.bookingStatus) && (
+                  <button className="btn btn-ghost btn-sm" onClick={() => cancelBooking(booking._id)}>
+                    <FaTimes /> Cancel Booking
+                  </button>
+                )}
+              </div>
+            </article>
+          );
+        })}
         {!bookings.length && <p className="intercity-empty-state">No intercity bookings yet.</p>}
       </div>
 
-      <Modal isOpen={!!selectedTrip} onClose={() => { setSelectedTrip(null); setReservation(null); }} title="Select Seats">
+      <Modal isOpen={!!selectedTrip} onClose={() => { setSelectedTrip(null); setSelectedSeats([]); setReservation(null); }} title={reservation ? 'Complete Payment' : 'Select Seats'}>
         {selectedTrip && (
           <div className="intercity-seat-modal">
-            <div className="intercity-seat-map" role="group" aria-label="Available seats">
-              {layout.map((row, rowIndex) => (
-                <div className="intercity-seat-row" key={rowIndex}>
-                  {row.map((seat, seatIndex) => seat ? (
-                    <button
-                      key={seat}
-                      disabled={selectedTrip.seats?.some(item => item.seatId === seat && item.status !== 'available')}
-                      onClick={() => setSelectedSeats(current => current.includes(seat) ? current.filter(item => item !== seat) : [...current, seat])}
-                      className={`btn btn-sm intercity-seat-button ${selectedSeats.includes(seat) ? 'btn-primary' : 'btn-ghost'}`}
-                      aria-pressed={selectedSeats.includes(seat)}
-                    >
-                      {seat}
-                    </button>
-                  ) : <span className="intercity-seat-aisle" key={seatIndex} aria-hidden="true" />)}
-                </div>
-              ))}
-            </div>
+            {!reservation && (
+              <div className="intercity-seat-map" role="group" aria-label="Available seats">
+                {layout.map((row, rowIndex) => (
+                  <div className="intercity-seat-row" key={rowIndex}>
+                    {row.map((seat, seatIndex) => seat ? (
+                      <button
+                        key={seat}
+                        disabled={selectedTrip.seats?.some(item => item.seatId === seat && item.status !== 'available')}
+                        onClick={() => setSelectedSeats(current => current.includes(seat) ? current.filter(item => item !== seat) : [...current, seat])}
+                        className={`btn btn-sm intercity-seat-button ${selectedSeats.includes(seat) ? 'btn-primary' : 'btn-ghost'}`}
+                        aria-pressed={selectedSeats.includes(seat)}
+                      >
+                        {seat}
+                      </button>
+                    ) : <span className="intercity-seat-aisle" key={seatIndex} aria-hidden="true" />)}
+                  </div>
+                ))}
+              </div>
+            )}
             {reservation ? (
               <div className="intercity-hold-panel">
-                <strong>Temporary hold until {new Date(reservation.holdExpiresAt).toLocaleTimeString()}</strong>
+                <strong className={new Date(reservation.holdExpiresAt).getTime() > currentTime ? 'intercity-hold-active' : 'intercity-hold-expired'}>
+                  {new Date(reservation.holdExpiresAt).getTime() > currentTime
+                    ? `Seat held until ${new Date(reservation.holdExpiresAt).toLocaleTimeString()}`
+                    : 'This seat hold has expired. Close this window and select seats again.'}
+                </strong>
                 <div>
                   <label className="intercity-payment-label" htmlFor="intercity-payment-method">Payment method</label>
                   <select id="intercity-payment-method" value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}>
@@ -443,7 +495,11 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
                     <option value="wallet">Wallet</option>
                   </select>
                 </div>
-                <button className="btn btn-primary" onClick={confirm}>
+                <button
+                  className="btn btn-primary"
+                  disabled={new Date(reservation.holdExpiresAt).getTime() <= currentTime}
+                  onClick={confirm}
+                >
                   Pay {reservation.amount} ETB
                 </button>
               </div>

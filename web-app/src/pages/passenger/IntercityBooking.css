@@ -331,6 +331,16 @@
   color: var(--warning);
 }
 
+.intercity-hold-active {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.intercity-hold-expired {
+  color: var(--danger);
+  font-weight: 600;
+}
+
 .intercity-booking-actions {
   display: flex;
   flex-wrap: wrap;
