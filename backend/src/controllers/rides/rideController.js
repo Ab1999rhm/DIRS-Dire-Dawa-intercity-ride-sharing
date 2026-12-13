@@ -1423,7 +1423,9 @@ exports.getDriverTrips = asyncHandler(async (req, res) => {
 
   const query = { driver: driver._id };
   if (status) {
-    query.status = status;
+    query.status = status === 'pending'
+      ? { $in: ['driver_arriving', 'driver_arrived', 'in_progress'] }
+      : status;
   }
 
   const trips = await Trip.find(query)
@@ -1440,7 +1442,12 @@ exports.getDriverTrips = asyncHandler(async (req, res) => {
   // Also include VehicleTrips this driver is running
   const vtQuery = { driver: req.user._id };
   if (status) {
-    const statusMap = { active: { $in: ['scheduled', 'boarding', 'in_progress'] }, completed: 'completed', cancelled: 'cancelled' };
+    const statusMap = {
+      active: { $in: ['scheduled', 'boarding', 'in_progress'] },
+      pending: { $in: ['scheduled', 'boarding', 'in_progress'] },
+      completed: 'completed',
+      cancelled: 'cancelled'
+    };
     if (statusMap[status]) vtQuery.status = statusMap[status];
   }
   const vehicleTrips = await VehicleTrip.find(vtQuery)

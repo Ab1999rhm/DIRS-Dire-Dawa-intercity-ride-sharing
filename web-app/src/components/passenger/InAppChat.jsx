@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { FaTimes, FaPaperPlane, FaLock, FaUser, FaEdit, FaTrashAlt, FaCheck, FaTimes as FaCancel } from 'react-icons/fa';
 import { chatAPI } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
@@ -18,9 +18,10 @@ const DRIVER_CHIPS = [
   "On my way now"
 ];
 
-const toViewItem = (m) => ({
-  id: m.id,
-  sender: m.senderRole === 'driver' ? 'driver' : 'passenger',
+const toViewItem = (m, viewerRole) => ({
+  id: String(m.id || m._id),
+  sender: m.senderRole === viewerRole ? 'own' : 'incoming',
+  isOwn: m.senderRole === viewerRole,
   text: m.text,
   edited: Boolean(m.edited),
   deleted: Boolean(m.deleted),
@@ -34,13 +35,10 @@ const mergeMessages = (prev, incoming) => {
     if (idx >= 0) {
       result[idx] = item;
     } else {
-      const duplicate = result.some(
-        (p) => p.text === item.text && p.sender === item.sender
-      );
-      if (!duplicate) result.push(item);
+      result.push(item);
     }
   }
-  return result;
+  return result.filter(item => item.id !== 'undefined');
 };
 
 const STATUS_LABELS = {
@@ -53,8 +51,11 @@ const STATUS_LABELS = {
 
 const InAppChat = ({ isOpen, onClose, tripId, driverName, socket, role = 'passenger', tripStatus, route }) => {
   const { markTripRead } = useAuth();
+  const chatBodyRef = useRef(null);
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');
+  const [sendError, setSendError] = useState('');
+  const [sending, setSending] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [editText, setEditText] = useState('');
   const QUICK_CHIPS = role === 'driver' ? DRIVER_CHIPS : PASSENGER_CHIPS;
@@ -67,11 +68,14 @@ const InAppChat = ({ isOpen, onClose, tripId, driverName, socket, role = 'passen
       setMessages([]);
       setEditingId(null);
       chatAPI.getMessages(tripId, { limit: 200 })
-        .then((res) => setMessages((res.data?.messages || []).map(toViewItem)))
-        .catch(() => {});
+        .then((res) => {
+          setMessages((res.data?.messages || []).map(message => toViewItem(message, role)));
+          setSendError('');
+        })
+        .catch(() => setSendError('Could not load messages. Check your connection and try again.'));
       markTripRead(tripId);
     }
-  }, [isOpen, tripId, markTripRead]);
+  }, [isOpen, tripId, markTripRead, role]);
 
   // Fallback polling so messages still appear when the WebSocket is unavailable
   useEffect(() => {
@@ -81,24 +85,24 @@ const InAppChat = ({ isOpen, onClose, tripId, driverName, socket, role = 'passen
       try {
         const res = await chatAPI.getMessages(tripId, { limit: 200 });
         if (!cancelled) {
-          setMessages((prev) => mergeMessages(prev, (res.data?.messages || []).map(toViewItem)));
+          setMessages((prev) => mergeMessages(prev, (res.data?.messages || []).map(message => toViewItem(message, role))));
         }
-      } catch (error) { /* ignore */ }
+      } catch (error) { /* polling retries on the next interval */ }
     };
     const timer = setInterval(poll, 4000);
     return () => { cancelled = true; clearInterval(timer); };
-  }, [isOpen, tripId]);
+  }, [isOpen, tripId, role]);
 
   useEffect(() => {
     if (socket && tripId) {
       const eventName = role === 'driver' ? 'trip_message' : 'chat_message';
       const handleChatMessage = (msg) => {
         if (msg.tripId && msg.tripId !== tripId) return;
-        setMessages((prev) => mergeMessages(prev, [toViewItem(msg)]));
+        setMessages((prev) => mergeMessages(prev, [toViewItem(msg, role)]));
       };
       const handleChatEdited = (msg) => {
         if (msg.tripId && msg.tripId !== tripId) return;
-        setMessages((prev) => mergeMessages(prev, [toViewItem(msg)]));
+        setMessages((prev) => mergeMessages(prev, [toViewItem(msg, role)]));
       };
       socket.on(eventName, handleChatMessage);
       socket.on('chat_edited', handleChatEdited);
@@ -111,43 +115,46 @@ const InAppChat = ({ isOpen, onClose, tripId, driverName, socket, role = 'passen
     }
   }, [socket, tripId, role]);
 
+  useLayoutEffect(() => {
+    const body = chatBodyRef.current;
+    if (body) body.scrollTop = body.scrollHeight;
+  }, [messages, isOpen]);
+
   if (!isOpen) return null;
 
   const handleSendMessage = async (textToSend) => {
     const text = textToSend || inputText;
-    if (!text.trim()) return;
+    if (!text.trim() || sending || !tripId) return;
 
-    if (socket?.connected && tripId) {
-      setMessages((prev) => [...prev, {
-        id: Date.now(),
-        sender: role,
-        text,
-        edited: false,
-        deleted: false,
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      }]);
-      socket.emit('send_chat', { tripId, message: text });
-    } else if (tripId) {
-      try {
-        const res = await chatAPI.sendMessage(tripId, text);
-        if (res.data?.message) setMessages((prev) => mergeMessages(prev, [toViewItem(res.data.message)]));
-      } catch (error) {
-        setMessages((prev) => mergeMessages(prev, [{
-          id: Date.now(),
-          sender: role,
-          text,
-          edited: false,
-          deleted: false,
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        }]));
+    setSending(true);
+    setSendError('');
+    try {
+      if (socket?.connected) {
+        const message = await new Promise((resolve, reject) => {
+          const timeout = setTimeout(() => reject(new Error('Message confirmation timed out')), 10000);
+          socket.emit('send_chat', { tripId, message: text.trim() }, result => {
+            clearTimeout(timeout);
+            if (result?.message) resolve(result.message);
+            else reject(new Error(result?.error || 'Unable to send message'));
+          });
+        });
+        setMessages(previous => mergeMessages(previous, [toViewItem(message, role)]));
+      } else {
+        const response = await chatAPI.sendMessage(tripId, text.trim());
+        if (response.data?.message) {
+          setMessages(previous => mergeMessages(previous, [toViewItem(response.data.message, role)]));
+        }
       }
+      if (!textToSend) setInputText('');
+    } catch (error) {
+      setSendError('Message could not be sent. Check your connection and try again.');
+    } finally {
+      setSending(false);
     }
-
-    if (!textToSend) setInputText('');
   };
 
   const handleEdit = (m) => {
-    if (m.sender !== role || m.deleted) return;
+    if (!m.isOwn || m.deleted) return;
     setEditingId(m.id);
     setEditText(m.text);
   };
@@ -157,7 +164,7 @@ const InAppChat = ({ isOpen, onClose, tripId, driverName, socket, role = 'passen
     if (!text) return;
     try {
       const res = await chatAPI.editMessage(editingId, text);
-      if (res.data?.message) setMessages((prev) => mergeMessages(prev, [toViewItem(res.data.message)]));
+      if (res.data?.message) setMessages((prev) => mergeMessages(prev, [toViewItem(res.data.message, role)]));
       setEditingId(null);
     } catch (error) {
       window.alert('Could not edit the message. Please try again.');
@@ -165,11 +172,11 @@ const InAppChat = ({ isOpen, onClose, tripId, driverName, socket, role = 'passen
   };
 
   const handleDelete = async (m) => {
-    if (m.sender !== role || m.deleted) return;
+    if (!m.isOwn || m.deleted) return;
     if (!window.confirm('Delete this message?')) return;
     try {
       const res = await chatAPI.deleteMessage(m.id);
-      if (res.data?.message) setMessages((prev) => mergeMessages(prev, [toViewItem(res.data.message)]));
+      if (res.data?.message) setMessages((prev) => mergeMessages(prev, [toViewItem(res.data.message, role)]));
     } catch (error) {
       window.alert('Could not delete the message. Please try again.');
     }
@@ -177,12 +184,12 @@ const InAppChat = ({ isOpen, onClose, tripId, driverName, socket, role = 'passen
 
   return (
     <div className="chat-drawer-overlay">
-      <div className="chat-drawer">
+      <div className="chat-drawer" role="dialog" aria-modal="true" aria-label="Trip chat">
         <div className="chat-header">
           <div className="driver-chat-meta">
             <FaUser className="user-icon" />
             <div>
-              <strong>{driverName || 'Driver'}</strong>
+              <strong>{driverName || (role === 'driver' ? 'Passenger' : 'Driver')}</strong>
               <div className="chat-trip-line">
                 {statusLabel && <span className={`trip-status trip-status-${tripStatus}`}>{statusLabel}</span>}
                 {route && <span className="trip-route">{route}</span>}
@@ -196,7 +203,7 @@ const InAppChat = ({ isOpen, onClose, tripId, driverName, socket, role = 'passen
           <button className="close-btn" onClick={onClose}><FaTimes /></button>
         </div>
 
-        <div className="chat-body">
+        <div className="chat-body" ref={chatBodyRef}>
           {messages.map((m) => (
             <div key={m.id} className={`chat-bubble ${m.sender} ${m.deleted ? 'chat-deleted' : ''}`}>
               {editingId === m.id ? (
@@ -219,11 +226,11 @@ const InAppChat = ({ isOpen, onClose, tripId, driverName, socket, role = 'passen
                 <>
                   <p>{m.text}</p>
                   <span className="chat-time">
-                    {m.time}{m.edited ? ' • edited' : ''}
+                    {m.time}{m.isOwn && <span className="chat-delivery"> · ✓✓</span>}{m.edited ? ' · edited' : ''}
                   </span>
                 </>
               )}
-              {!m.deleted && m.sender === role && editingId !== m.id && (
+              {!m.deleted && m.isOwn && editingId !== m.id && (
                 <div className="chat-msg-actions">
                   <button onClick={() => handleEdit(m)} title="Edit"><FaEdit /></button>
                   <button onClick={() => handleDelete(m)} title="Delete"><FaTrashAlt /></button>
@@ -247,12 +254,18 @@ const InAppChat = ({ isOpen, onClose, tripId, driverName, socket, role = 'passen
             placeholder="Type message..."
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleSendMessage();
+              }
+            }}
           />
-          <button className="send-btn" onClick={() => handleSendMessage()}>
+          <button className="send-btn" onClick={() => handleSendMessage()} disabled={sending || !inputText.trim()} aria-label="Send message">
             <FaPaperPlane />
           </button>
         </div>
+        {sendError && <p className="chat-send-error" role="alert">{sendError}</p>}
       </div>
     </div>
   );

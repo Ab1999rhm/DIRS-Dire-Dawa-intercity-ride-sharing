@@ -14,6 +14,7 @@ const { confirmPaidBooking } = require('../../services/intercityBookingService')
 const { emitIntercitySeatUpdate, releaseExpiredHolds } = require('../../services/intercitySeatService');
 const { calculateScheduledIntercityFare } = require('../../services/scheduledIntercityPricingService');
 const { createNotification } = require('../../services/notificationService');
+const { notifyIntercityPaymentReceived } = require('../../services/intercityPaymentNotificationService');
 const Rating = require('../../models/Rating');
 const { getVehicleCategory, supportsRideType } = require('../../services/vehicleCategoryService');
 
@@ -296,7 +297,8 @@ exports.listMyBookings = asyncHandler(async (req, res) => {
   const bookings = await RideRequest.find({
     passenger: req.user._id,
     rideType: 'intercity',
-    vehicleTrip: { $ne: null }
+    vehicleTrip: { $ne: null },
+    passengerHistoryHiddenAt: null
   })
     .populate('vehicleTrip', 'departureCity destinationCity departureTerminal destinationTerminal departureTime estimatedArrivalTime vehicleType farePerSeat status capacity seats holdDurationMinutes')
     .populate('passenger', 'firstName lastName')
@@ -331,6 +333,44 @@ exports.listMyBookings = asyncHandler(async (req, res) => {
       };
     })
   });
+});
+
+exports.hideMyBookingHistory = asyncHandler(async (req, res) => {
+  const bookingIds = Array.isArray(req.body.bookingIds)
+    ? [...new Set(req.body.bookingIds.map(id => String(id)))]
+    : [];
+  if (!bookingIds.length || bookingIds.length > 100 || bookingIds.some(id => !mongoose.isValidObjectId(id))) {
+    return res.status(400).json({ error: 'Provide between 1 and 100 valid booking IDs' });
+  }
+
+  const bookings = await RideRequest.find({
+    _id: { $in: bookingIds },
+    passenger: req.user._id,
+    rideType: 'intercity',
+    vehicleTrip: { $ne: null },
+    passengerHistoryHiddenAt: null
+  }).populate('vehicleTrip', 'status');
+
+  if (bookings.length !== bookingIds.length) {
+    return res.status(404).json({ error: 'One or more bookings were not found' });
+  }
+
+  const canHide = bookings.every(booking => (
+    booking.refundStatus !== 'pending'
+    && (
+      ['expired', 'cancelled', 'refunded'].includes(booking.bookingStatus)
+      || ['completed', 'cancelled'].includes(booking.vehicleTrip?.status)
+    )
+  ));
+  if (!canHide) {
+    return res.status(409).json({ error: 'Only completed, cancelled, or expired bookings can be hidden' });
+  }
+
+  const result = await RideRequest.updateMany(
+    { _id: { $in: bookingIds }, passenger: req.user._id, passengerHistoryHiddenAt: null },
+    { $set: { passengerHistoryHiddenAt: new Date() } }
+  );
+  res.json({ hiddenCount: result.modifiedCount ?? result.nModified ?? 0 });
 });
 
 exports.listAdminBookings = asyncHandler(async (req, res) => {
@@ -671,6 +711,13 @@ exports.confirmBooking = asyncHandler(async (req, res) => {
       await payment.save();
       return res.status(409).json({ error: 'Seat hold expired during payment; wallet payment was reversed' });
     }
+    await notifyIntercityPaymentReceived({
+      passengerId: rideRequest.passenger,
+      driverId: trip.driver,
+      tripId: trip._id,
+      bookingCode: settled.booking.bookingCode,
+      amount: rideRequest.estimatedFare
+    });
     return res.json({ ticket: ticketPayload(settled.booking, trip, req.user) });
   }
 
@@ -696,6 +743,13 @@ exports.confirmBooking = asyncHandler(async (req, res) => {
         simulated: true
       });
     }
+    await notifyIntercityPaymentReceived({
+      passengerId: rideRequest.passenger,
+      driverId: trip.driver,
+      tripId: trip._id,
+      bookingCode: settled.booking.bookingCode,
+      amount: rideRequest.estimatedFare
+    });
     return res.json({
       ticket: ticketPayload(settled.booking, trip, req.user),
       simulated: true
@@ -777,6 +831,9 @@ exports.verifyTicket = asyncHandler(async (req, res) => {
   }
   const trip = await VehicleTrip.findById(rideRequest.vehicleTrip);
   if (!trip) return res.status(404).json({ error: 'Trip not found' });
+  if (req.body.tripId && String(req.body.tripId) !== String(trip._id)) {
+    return res.status(409).json({ error: 'This ticket belongs to a different trip' });
+  }
   if (trip.status === 'cancelled' || trip.status === 'completed') {
     return res.status(410).json({ error: 'Ticket is expired because this trip is no longer boarding' });
   }

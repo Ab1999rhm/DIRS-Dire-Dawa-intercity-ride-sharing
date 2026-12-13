@@ -34,6 +34,7 @@ router.get('/available', protect, authorize('driver'), rideController.getAvailab
 router.get('/shared-trips', protect, rideController.getSharedTrips);
 router.get('/intercity/trips', protect, intercityController.listScheduledTrips);
 router.get('/intercity/bookings', protect, authorize('passenger'), intercityController.listMyBookings);
+router.post('/intercity/bookings/history/hide', protect, authorize('passenger'), intercityController.hideMyBookingHistory);
 router.post('/intercity/price-quote', protect, authorize('admin'), intercityController.quoteScheduledTripFare);
 router.post('/intercity/trips', protect, authorize('admin'), intercityController.createScheduledTrip);
 router.put('/intercity/trips/:tripId', protect, authorize('admin'), intercityController.updateScheduledTrip);

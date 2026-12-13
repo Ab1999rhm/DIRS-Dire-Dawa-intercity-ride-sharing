@@ -93,44 +93,47 @@ const initializeSocket = (server) => {
     // Unified chat router: passenger web sends `send_chat`, passenger app sends
     // `send_chat_message`, driver app sends `trip_message`. All route by tripId to the
     // ACTUAL driver and passenger of that trip (never a default/other driver).
-    const routeChatMessage = async (data) => {
+    const routeChatMessage = async (data, acknowledge) => {
+      const reply = typeof acknowledge === 'function' ? acknowledge : () => {};
       try {
         const tripId = data?.tripId;
         const text = String(data?.message || data?.text || '').trim();
-        if (!tripId || !text) return;
+        if (!tripId || !text) {
+          reply({ error: 'Trip and message are required' });
+          return;
+        }
 
         const trip = await Trip.findById(tripId).populate('driver', 'user').lean();
-        if (!trip) return;
+        if (!trip) {
+          reply({ error: 'Trip not found' });
+          return;
+        }
 
         const passengerUserId = trip.passenger?.toString();
         const driverUserId = trip.driver?.user?.toString();
+        if (![passengerUserId, driverUserId].includes(String(socket.userId))) {
+          reply({ error: 'Not authorized for this trip chat' });
+          return;
+        }
 
-        const msg = {
-          tripId,
-          text,
-          senderId: socket.userId,
+        const savedMessage = await ChatMessage.create({
+          trip: trip._id,
+          sender: socket.userId,
           senderRole: socket.userRole,
-          timestamp: new Date().toISOString()
+          text
+        });
+        const msg = {
+          id: savedMessage._id.toString(),
+          tripId: String(tripId),
+          senderId: String(socket.userId),
+          senderRole: socket.userRole,
+          text: savedMessage.text,
+          timestamp: savedMessage.createdAt.toISOString()
         };
 
-        const toDriver = driverUserId && driverUserId !== socket.userId;
-        const toPassenger = passengerUserId && passengerUserId !== socket.userId;
-
-        // Driver app listens on `trip_message`; passenger apps listen on `chat_message`.
-        if (toDriver) io.to(`user_${driverUserId}`).emit('trip_message', msg);
-        if (toPassenger) io.to(`user_${passengerUserId}`).emit('chat_message', msg);
-
-        // Persist so history survives page switches / reloads.
-        try {
-          await ChatMessage.create({
-            trip: trip._id,
-            sender: socket.userId,
-            senderRole: socket.userRole,
-            text
-          });
-        } catch (saveError) {
-          logger.error('Chat persistence error', { error: saveError.message });
-        }
+        if (driverUserId) io.to(`user_${driverUserId}`).emit('trip_message', msg);
+        if (passengerUserId) io.to(`user_${passengerUserId}`).emit('chat_message', msg);
+        reply({ message: msg });
 
         logger.info('Chat message routed', {
           tripId,
@@ -141,6 +144,7 @@ const initializeSocket = (server) => {
         });
       } catch (error) {
         logger.error('Chat routing error', { error: error.message });
+        reply({ error: 'Unable to send message. Please try again.' });
       }
     };
 

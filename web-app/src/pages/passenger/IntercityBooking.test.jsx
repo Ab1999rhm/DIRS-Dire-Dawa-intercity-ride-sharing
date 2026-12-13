@@ -1,6 +1,6 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import IntercityBooking from './IntercityBooking';
+import IntercityBooking, { collapseExpiredUnpaidIntercityBookings } from './IntercityBooking';
 import { ridesAPI } from '../../services/api';
 
 jest.mock('../../context/AuthContext', () => ({
@@ -11,7 +11,8 @@ jest.mock('../../services/api', () => ({
   ridesAPI: {
     getIntercityTrips: jest.fn(),
     getMyIntercityBookings: jest.fn(),
-    reserveIntercitySeats: jest.fn()
+    reserveIntercitySeats: jest.fn(),
+    hideIntercityBookingHistory: jest.fn()
   }
 }));
 
@@ -39,7 +40,9 @@ const renderBookingPage = async (booking, trips = []) => {
   document.body.appendChild(container);
   const root = createRoot(container);
   ridesAPI.getIntercityTrips.mockResolvedValue({ data: { trips } });
-  ridesAPI.getMyIntercityBookings.mockResolvedValue({ data: { bookings: booking ? [booking] : [] } });
+  ridesAPI.getMyIntercityBookings.mockResolvedValue({
+    data: { bookings: Array.isArray(booking) ? booking : booking ? [booking] : [] }
+  });
 
   await act(async () => {
     root.render(<IntercityBooking destinationCity="Harar" />);
@@ -122,6 +125,52 @@ describe('IntercityBooking payment recovery', () => {
 
     expect(ridesAPI.reserveIntercitySeats).toHaveBeenCalledWith('trip-id', ['1A']);
     expect(view.container.textContent).toContain('Pay 300 ETB');
+    view.cleanup();
+  });
+
+  test('groups repeated expired unpaid holds for the same trip and keeps the newest attempt', async () => {
+    const olderBooking = createBooking(null);
+    olderBooking._id = 'older-booking';
+    olderBooking.bookingStatus = 'expired';
+    olderBooking.createdAt = new Date(Date.now() - 60000).toISOString();
+    const newerBooking = {
+      ...olderBooking,
+      _id: 'newer-booking',
+      selectedSeats: ['2B', '4B', '3A'],
+      createdAt: new Date().toISOString()
+    };
+
+    const collapsed = collapseExpiredUnpaidIntercityBookings([olderBooking, newerBooking]);
+    expect(collapsed).toHaveLength(1);
+    expect(collapsed[0].groupedCount).toBe(2);
+    expect(collapsed[0].bookings.map(booking => booking._id).sort()).toEqual(['newer-booking', 'older-booking']);
+    expect(collapsed[0].booking._id).toBe('newer-booking');
+
+    const view = await renderBookingPage([olderBooking, newerBooking]);
+    expect(view.container.querySelectorAll('.intercity-booking-card')).toHaveLength(1);
+    expect(view.container.textContent).toContain('2 expired unpaid attempts for this trip');
+    expect(view.container.textContent).toContain('Seats: 2B, 4B, 3A');
+    view.cleanup();
+  });
+
+  test('hides an expired booking from passenger history without deleting its record', async () => {
+    const booking = createBooking(null);
+    booking.bookingStatus = 'expired';
+    booking._id = 'expired-booking';
+    ridesAPI.hideIntercityBookingHistory.mockResolvedValue({ data: { hiddenCount: 1 } });
+    const view = await renderBookingPage(booking);
+
+    const hideButton = [...view.container.querySelectorAll('button')]
+      .find(button => button.textContent.includes('Hide'));
+    expect(hideButton).toBeTruthy();
+
+    await act(async () => {
+      hideButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+    });
+
+    expect(ridesAPI.hideIntercityBookingHistory).toHaveBeenCalledWith(['expired-booking']);
+    expect(view.container.querySelector('.intercity-booking-card')).toBeNull();
     view.cleanup();
   });
 

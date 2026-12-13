@@ -957,6 +957,34 @@
   flex-direction: column;
   gap: 12px;
 }
+.driver-scanner-launcher {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 16px;
+}
+.driver-scanner-launcher__route {
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+.driver-scanner-launcher select {
+  width: min(100%, 420px);
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-light, #e2e8f0);
+  border-radius: 9px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+}
+.driver-scanner-launcher__button {
+  width: min(100%, 320px);
+  min-height: 46px;
+  justify-content: center;
+}
 .driver-trip-item {
   animation: slideUp 0.4s ease;
   transition: all 0.2s ease;
@@ -993,10 +1021,22 @@
 }
 .driver-trip-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding-top: 10px;
   border-top: 1px solid var(--border-light, #e2e8f0);
+}
+.driver-trip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.driver-trip-actions .driver-chat-btn {
+  min-height: 38px;
+  justify-content: center;
 }
 .driver-trip-fare {
   font-weight: 700;
@@ -1067,6 +1107,18 @@
 .driver-trip-meta .driver-chat-btn:disabled {
   cursor: not-allowed;
   opacity: 0.55;
+}
+
+@media (max-width: 600px) {
+  .driver-trip-actions {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-left: 0;
+  }
+  .driver-trip-actions .driver-trip-scan-btn {
+    grid-column: 1 / -1;
+  }
 }
 
 .driver-ticket-scanner {
@@ -1240,6 +1292,10 @@
 .driver-ticket-scanner__result.is-error {
   background: #fee2e2;
   color: #991b1b;
+}
+.driver-ticket-scanner__resume {
+  width: 100%;
+  min-height: 44px;
 }
 
 .driver-pagination {

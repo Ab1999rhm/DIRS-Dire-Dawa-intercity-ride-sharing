@@ -58,6 +58,11 @@ class SoundService {
         this.playTone(880, 0.1);
         setTimeout(() => this.playTone(1100, 0.1), 100);
         break;
+      case 'payment-success':
+        this.playTone(659, 0.12);
+        setTimeout(() => this.playTone(784, 0.12), 130);
+        setTimeout(() => this.playTone(1047, 0.24), 260);
+        break;
       default:
         this.playTone(800, 0.15);
     }

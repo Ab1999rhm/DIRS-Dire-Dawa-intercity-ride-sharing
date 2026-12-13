@@ -492,3 +492,107 @@
 [data-theme="dark"] .bottom-nav-item:hover {
   color: var(--primary, #f6ad55);
 }
+
+@media (min-width: 769px) {
+  .app-main .passenger-page,
+  .app-main .driver-page,
+  .app-main .admin-page {
+    width: 100%;
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 28px clamp(24px, 3.2vw, 48px) 40px;
+    color: var(--text);
+    line-height: 1.5;
+  }
+
+  .app-main .passenger-page .btn,
+  .app-main .driver-page .btn,
+  .app-main .admin-page .btn,
+  .app-main .admin-page .admin-icon-btn {
+    min-height: 42px;
+  }
+
+  .app-main .passenger-logo-bar,
+  .app-main .driver-logo-bar,
+  .app-main .admin-logo-bar {
+    max-width: 640px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+}
+
+.app-main .passenger-page .passenger-greeting,
+.app-main .driver-page .page-title,
+.app-main .admin-page .admin-greeting {
+  font-size: clamp(20px, 2vw, 28px);
+  line-height: 1.25;
+}
+
+@media (max-width: 768px) {
+  .app-main .passenger-page .passenger-greeting,
+  .app-main .driver-page .page-title,
+  .app-main .admin-page .admin-greeting {
+    font-size: clamp(20px, 5vw, 28px);
+  }
+}
+
+@media (max-width: 768px) {
+  .app-main .passenger-page,
+  .app-main .driver-page,
+  .app-main .admin-page {
+    width: 100%;
+    max-width: 100%;
+    padding: 16px 12px calc(96px + env(safe-area-inset-bottom, 0px));
+    color: var(--text);
+    line-height: 1.5;
+  }
+
+  .app-main .passenger-page .btn,
+  .app-main .driver-page .btn,
+  .app-main .admin-page .btn,
+  .app-main .admin-page .admin-icon-btn,
+  .app-main .driver-page .tab {
+    min-height: 42px;
+  }
+
+  .app-main .passenger-page input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]),
+  .app-main .passenger-page select,
+  .app-main .passenger-page textarea,
+  .app-main .driver-page input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]),
+  .app-main .driver-page select,
+  .app-main .driver-page textarea,
+  .app-main .admin-page input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]),
+  .app-main .admin-page select,
+  .app-main .admin-page textarea {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .app-main .passenger-page h1,
+  .app-main .driver-page .page-title,
+  .app-main .admin-page .admin-greeting {
+    font-size: clamp(20px, 5vw, 28px);
+    line-height: 1.25;
+  }
+
+  .app-main .driver-page .tabs {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .app-main .driver-page .tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .app-main .admin-page .admin-header {
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .app-main .admin-page .admin-header-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}

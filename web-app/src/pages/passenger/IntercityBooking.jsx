@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QRCodeCanvas } from 'qrcode.react';
-import { FaBus, FaCalendarAlt, FaChair, FaMapMarkerAlt, FaStar, FaTicketAlt, FaTimes } from 'react-icons/fa';
+import { FaBus, FaCalendarAlt, FaChair, FaMapMarkerAlt, FaStar, FaTicketAlt, FaTimes, FaTrashAlt } from 'react-icons/fa';
 import { jsPDF } from 'jspdf';
 import { ridesAPI } from '../../services/api';
 import Modal from '../../components/common/Modal';
@@ -51,6 +51,40 @@ const getVehiclePhotoSources = (vehicle, tripPhoto) => {
   }))];
 };
 
+export const collapseExpiredUnpaidIntercityBookings = (bookings, now = Date.now()) => {
+  const visibleBookings = [];
+  const expiredByTrip = new Map();
+
+  bookings.forEach((booking) => {
+    const holdExpired = booking.bookingStatus === 'expired'
+      || (booking.bookingStatus === 'reserved'
+        && booking.holdExpiresAt
+        && new Date(booking.holdExpiresAt).getTime() <= now);
+    const isExpiredUnpaid = holdExpired && ['unpaid', 'failed'].includes(booking.paymentStatus);
+    if (!isExpiredUnpaid) {
+      visibleBookings.push({ booking, bookings: [booking], groupedCount: 1 });
+      return;
+    }
+
+    const key = booking.trip?._id ? `trip:${booking.trip._id}` : `booking:${booking._id}`;
+    const existing = expiredByTrip.get(key);
+    if (existing) {
+      existing.groupedCount += 1;
+      existing.bookings.push(booking);
+      if (new Date(booking.createdAt).getTime() > new Date(existing.booking.createdAt).getTime()) {
+        existing.booking = booking;
+      }
+      return;
+    }
+
+    const group = { booking, bookings: [booking], groupedCount: 1 };
+    expiredByTrip.set(key, group);
+    visibleBookings.push(group);
+  });
+
+  return visibleBookings;
+};
+
 const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' }) => {
   const { socket } = useAuth();
   const [trips, setTrips] = useState([]);
@@ -60,6 +94,7 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
   const [reservation, setReservation] = useState(null);
   const [ticket, setTicket] = useState(null);
   const [bookings, setBookings] = useState([]);
+  const [hidingBookingIds, setHidingBookingIds] = useState([]);
   const [paymentChecking, setPaymentChecking] = useState(false);
   const [error, setError] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('chapa');
@@ -198,6 +233,10 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
     () => seatLayout(selectedTrip?.capacity || 16),
     [selectedTrip]
   );
+  const displayedBookings = useMemo(
+    () => collapseExpiredUnpaidIntercityBookings(bookings, currentTime),
+    [bookings, currentTime]
+  );
 
   const reserve = async () => {
     if (!selectedSeats.length) return;
@@ -302,6 +341,19 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
       await loadTrips();
     } catch (err) {
       setError(err.response?.data?.error || 'Unable to cancel booking');
+    }
+  };
+
+  const hideBookingHistory = async (bookingIds) => {
+    setHidingBookingIds(bookingIds);
+    try {
+      await ridesAPI.hideIntercityBookingHistory(bookingIds);
+      const hidden = new Set(bookingIds.map(String));
+      setBookings(previous => previous.filter(booking => !hidden.has(String(booking._id))));
+    } catch (err) {
+      setError(err.response?.data?.error || 'Unable to hide booking history');
+    } finally {
+      setHidingBookingIds([]);
     }
   };
 
@@ -444,7 +496,7 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
 
       <h2 className="intercity-bookings-title">My Intercity Bookings</h2>
       <div className="intercity-bookings-list">
-        {bookings.map(booking => {
+        {displayedBookings.map(({ booking, bookings: groupedBookings, groupedCount }) => {
           const holdActive = booking.holdExpiresAt && new Date(booking.holdExpiresAt).getTime() > currentTime;
           const holdExpired = booking.bookingStatus === 'expired'
             || (booking.bookingStatus === 'reserved' && booking.holdExpiresAt && !holdActive);
@@ -456,6 +508,14 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
             && ['scheduled', 'boarding'].includes(booking.trip?.status)
             && new Date(booking.trip.departureTime).getTime() > currentTime
             && booking.trip.seats?.some(seat => seat.status === 'available');
+          const canHideHistory = booking.refundStatus !== 'pending'
+            && !['pending', 'processing'].includes(booking.paymentStatus)
+            && (
+              ['expired', 'cancelled', 'refunded'].includes(booking.bookingStatus)
+              || ['completed', 'cancelled'].includes(booking.trip?.status)
+            );
+          const bookingIds = groupedBookings.map(item => String(item._id));
+          const isHiding = bookingIds.some(id => hidingBookingIds.includes(id));
           return (
             <article className="intercity-booking-card" key={booking._id}>
               <strong className="intercity-booking-route">{booking.trip?.departureCity} → {booking.trip?.destinationCity}</strong>
@@ -472,6 +532,9 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
                 )}
                 {booking.bookingStatus === 'expired' && ['unpaid', 'failed'].includes(booking.paymentStatus) && (
                   <span className="intercity-hold-expired">Seat hold expired; the seats have been released.</span>
+                )}
+                {groupedCount > 1 && (
+                  <span>{groupedCount} expired unpaid attempts for this trip are grouped here; showing the latest seats.</span>
                 )}
                 {booking.refundStatus === 'pending' && <span className="intercity-refund-note">Refund: {booking.refundAmount} ETB pending admin processing</span>}
               </div>
@@ -516,6 +579,16 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
                 {['reserved', 'confirmed'].includes(booking.bookingStatus) && (
                   <button className="btn btn-ghost btn-sm" onClick={() => cancelBooking(booking._id)}>
                     <FaTimes /> Cancel Booking
+                  </button>
+                )}
+                {canHideHistory && (
+                  <button
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => hideBookingHistory(bookingIds)}
+                    disabled={isHiding}
+                    aria-label="Hide booking from history"
+                  >
+                    <FaTrashAlt /> {isHiding ? 'Hiding…' : 'Hide'}
                   </button>
                 )}
               </div>

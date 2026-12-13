@@ -70,24 +70,26 @@ export const AuthProvider = ({ children }) => {
     });
 
     newSocket.on('notification', (data) => {
-      soundService.play('notification');
       // New shape: { notification, unreadCount }; old shape: { type, title, body }
       if (data?.notification) {
+        const isPaymentSuccess = data.notification.type === 'intercity_payment_received';
+        soundService.play(isPaymentSuccess ? 'payment-success' : 'notification');
         setNotifications(prev => {
           const next = [{ ...data.notification, _key: data.notification._id }, ...prev];
           return next.slice(0, 100);
         });
         if (typeof data.unreadCount === 'number') setUnreadCount(data.unreadCount);
         else setUnreadCount(prev => prev + 1);
-        if (data.notification.type === 'intercity_trip_reminder') {
+        if (isPaymentSuccess || data.notification.type === 'intercity_trip_reminder') {
           window.dispatchEvent(new CustomEvent('app-toast', {
             detail: {
               message: `${data.notification.title}: ${data.notification.message}`,
-              type: 'info'
+              type: isPaymentSuccess ? 'success' : 'info'
             }
           }));
         }
       } else if (data?.title || data?.body) {
+        soundService.play('notification');
         setNotifications(prev => [{ ...data, _key: `push-${Date.now()}` }, ...prev].slice(0, 100));
         setUnreadCount(prev => prev + 1);
       }
@@ -150,6 +152,7 @@ export const AuthProvider = ({ children }) => {
 
     const handleIncomingMessage = (msg) => {
       if (!msg?.tripId) return;
+      if (String(msg.senderId) === String((userData || user)?._id)) return;
       soundService.play('chat-message');
       setChatUnread(prev => ({ ...prev, [msg.tripId]: (prev[msg.tripId] || 0) + 1 }));
       window.dispatchEvent(new CustomEvent('app-toast', {

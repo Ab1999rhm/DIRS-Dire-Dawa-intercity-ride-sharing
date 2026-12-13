@@ -180,6 +180,10 @@ const rideRequestSchema = new mongoose.Schema({
     default: null
   },
   cancelledAt: Date,
+  passengerHistoryHiddenAt: {
+    type: Date,
+    default: null
+  },
   expiresAt: {
     type: Date,
     default: function () {

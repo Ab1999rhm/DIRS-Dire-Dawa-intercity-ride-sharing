@@ -78,6 +78,9 @@ const DriverTrips = () => {
   const [selectedTrip, setSelectedTrip] = useState(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [showScanner, setShowScanner] = useState(false);
+  const [scannerTrip, setScannerTrip] = useState(null);
+  const [scannerAttempt, setScannerAttempt] = useState(0);
+  const [scanTripId, setScanTripId] = useState('');
   const [ticketCode, setTicketCode] = useState('');
   const [scanResult, setScanResult] = useState(null);
   const [scannerReady, setScannerReady] = useState(false);
@@ -93,6 +96,7 @@ const DriverTrips = () => {
 
   const tabs = [
     { id: 'all', label: t('driver.all') },
+    { id: 'pending', label: t('driver.pending') === 'driver.pending' ? 'Pending' : t('driver.pending') },
     { id: 'completed', label: t('driver.completed') },
     { id: 'cancelled', label: t('driver.cancelled') }
   ];
@@ -189,6 +193,14 @@ const DriverTrips = () => {
     const bActive = ACTIVE_STATUSES.includes(b.status) ? 0 : 1;
     return aActive - bActive || new Date(b.createdAt) - new Date(a.createdAt);
   });
+  const scannableTrips = trips.filter(trip => (
+    trip.isVehicleTrip
+    && trip.rideType === 'intercity'
+    && ['scheduled', 'boarding'].includes(trip.status)
+  ));
+  const selectedScanTrip = scannableTrips.length === 1
+    ? scannableTrips[0]
+    : scannableTrips.find(trip => trip._id === scanTripId);
   const totalPages = Math.max(1, Math.ceil(sortedTrips.length / PAGE_SIZE));
   const pagedTrips = sortedTrips.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
@@ -197,15 +209,19 @@ const DriverTrips = () => {
     if (!value) return;
     setVerifyingTicket(true);
     try {
-      const response = await ridesAPI.verifyIntercityTicket({ bookingCode: value });
+      const request = { bookingCode: value };
+      if (scannerTrip?._id) request.tripId = scannerTrip._id;
+      const response = await ridesAPI.verifyIntercityTicket(request);
       setScanResult({ success: true, ...response.data });
+      setScannerStatus('Ticket checked in. Scan the next ticket or close the scanner.');
       setTicketCode('');
     } catch (err) {
       setScanResult({ success: false, message: err.response?.data?.error || 'Invalid or expired ticket' });
+      setScannerStatus('Ticket not accepted. Resume the camera to try again.');
     } finally {
       setVerifyingTicket(false);
     }
-  }, []);
+  }, [scannerTrip]);
 
   const startIntercityTrip = async (tripId) => {
     setTripActionId(tripId);
@@ -233,7 +249,7 @@ const DriverTrips = () => {
 
   const scanTicketImage = async (file) => {
     if (!file) return;
-    stopScanner();
+    stopScanner('Reading ticket image…');
     const imageUrl = URL.createObjectURL(file);
     setScanResult(null);
     setVerifyingTicket(true);
@@ -250,15 +266,17 @@ const DriverTrips = () => {
     }
   };
 
-  const stopScanner = useCallback(() => {
+  const stopScanner = useCallback((status = 'Camera paused') => {
     scannerSessionRef.current += 1;
     scannerControlsRef.current?.stop();
     scannerControlsRef.current = null;
     setScannerReady(false);
-    setScannerStatus('Camera paused');
+    setScannerStatus(status);
   }, []);
 
-  const startScanner = () => {
+  const startScanner = (trip) => {
+    setScannerTrip(trip);
+    setScannerAttempt((current) => current + 1);
     setScanResult(null);
     setScannerReady(false);
     setScannerStatus('Requesting camera access…');
@@ -288,7 +306,7 @@ const DriverTrips = () => {
         if (!result || scanHandled || scannerSessionRef.current !== sessionId) return;
         scanHandled = true;
         controls.stop();
-        stopScanner();
+        stopScanner('Checking scanned ticket…');
         verifyTicket(result.getText());
       }
     ).then(controls => {
@@ -318,15 +336,12 @@ const DriverTrips = () => {
       scannerControlsRef.current = null;
       setScannerReady(false);
     };
-  }, [showScanner, stopScanner, verifyTicket]);
+  }, [showScanner, scannerAttempt, stopScanner, verifyTicket]);
 
   if (loading) {
     return (
       <div className="driver-page">
         <h1 className="page-title">{t('driver.myTrips')}</h1>
-        <button className="btn btn-primary" onClick={startScanner} style={{ marginBottom: 12 }}>
-          <FaQrcode /> Scan Boarding Ticket
-        </button>
         <div className="driver-trips-list">
           {[1, 2, 3].map(i => (
             <div key={i} className="skeleton-card" />
@@ -339,9 +354,37 @@ const DriverTrips = () => {
   return (
     <div className="driver-page">
       <h1 className="page-title">{t('driver.myTrips')}</h1>
-      <button className="btn btn-primary" onClick={startScanner} style={{ marginBottom: 12 }}>
-        <FaQrcode /> Scan Boarding Ticket
-      </button>
+      {scannableTrips.length > 0 && (
+        <div className="driver-scanner-launcher">
+          {scannableTrips.length > 1 && (
+            <select
+              aria-label="Select intercity trip to scan"
+              value={selectedScanTrip?._id || ''}
+              onChange={event => setScanTripId(event.target.value)}
+            >
+              <option value="">Select a trip to scan</option>
+              {scannableTrips.map(trip => (
+                <option key={trip._id} value={trip._id}>
+                  {trip.pickupLocation?.address || 'Dire Dawa'} → {trip.dropoffLocation?.address || 'Destination'}
+                </option>
+              ))}
+            </select>
+          )}
+          {scannableTrips.length === 1 && (
+            <span className="driver-scanner-launcher__route">
+              {scannableTrips[0].pickupLocation?.address || 'Dire Dawa'} → {scannableTrips[0].dropoffLocation?.address || 'Destination'}
+            </span>
+          )}
+          <button
+            type="button"
+            className="btn btn-primary driver-scanner-launcher__button"
+            disabled={!selectedScanTrip}
+            onClick={() => startScanner(selectedScanTrip)}
+          >
+            <FaQrcode /> Scan Boarding Ticket
+          </button>
+        </div>
+      )}
 
       <div className="tabs">
         {tabs.map(tab => (
@@ -405,34 +448,35 @@ const DriverTrips = () => {
                 <span className={`status-badge ${trip.status}`}>
                   {formatTripStatus(trip.status)}
                 </span>
-                <button
-                  className="driver-chat-btn"
-                  onClick={(e) => { e.stopPropagation(); setSelectedTrip(trip); setShowDetailModal(true); }}
-                  style={{ marginLeft: 'auto' }}
-                >
-                  <FaEye /> Details
-                </button>
-                {trip.isVehicleTrip && trip.rideType === 'intercity' && trip.status === 'boarding' && (
+                <div className="driver-trip-actions">
                   <button
                     className="driver-chat-btn"
-                    disabled={!canStartTrip || tripActionId === trip._id}
-                    onClick={() => startIntercityTrip(trip._id)}
+                    onClick={(e) => { e.stopPropagation(); setSelectedTrip(trip); setShowDetailModal(true); }}
                   >
-                    {tripActionId === trip._id ? 'Starting…' : 'Start Trip'}
+                    <FaEye /> Details
                   </button>
-                )}
-                {trip.isVehicleTrip && trip.rideType === 'intercity' && trip.status === 'in_progress' && (
-                  <button className="driver-chat-btn" onClick={() => completeIntercityTrip(trip._id)}>Complete Trip</button>
-                )}
-                <button
-                  className="driver-chat-btn"
-                  onClick={() => setChatTrip(trip)}
-                >
-                  <FaComment /> Chat
-                  {chatUnread[trip._id] > 0 && (
-                    <span className="chat-unread-badge" style={{ position: 'absolute', top: -6, right: -6 }}>{chatUnread[trip._id]}</span>
+                  {trip.isVehicleTrip && trip.rideType === 'intercity' && trip.status === 'boarding' && canStartTrip && (
+                    <button
+                      className="driver-chat-btn"
+                      disabled={tripActionId === trip._id}
+                      onClick={() => startIntercityTrip(trip._id)}
+                    >
+                      {tripActionId === trip._id ? 'Starting…' : 'Start Trip'}
+                    </button>
                   )}
-                </button>
+                  {trip.isVehicleTrip && trip.rideType === 'intercity' && trip.status === 'in_progress' && (
+                    <button className="driver-chat-btn" onClick={() => completeIntercityTrip(trip._id)}>Complete Trip</button>
+                  )}
+                  <button
+                    className="driver-chat-btn"
+                    onClick={() => setChatTrip(trip)}
+                  >
+                    <FaComment /> Chat
+                    {chatUnread[trip._id] > 0 && (
+                      <span className="chat-unread-badge" style={{ position: 'absolute', top: -6, right: -6 }}>{chatUnread[trip._id]}</span>
+                    )}
+                  </button>
+                </div>
               </div>
               {trip.isVehicleTrip && trip.rideType === 'intercity' && trip.status === 'scheduled' && (
                 <p className="driver-intercity-trip-guidance">
@@ -516,7 +560,11 @@ const DriverTrips = () => {
         />
       )}
 
-      <Modal isOpen={showScanner} onClose={() => { stopScanner(); setShowScanner(false); }} title="Verify Boarding Ticket">
+      <Modal
+        isOpen={showScanner}
+        onClose={() => { stopScanner(); setShowScanner(false); setScannerTrip(null); }}
+        title={`Scan ticket${scannerTrip?.dropoffLocation?.address ? ` · ${scannerTrip.dropoffLocation.address}` : ''}`}
+      >
         <div className="driver-ticket-scanner">
           <div className="driver-ticket-scanner__viewport">
             <video ref={videoRef} autoPlay muted playsInline />
@@ -552,7 +600,7 @@ const DriverTrips = () => {
                 onChange={event => setTicketCode(event.target.value)}
                 onKeyDown={event => {
                   if (event.key === 'Enter' && ticketCode.trim() && !verifyingTicket) {
-                    stopScanner();
+                    stopScanner('Checking booking code…');
                     verifyTicket(ticketCode);
                   }
                 }}
@@ -562,7 +610,7 @@ const DriverTrips = () => {
                 className="btn btn-primary"
                 disabled={!ticketCode.trim() || verifyingTicket}
                 onClick={() => {
-                  stopScanner();
+                  stopScanner('Checking booking code…');
                   verifyTicket(ticketCode);
                 }}
               >
@@ -575,6 +623,15 @@ const DriverTrips = () => {
               {scanResult.success && <FaCheckCircle />}
               <span>{scanResult.success ? 'Ticket valid. Passenger checked in.' : scanResult.message}</span>
             </div>
+          )}
+          {!scannerReady && !verifyingTicket && scannerTrip && (
+            <button
+              type="button"
+              className="btn btn-primary driver-ticket-scanner__resume"
+              onClick={() => startScanner(scannerTrip)}
+            >
+              {scanResult?.success ? 'Scan next ticket' : 'Resume camera'}
+            </button>
           )}
         </div>
       </Modal>

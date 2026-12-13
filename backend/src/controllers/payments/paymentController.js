@@ -8,6 +8,7 @@ const {
   getPlatformTaxSettings
 } = require('../../services/pricingService');
 const { notifyRideUpdate } = require('../../services/notificationService');
+const { notifyIntercityPaymentReceived } = require('../../services/intercityPaymentNotificationService');
 const { getIO } = require('../../sockets/socketManager');
 const axios = require('axios');
 const crypto = require('crypto');
@@ -965,7 +966,10 @@ const settleChapaPayment = async (payment, verification) => {
           rideRequestId: rideRequest._id
         });
       } else if (completedPayment && settlement?.booking?.bookingCode) {
-        await notifyRideUpdate(rideRequest.passenger, 'payment_received', {
+        const vehicleTrip = await VehicleTrip.findById(payment.vehicleTrip).select('driver');
+        await notifyIntercityPaymentReceived({
+          passengerId: rideRequest.passenger,
+          driverId: vehicleTrip?.driver,
           tripId: payment.vehicleTrip,
           bookingCode: settlement.booking.bookingCode,
           amount: payment.amount
