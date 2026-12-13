@@ -493,49 +493,6 @@
   color: var(--primary, #f6ad55);
 }
 
-@media (min-width: 769px) {
-  .app-main .passenger-page,
-  .app-main .driver-page,
-  .app-main .admin-page {
-    width: 100%;
-    max-width: 1440px;
-    margin: 0 auto;
-    padding: 28px clamp(24px, 3.2vw, 48px) 40px;
-    color: var(--text);
-    line-height: 1.5;
-  }
-
-  .app-main .passenger-page .btn,
-  .app-main .driver-page .btn,
-  .app-main .admin-page .btn,
-  .app-main .admin-page .admin-icon-btn {
-    min-height: 42px;
-  }
-
-  .app-main .passenger-logo-bar,
-  .app-main .driver-logo-bar,
-  .app-main .admin-logo-bar {
-    max-width: 640px;
-    margin-left: auto;
-    margin-right: auto;
-  }
-}
-
-.app-main .passenger-page .passenger-greeting,
-.app-main .driver-page .page-title,
-.app-main .admin-page .admin-greeting {
-  font-size: clamp(20px, 2vw, 28px);
-  line-height: 1.25;
-}
-
-@media (max-width: 768px) {
-  .app-main .passenger-page .passenger-greeting,
-  .app-main .driver-page .page-title,
-  .app-main .admin-page .admin-greeting {
-    font-size: clamp(20px, 5vw, 28px);
-  }
-}
-
 @media (max-width: 768px) {
   .app-main .passenger-page,
   .app-main .driver-page,

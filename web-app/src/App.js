@@ -8,6 +8,7 @@ import ErrorBoundary from './components/common/ErrorBoundary';
 import NetworkStatus from './components/common/NetworkStatus';
 import PWAInstallPrompt from './components/common/PWAInstallPrompt';
 import offlineService from './services/offlineService';
+import './styles/pages.css';
 
 const PassengerBottomNav = React.lazy(() => import('./components/layout/PassengerBottomNav'));
 const DriverBottomNav = React.lazy(() => import('./components/layout/DriverBottomNav'));
