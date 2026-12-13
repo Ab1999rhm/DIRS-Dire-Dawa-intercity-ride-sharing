@@ -158,6 +158,8 @@ const SystemConfiguration = () => {
   const [activeTab, setActiveTab] = useState(() => searchParams.get('tab') === 'vehicles' ? 'vehicles' : 'tariff');
   const [vehicleView, setVehicleView] = useState(() => searchParams.get('view') === 'fleet' ? 'fleet' : 'categories');
   const [showFleetVehicleForm, setShowFleetVehicleForm] = useState(false);
+  const [editingFleetVehicleId, setEditingFleetVehicleId] = useState(null);
+  const [deletingFleetVehicleId, setDeletingFleetVehicleId] = useState(null);
   const [fleetVehicle, setFleetVehicle] = useState(createEmptyFleetVehicle);
   const [fleetVehicleError, setFleetVehicleError] = useState('');
   const [savingFleetVehicle, setSavingFleetVehicle] = useState(false);
@@ -217,10 +219,12 @@ const SystemConfiguration = () => {
       ]);
       setTariffs(pricingRes?.data?.configs || []);
       setServiceAreas(zonesRes?.data?.zones || []);
-      setVehicleCategories(vehiclesRes?.data?.categories || []);
-      setAvailableVehicleCategories(
-        availableVehiclesRes?.data?.categories || vehiclesRes?.data?.categories || []
-      );
+      const configuredCategories = vehiclesRes?.data?.categories || [];
+      const availableCategories = availableVehiclesRes?.data?.categories || configuredCategories;
+      const categoriesByName = new Map(availableCategories.map((category) => [category.name, category]));
+      configuredCategories.forEach((category) => categoriesByName.set(category.name, category));
+      setVehicleCategories(Array.from(categoriesByName.values()));
+      setAvailableVehicleCategories(availableCategories);
       setFleetVehicles(fleetRes?.data?.vehicles || []);
       setDrivers(driversRes?.data?.drivers || []);
       setPlatformSettings(platformRes?.data?.settings || null);
@@ -255,24 +259,55 @@ const SystemConfiguration = () => {
       vehicleType: category.name,
       capacity: Number(category.capacity?.passengers) || 4
     });
+    setEditingFleetVehicleId(null);
     setFleetVehicleError('');
     setShowFleetVehicleForm(true);
   };
 
-  const registerFleetVehicle = async (event) => {
+  const openFleetVehicleEdit = (vehicle) => {
+    setFleetVehicle({
+      vehicleType: vehicle.vehicleType,
+      serviceType: vehicle.serviceType || 'both',
+      make: vehicle.make || '',
+      model: vehicle.model || '',
+      year: Number(vehicle.year) || new Date().getFullYear(),
+      color: vehicle.color || '',
+      plateNumber: vehicle.plateNumber || '',
+      capacity: Number(vehicle.capacity) || 1,
+      driver: vehicle.driver?._id || vehicle.driver || '',
+      photosText: (vehicle.photos?.length ? vehicle.photos : [vehicle.vehiclePhoto])
+        .filter(Boolean)
+        .join('\n')
+    });
+    setEditingFleetVehicleId(vehicle._id);
+    setFleetVehicleError('');
+    setShowFleetVehicleForm(true);
+  };
+
+  const saveFleetVehicle = async (event) => {
     event.preventDefault();
     setSavingFleetVehicle(true);
     setFleetVehicleError('');
     try {
       const { photosText, ...data } = fleetVehicle;
       data.photos = photosText.split(/\r?\n/).map((url) => url.trim()).filter(Boolean);
-      const response = await vehiclesAPI.adminRegister(data);
-      setFleetVehicles((current) => [response.data.vehicle, ...current]);
+      data.vehiclePhoto = data.photos[0] || null;
+      if (editingFleetVehicleId) {
+        const response = await vehiclesAPI.adminUpdate(editingFleetVehicleId, data);
+        setFleetVehicles((current) => current.map((vehicle) => (
+          vehicle._id === editingFleetVehicleId ? response.data.vehicle : vehicle
+        )));
+        toast.success('Fleet vehicle updated');
+      } else {
+        const response = await vehiclesAPI.adminRegister(data);
+        setFleetVehicles((current) => [response.data.vehicle, ...current]);
+        toast.success('Fleet vehicle registered');
+      }
       setShowFleetVehicleForm(false);
+      setEditingFleetVehicleId(null);
       setFleetVehicle(createEmptyFleetVehicle());
-      toast.success('Fleet vehicle registered');
     } catch (err) {
-      setFleetVehicleError(err.response?.data?.error || err.message || 'Failed to register fleet vehicle');
+      setFleetVehicleError(err.response?.data?.error || err.message || 'Failed to save fleet vehicle');
     } finally {
       setSavingFleetVehicle(false);
     }
@@ -333,6 +368,23 @@ const SystemConfiguration = () => {
       )));
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to update vehicle status');
+    }
+  };
+
+  const deleteFleetVehicle = async (vehicle) => {
+    if (!window.confirm(`Permanently delete fleet vehicle ${vehicle.plateNumber}? Vehicles with trip history must be marked inactive instead.`)) {
+      return;
+    }
+
+    setDeletingFleetVehicleId(vehicle._id);
+    try {
+      await vehiclesAPI.adminDelete(vehicle._id);
+      setFleetVehicles((current) => current.filter((item) => item._id !== vehicle._id));
+      toast.success('Fleet vehicle deleted');
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to delete fleet vehicle');
+    } finally {
+      setDeletingFleetVehicleId(null);
     }
   };
 
@@ -397,7 +449,6 @@ const SystemConfiguration = () => {
           { key: 'displayName', label: 'Display Name', type: 'text', required: true, placeholder: 'e.g. Bajaj (Auto)' },
           { key: 'capacityPassengers', label: 'Capacity (seats)', type: 'number', required: true },
           { key: 'capacityLuggage', label: 'Luggage Capacity', type: 'number' },
-          { key: 'commissionRate', label: 'Commission Rate (0-1)', type: 'number' },
           { key: 'serviceType', label: 'Available For', type: 'select', options: RIDE_SERVICE_TYPE, defaultValue: 'both' },
           { key: 'supportsSharedSeats', label: 'Shared Seats', type: 'select', boolean: true, options: [{ v: 'true', l: 'Yes' }, { v: 'false', l: 'No' }], defaultValue: 'false' },
           { key: 'supportsSeatSelection', label: 'Seat Selection', type: 'select', boolean: true, options: [{ v: 'true', l: 'Yes' }, { v: 'false', l: 'No' }], defaultValue: 'false' },
@@ -453,7 +504,6 @@ const SystemConfiguration = () => {
           { key: 'displayName', label: 'Display Name', type: 'text' },
           { key: 'capacityPassengers', label: 'Capacity (seats)', type: 'number' },
           { key: 'capacityLuggage', label: 'Luggage Capacity', type: 'number' },
-          { key: 'commissionRate', label: 'Commission Rate (0-1)', type: 'number' },
           { key: 'serviceType', label: 'Available For', type: 'select', options: RIDE_SERVICE_TYPE },
           { key: 'supportsSharedSeats', label: 'Shared Seats', type: 'select', boolean: true, options: [{ v: 'true', l: 'Yes' }, { v: 'false', l: 'No' }] },
           { key: 'supportsSeatSelection', label: 'Seat Selection', type: 'select', boolean: true, options: [{ v: 'true', l: 'Yes' }, { v: 'false', l: 'No' }] },
@@ -505,7 +555,6 @@ const SystemConfiguration = () => {
           sub: `${item.name} • ${item.capacity?.passengers ?? 0} seats • ${item.serviceType || 'both'}${item.supportsSeatSelection ? ' • seat selection' : ''}`,
           stats: [
             { icon: <FaUsers />, text: `${item.capacity?.luggage ?? '—'} luggage` },
-            { icon: <FaMoneyBillWave />, text: `${Math.round((item.commissionRate ?? 0) * 100)}% commission` },
           ],
         };
       case 'features':
@@ -598,7 +647,6 @@ const SystemConfiguration = () => {
           name: data.name,
           displayName: data.displayName,
           capacity: { passengers: Number(data.capacityPassengers || 0), luggage: Number(data.capacityLuggage || 0) },
-          commissionRate: data.commissionRate !== '' ? Number(data.commissionRate) : 0.15,
           serviceType: data.serviceType || 'both',
           supportsSharedSeats: data.supportsSharedSeats === 'true' || data.supportsSharedSeats === true,
           supportsSeatSelection: data.supportsSeatSelection === 'true' || data.supportsSeatSelection === true,
@@ -663,7 +711,6 @@ const SystemConfiguration = () => {
         return {
           displayName: data.displayName,
           capacity: { passengers: Number(data.capacityPassengers || 0), luggage: Number(data.capacityLuggage || 0) },
-          commissionRate: data.commissionRate !== '' ? Number(data.commissionRate) : undefined,
           serviceType: data.serviceType,
           supportsSharedSeats: data.supportsSharedSeats === 'true' || data.supportsSharedSeats === true,
           supportsSeatSelection: data.supportsSeatSelection === 'true' || data.supportsSeatSelection === true,
@@ -718,7 +765,6 @@ const SystemConfiguration = () => {
     if (activeTab === 'vehicles') {
       d.capacityPassengers = item.capacity?.passengers || '';
       d.capacityLuggage = item.capacity?.luggage || '';
-      d.commissionRate = item.commissionRate ?? '';
       d.supportsSharedSeats = String(Boolean(item.supportsSharedSeats));
       d.supportsSeatSelection = String(Boolean(item.supportsSeatSelection));
     }
@@ -875,11 +921,14 @@ const SystemConfiguration = () => {
 
   const renderCardItem = (item) => {
     const info = cardInfo(item);
+    const isBuiltInVehicleCategory = activeTab === 'vehicles' && !item._id;
     const hasStatusBadge = activeTab !== 'audit';
     const status = hasStatusBadge ? getStatus(item) : null;
-    const displayStatus = activeTab === 'features' ? (item.enabled ? 'Enabled' : 'Disabled') : (item.isActive ? 'Active' : 'Inactive');
+    const displayStatus = isBuiltInVehicleCategory
+      ? 'Built-in'
+      : activeTab === 'features' ? (item.enabled ? 'Enabled' : 'Disabled') : (item.isActive ? 'Active' : 'Inactive');
     return (
-      <div key={item._id} className="config-card">
+      <div key={item._id || item.name || item.key} className="config-card">
         <div className="config-card-header">
           <div className="config-card-icon" style={{ background: `${meta.color}14`, color: meta.color }}>{meta.icon}</div>
           <div className="config-card-info">
@@ -895,10 +944,10 @@ const SystemConfiguration = () => {
         )}
         <div className="config-card-actions">
           <button className="config-btn config-btn-view" onClick={() => openView(item)}><FaEye /> View</button>
-          {meta.updateFn && (
+          {meta.updateFn && !isBuiltInVehicleCategory && (
             <button className="config-btn config-btn-edit" onClick={() => openEdit(item)}><FaEdit /> Edit</button>
           )}
-          {meta.deleteFn && (
+          {meta.deleteFn && !isBuiltInVehicleCategory && (
             <button className="config-btn config-btn-delete" onClick={() => openDelete(item)}><FaTrash /> Delete</button>
           )}
           {activeTab === 'api' && (
@@ -921,7 +970,7 @@ const SystemConfiguration = () => {
   const tabs = [
     { key: 'tariff', icon: <FaMoneyBillWave />, label: 'Tariffs', count: tariffs.length },
     { key: 'service', icon: <FaMap />, label: 'Service Areas', count: serviceAreas.length },
-    { key: 'vehicles', icon: <FaCar />, label: 'Vehicles', count: vehicleCategories.length },
+    { key: 'vehicles', icon: <FaCar />, label: 'Vehicle Categories', count: vehicleCategories.length },
     { key: 'platform', icon: <FaCreditCard />, label: 'Platform' },
     { key: 'notifications', icon: <FaBell />, label: 'Notifications' },
     { key: 'security', icon: <FaShieldAlt />, label: 'Security' },
@@ -989,7 +1038,7 @@ const SystemConfiguration = () => {
       {activeTab === 'vehicles' && (
         <div className="content-tab-row" aria-label="Vehicle management sections">
           <button className={`analytics-tab-btn ${vehicleView === 'categories' ? 'active' : ''}`} onClick={() => setVehicleView('categories')}>
-            Vehicle Categories
+            Categories
           </button>
           <button className={`analytics-tab-btn ${vehicleView === 'fleet' ? 'active' : ''}`} onClick={() => setVehicleView('fleet')}>
             Registered Fleet ({fleetVehicles.length})
@@ -1008,9 +1057,11 @@ const SystemConfiguration = () => {
           fontSize: 13,
           lineHeight: 1.6
         }}>
-          <strong>Vehicle Categories define types and eligibility</strong> (for example VIP Bus, capacity, and whether
-          that category supports intra-city, intercity, or both). To register an individual vehicle with a plate,
-          model, and photos, open <strong>Registered Fleet</strong>.
+          <strong>Vehicle Categories define vehicle types and eligibility</strong> (capacity, service type, and
+          shared-seat support). Built-in categories are read-only; custom categories can be edited here. Only active
+          categories matching the selected service type appear when registering a physical vehicle in
+          <strong> Registered Fleet</strong>. Driver/platform commission is configured globally under Platform
+          Settings; it is not controlled by vehicle categories.
         </div>
       )}
 
@@ -1137,6 +1188,21 @@ const SystemConfiguration = () => {
                       >
                         {uploadingFleetPhoto === vehicle._id ? 'Uploading…' : (vehicle.vehiclePhoto || vehicle.photos?.length ? 'Replace photo' : 'Upload photo')}
                       </label>
+                      <button
+                        type="button"
+                        className="config-btn config-btn-edit"
+                        onClick={() => openFleetVehicleEdit(vehicle)}
+                      >
+                        <FaEdit /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="config-btn config-btn-delete"
+                        onClick={() => deleteFleetVehicle(vehicle)}
+                        disabled={deletingFleetVehicleId === vehicle._id}
+                      >
+                        <FaTrash /> {deletingFleetVehicleId === vehicle._id ? 'Deleting…' : 'Delete'}
+                      </button>
                     </div>
                   </div>
                 );
@@ -1170,9 +1236,8 @@ const SystemConfiguration = () => {
                     onChange={(e) => setPlatformSettings({ ...platformSettings, commission: { ...platformSettings.commission, platformRate: parseFloat(e.target.value) } })} />
                 </div>
                 <div className="config-field">
-                  <label>Driver Rate ({((platformSettings.commission?.driverRate ?? 0.85) * 100).toFixed(1)}%)</label>
-                  <input type="range" min="0" max="1" step="0.01" value={platformSettings.commission?.driverRate ?? 0.85}
-                    onChange={(e) => setPlatformSettings({ ...platformSettings, commission: { ...platformSettings.commission, driverRate: parseFloat(e.target.value) } })} />
+                  <label>Driver Share ({((1 - (platformSettings.commission?.platformRate ?? 0.15)) * 100).toFixed(1)}%)</label>
+                  <div>The driver receives the remainder after platform commission.</div>
                 </div>
                 <div className="config-field">
                   <label>Currency Code</label>
@@ -1183,6 +1248,27 @@ const SystemConfiguration = () => {
                   <label>Currency Symbol</label>
                   <input type="text" value={platformSettings.currency?.symbol || 'Br'}
                     onChange={(e) => setPlatformSettings({ ...platformSettings, currency: { ...platformSettings.currency, symbol: e.target.value } })} />
+                </div>
+                <div className="config-field">
+                  <label htmlFor="intercity-trip-start-window">Intercity trip start window (minutes before departure)</label>
+                  <input
+                    id="intercity-trip-start-window"
+                    type="number"
+                    min="0"
+                    max="180"
+                    step="1"
+                    value={platformSettings.intercity?.tripStartWindowMinutes ?? 30}
+                    onChange={(e) => setPlatformSettings({
+                      ...platformSettings,
+                      intercity: {
+                        ...platformSettings.intercity,
+                        tripStartWindowMinutes: Number(e.target.value)
+                      }
+                    })}
+                  />
+                  <p className="config-field-hint">
+                    Choose 0–180 minutes. At 0, the driver can start at or after the scheduled departure; the default is 30 minutes.
+                  </p>
                 </div>
                 <div className="config-field">
                   <label>
@@ -1499,13 +1585,21 @@ const SystemConfiguration = () => {
 
       {/* ===== CREATE MODAL ===== */}
       {showFleetVehicleForm && (
-        <div className="modal-overlay" onClick={() => !savingFleetVehicle && setShowFleetVehicleForm(false)}>
+        <div className="modal-overlay" onClick={() => {
+          if (!savingFleetVehicle) {
+            setShowFleetVehicleForm(false);
+            setEditingFleetVehicleId(null);
+          }
+        }}>
           <div className="modal-content" onClick={(event) => event.stopPropagation()}>
             <div className="modal-header">
-              <h3>Register Fleet Vehicle</h3>
-              <button className="modal-close" type="button" onClick={() => setShowFleetVehicleForm(false)} disabled={savingFleetVehicle}><FaTimes /></button>
+              <h3>{editingFleetVehicleId ? 'Edit Fleet Vehicle' : 'Register Fleet Vehicle'}</h3>
+              <button className="modal-close" type="button" onClick={() => {
+                setShowFleetVehicleForm(false);
+                setEditingFleetVehicleId(null);
+              }} disabled={savingFleetVehicle}><FaTimes /></button>
             </div>
-            <form className="fleet-vehicle-form" onSubmit={registerFleetVehicle} style={{ display: 'grid', gap: 14 }}>
+            <form className="fleet-vehicle-form" onSubmit={saveFleetVehicle} style={{ display: 'grid', gap: 14 }}>
               <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>
                 Register this physical vehicle once. Its service type controls which operations can assign it.
               </p>
@@ -1555,6 +1649,7 @@ const SystemConfiguration = () => {
                       <option key={category.name} value={category.name}>{category.displayName || category.name}</option>
                     ))}
                   </select>
+                  <small>Only active categories for the selected service type are listed. Change Service type to see other eligible categories.</small>
                 </label>
                 {[
                   ['plateNumber', 'Plate number', 'e.g. 3-12345'],
@@ -1626,9 +1721,12 @@ const SystemConfiguration = () => {
                 </label>
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                <button className="btn btn-ghost" type="button" onClick={() => setShowFleetVehicleForm(false)} disabled={savingFleetVehicle}>Cancel</button>
+                <button className="btn btn-ghost" type="button" onClick={() => {
+                  setShowFleetVehicleForm(false);
+                  setEditingFleetVehicleId(null);
+                }} disabled={savingFleetVehicle}>Cancel</button>
                 <button className="btn btn-primary" type="submit" disabled={savingFleetVehicle || uploadingFleetPhoto === 'new' || !fleetCategoryOptions.length}>
-                  {savingFleetVehicle ? 'Registering…' : uploadingFleetPhoto === 'new' ? 'Uploading…' : 'Register Vehicle'}
+                  {savingFleetVehicle ? 'Saving…' : uploadingFleetPhoto === 'new' ? 'Uploading…' : (editingFleetVehicleId ? 'Save Changes' : 'Register Vehicle')}
                 </button>
               </div>
             </form>

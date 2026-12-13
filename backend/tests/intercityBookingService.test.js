@@ -12,6 +12,7 @@ const ServiceZone = require('../src/models/ServiceZone');
 const RideRequest = require('../src/models/RideRequest');
 const VehicleTrip = require('../src/models/VehicleTrip');
 const Payment = require('../src/models/Payment');
+const PlatformSettings = require('../src/models/PlatformSettings');
 const Notification = require('../src/models/Notification');
 const Rating = require('../src/models/Rating');
 const { confirmPaidBooking } = require('../src/services/intercityBookingService');
@@ -45,6 +46,7 @@ beforeEach(async () => {
   await Rating.deleteMany({});
   await Vehicle.deleteMany({});
   await VehicleCategory.deleteMany({});
+  await PlatformSettings.deleteMany({});
   await PricingConfig.deleteMany({});
   await ServiceZone.deleteMany({});
   await Driver.deleteMany({});
@@ -137,6 +139,168 @@ describe('intercity booking settlement', () => {
 
     expect(response.statusCode).toBe(201);
     expect(response.body.vehicle.serviceType).toBe('intra_city');
+  });
+
+  it('lets a driver register and update multiple vehicles owned by their account', async () => {
+    const user = await User.create({
+      firstName: 'Multi',
+      lastName: 'Vehicle',
+      phoneNumber: '+251900000366',
+      password: 'driver_test_password',
+      role: 'driver',
+      isVerified: true,
+      serviceType: 'both'
+    });
+    const driver = await Driver.create({
+      user: user._id,
+      licenseNumber: 'MULTI-DL-001',
+      licenseExpiry: new Date('2030-12-31'),
+      licensePhoto: 'https://example.com/license.jpg',
+      nationalId: 'MULTI-NID-001',
+      nationalIdPhoto: 'https://example.com/id.jpg',
+      verificationStatus: 'approved'
+    });
+    const token = generateTokens(user._id).accessToken;
+    const vehicleDetails = {
+      vehicleType: 'car',
+      serviceType: 'both',
+      make: 'Toyota',
+      model: 'Corolla',
+      year: 2022,
+      color: 'White',
+      capacity: 4
+    };
+
+    const incompatibleVehicle = await request(app)
+      .post('/api/vehicles')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        ...vehicleDetails,
+        vehicleType: 'bus',
+        serviceType: 'intra_city',
+        plateNumber: 'MULTI-VEHICLE-INVALID'
+      });
+    expect(incompatibleVehicle.statusCode).toBe(400);
+
+    const firstVehicle = await request(app)
+      .post('/api/vehicles')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ ...vehicleDetails, plateNumber: 'MULTI-VEHICLE-1' });
+    const secondVehicle = await request(app)
+      .post('/api/vehicles')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ ...vehicleDetails, model: 'Vitz', plateNumber: 'MULTI-VEHICLE-2' });
+
+    expect(firstVehicle.statusCode).toBe(201);
+    expect(secondVehicle.statusCode).toBe(201);
+    expect(firstVehicle.body.vehicle.driver).toBe(String(driver._id));
+    expect(secondVehicle.body.vehicle.driver).toBe(String(driver._id));
+
+    const listResponse = await request(app)
+      .get('/api/vehicles/my')
+      .set('Authorization', `Bearer ${token}`);
+    expect(listResponse.statusCode).toBe(200);
+    expect(listResponse.body.vehicles).toHaveLength(2);
+    expect(listResponse.body.vehicle).toBeNull();
+    expect(listResponse.body.vehicles.every((item) => !item.isActive)).toBe(true);
+
+    const updateResponse = await request(app)
+      .put(`/api/vehicles/my/${secondVehicle.body.vehicle._id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ ...vehicleDetails, model: 'Updated Vitz', plateNumber: 'MULTI-VEHICLE-2' });
+
+    expect(updateResponse.statusCode).toBe(200);
+    expect(updateResponse.body.vehicle.model).toBe('Updated Vitz');
+    expect(await Vehicle.countDocuments({ driver: driver._id })).toBe(2);
+  });
+
+  it('lets admins edit and delete fleet vehicles that have no trip history', async () => {
+    const admin = await User.create({
+      firstName: 'Fleet',
+      lastName: 'Editor',
+      phoneNumber: '+251900000364',
+      password: 'admin_test_password',
+      role: 'admin',
+      isVerified: true
+    });
+    await VehicleCategory.create({
+      name: 'fleet_test',
+      displayName: 'Fleet Test',
+      capacity: { passengers: 6, luggage: 2 },
+      serviceType: 'both',
+      createdBy: admin._id
+    });
+    const vehicle = await Vehicle.create({
+      vehicleType: 'fleet_test',
+      serviceType: 'intra_city',
+      make: 'Toyota',
+      model: 'Old model',
+      year: 2022,
+      color: 'White',
+      plateNumber: 'FLEET-EDIT-1',
+      capacity: 4
+    });
+    const token = generateTokens(admin._id).accessToken;
+
+    const editResponse = await request(app)
+      .put(`/api/vehicles/admin/${vehicle._id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ model: 'Updated model', plateNumber: 'FLEET-EDIT-2', capacity: 5 });
+
+    expect(editResponse.statusCode).toBe(200);
+    expect(editResponse.body.vehicle).toMatchObject({
+      model: 'Updated model',
+      plateNumber: 'FLEET-EDIT-2',
+      capacity: 5
+    });
+
+    const deleteResponse = await request(app)
+      .delete(`/api/vehicles/admin/${vehicle._id}`)
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(deleteResponse.statusCode).toBe(200);
+    expect(await Vehicle.findById(vehicle._id)).toBeNull();
+  });
+
+  it('protects fleet vehicles referenced by intercity trip history from permanent deletion', async () => {
+    const admin = await User.create({
+      firstName: 'Fleet',
+      lastName: 'History',
+      phoneNumber: '+251900000365',
+      password: 'admin_test_password',
+      role: 'admin',
+      isVerified: true
+    });
+    const vehicle = await Vehicle.create({
+      vehicleType: 'bus',
+      serviceType: 'intercity',
+      make: 'Toyota',
+      model: 'Coaster',
+      year: 2022,
+      color: 'White',
+      plateNumber: 'FLEET-HISTORY-1',
+      capacity: 30
+    });
+    await VehicleTrip.create({
+      vehicle: vehicle._id,
+      driver: new mongoose.Types.ObjectId(),
+      rideType: 'intercity',
+      vehicleType: 'bus',
+      departureCity: 'Dire Dawa',
+      destinationCity: 'Harar',
+      departureTime: new Date(Date.now() + 2 * 60 * 60 * 1000),
+      capacity: 1,
+      farePerSeat: 800,
+      seats: [{ seatId: '1A', status: 'available' }]
+    });
+
+    const response = await request(app)
+      .delete(`/api/vehicles/admin/${vehicle._id}`)
+      .set('Authorization', `Bearer ${generateTokens(admin._id).accessToken}`);
+
+    expect(response.statusCode).toBe(409);
+    expect(response.body.error).toMatch(/trip or booking history/i);
+    expect(await Vehicle.findById(vehicle._id)).not.toBeNull();
   });
 
   it('exposes built-in intercity categories through the shared category endpoint', async () => {
@@ -252,6 +416,230 @@ describe('intercity booking settlement', () => {
 
     expect(reservationResponse.statusCode).toBe(201);
     expect(reservationResponse.body.booking.amount).toBe(trip.farePerSeat);
+  });
+
+  it('updates scheduled trip vehicle, driver, capacity, and fare', async () => {
+    const admin = await User.create({
+      firstName: 'Schedule',
+      lastName: 'Admin',
+      phoneNumber: '+251900000367',
+      password: 'admin_test_password',
+      role: 'admin',
+      isVerified: true
+    });
+    const drivers = await Promise.all([
+      User.create({ firstName: 'First', lastName: 'Driver', phoneNumber: '+251900000368', password: 'driver_test_password', role: 'driver', isVerified: true }),
+      User.create({ firstName: 'Second', lastName: 'Driver', phoneNumber: '+251900000369', password: 'driver_test_password', role: 'driver', isVerified: true })
+    ]);
+    const driverProfiles = await Promise.all(drivers.map((user, index) => Driver.create({
+      user: user._id,
+      licenseNumber: `SCHEDULE-DL-00${index + 1}`,
+      licenseExpiry: new Date('2030-12-31'),
+      licensePhoto: 'https://example.com/license.jpg',
+      nationalId: `SCHEDULE-NID-00${index + 1}`,
+      nationalIdPhoto: 'https://example.com/id.jpg',
+      verificationStatus: 'approved'
+    })));
+    const vehicles = await Promise.all([
+      Vehicle.create({ driver: driverProfiles[0]._id, vehicleType: 'vip_bus', make: 'Test', model: 'Coach A', year: 2024, color: 'White', plateNumber: 'SCHEDULE-1', capacity: 24, serviceType: 'intercity' }),
+      Vehicle.create({ driver: driverProfiles[1]._id, vehicleType: 'minibus', make: 'Test', model: 'Coach B', year: 2024, color: 'Blue', plateNumber: 'SCHEDULE-2', capacity: 16, serviceType: 'intercity' }),
+      Vehicle.create({ driver: driverProfiles[0]._id, vehicleType: 'vip_bus', make: 'Test', model: 'Coach C', year: 2024, color: 'Red', plateNumber: 'SCHEDULE-3', capacity: 24, serviceType: 'intercity' })
+    ]);
+    const token = generateTokens(admin._id).accessToken;
+    const departureTime = new Date(Date.now() + 6 * 60 * 60 * 1000);
+    const mismatchedDriverResponse = await request(app)
+      .post('/api/rides/intercity/trips')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        vehicle: vehicles[0]._id,
+        driver: drivers[1]._id,
+        destinationCity: 'Harar',
+        departureTime: departureTime.toISOString(),
+        fareOverrideEnabled: true,
+        farePerSeat: 500
+      });
+
+    expect(mismatchedDriverResponse.statusCode).toBe(400);
+
+    const createResponse = await request(app)
+      .post('/api/rides/intercity/trips')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        vehicle: vehicles[0]._id,
+        driver: drivers[0]._id,
+        destinationCity: 'Harar',
+        departureTime: departureTime.toISOString(),
+        fareOverrideEnabled: true,
+        farePerSeat: 500
+      });
+
+    expect(createResponse.statusCode).toBe(201);
+    const trip = createResponse.body.trip;
+    const tripDurationMinutes = trip.farePricing.durationMinutes || 120;
+    const overlappingDeparture = new Date(
+      departureTime.getTime() + Math.max(1, Math.floor(tripDurationMinutes / 2)) * 60 * 1000
+    );
+    const overlappingTripResponse = await request(app)
+      .post('/api/rides/intercity/trips')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        vehicle: vehicles[2]._id,
+        driver: drivers[0]._id,
+        destinationCity: 'Jijiga',
+        departureTime: overlappingDeparture.toISOString(),
+        estimatedArrivalTime: new Date(
+          overlappingDeparture.getTime() + tripDurationMinutes * 60 * 1000
+        ).toISOString(),
+        fareOverrideEnabled: true,
+        farePerSeat: 500
+      });
+
+    expect(overlappingTripResponse.statusCode).toBe(409);
+
+    const updateResponse = await request(app)
+      .put(`/api/rides/intercity/trips/${trip._id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        vehicle: vehicles[1]._id,
+        driver: drivers[1]._id,
+        destinationCity: 'Jijiga',
+        departureTime: new Date(departureTime.getTime() + 60 * 60 * 1000).toISOString(),
+        fareOverrideEnabled: true,
+        farePerSeat: 650
+      });
+
+    expect(updateResponse.statusCode).toBe(200);
+    expect(String(updateResponse.body.trip.vehicle)).toBe(String(vehicles[1]._id));
+    expect(String(updateResponse.body.trip.driver)).toBe(String(drivers[1]._id));
+    expect(updateResponse.body.trip.capacity).toBe(16);
+    expect(updateResponse.body.trip.seats).toHaveLength(16);
+    expect(updateResponse.body.trip.farePerSeat).toBe(650);
+    expect(updateResponse.body.trip.destinationCity).toBe('Jijiga');
+  });
+
+  it('prevents an intracity ride from overlapping a drivers scheduled intercity trip', async () => {
+    const passenger = await User.create({
+      firstName: 'Overlap',
+      lastName: 'Passenger',
+      phoneNumber: '+251900000372',
+      password: 'passenger_test_password',
+      role: 'passenger',
+      isVerified: true
+    });
+    const driverUser = await User.create({
+      firstName: 'Overlap',
+      lastName: 'Driver',
+      phoneNumber: '+251900000373',
+      password: 'driver_test_password',
+      role: 'driver',
+      isVerified: true
+    });
+    const driver = await Driver.create({
+      user: driverUser._id,
+      licenseNumber: 'OVERLAP-DL-001',
+      licenseExpiry: new Date('2030-12-31'),
+      licensePhoto: 'https://example.com/license.jpg',
+      nationalId: 'OVERLAP-NID-001',
+      nationalIdPhoto: 'https://example.com/id.jpg',
+      verificationStatus: 'approved',
+      isAvailable: true
+    });
+    const vehicle = await Vehicle.create({
+      driver: driver._id,
+      vehicleType: 'car',
+      make: 'Test',
+      model: 'Sedan',
+      year: 2024,
+      color: 'White',
+      plateNumber: 'OVERLAP-1',
+      capacity: 4,
+      isActive: true
+    });
+    await VehicleTrip.create({
+      vehicle: vehicle._id,
+      driver: driverUser._id,
+      rideType: 'intercity',
+      vehicleType: 'bus',
+      destinationCity: 'Harar',
+      departureTime: new Date(Date.now() + 20 * 60 * 1000),
+      estimatedArrivalTime: new Date(Date.now() + 3 * 60 * 60 * 1000),
+      capacity: 1,
+      farePerSeat: 800,
+      status: 'scheduled'
+    });
+    const rideRequest = await RideRequest.create({
+      passenger: passenger._id,
+      rideType: 'intra_city',
+      pickupLocation: {
+        address: 'Dire Dawa Center',
+        coordinates: { type: 'Point', coordinates: [41.85, 9.6] }
+      },
+      dropoffLocation: {
+        address: 'Sabian',
+        coordinates: { type: 'Point', coordinates: [41.86, 9.59] }
+      },
+      route: { distance: 5000, duration: 60 * 60 },
+      estimatedFare: 200,
+      status: 'pending'
+    });
+
+    const response = await request(app)
+      .post(`/api/rides/${rideRequest._id}/accept`)
+      .set('Authorization', `Bearer ${generateTokens(driverUser._id).accessToken}`);
+
+    expect(response.statusCode).toBe(409);
+    expect(response.body.error).toMatch(/intercity trip scheduled/i);
+    const unchangedDriver = await Driver.findById(driver._id);
+    expect(unchangedDriver.currentTrip).toBeNull();
+  });
+
+  it('sets the driver account service type from the submitted onboarding vehicle', async () => {
+    const user = await User.create({
+      firstName: 'Onboarding',
+      lastName: 'Driver',
+      phoneNumber: '+251900000370',
+      password: 'driver_test_password',
+      role: 'driver',
+      isVerified: true,
+      serviceType: 'intra_city'
+    });
+    await Driver.create({
+      user: user._id,
+      licenseNumber: 'ONBOARDING-DL-001',
+      licenseExpiry: new Date('2030-12-31'),
+      licensePhoto: 'pending',
+      nationalId: 'PENDING',
+      nationalIdPhoto: 'pending'
+    });
+
+    const response = await request(app)
+      .post('/api/auth/driver-onboarding')
+      .set('Authorization', `Bearer ${generateTokens(user._id).accessToken}`)
+      .send({
+        licensePhotoUrl: 'https://example.com/license.jpg',
+        nationalIdPhotoUrl: 'https://example.com/id.jpg',
+        licenseNumber: 'ONBOARDING-DL-001',
+        licenseExpiry: '2030-12-31',
+        nationalId: '1234567890123456',
+        librePhotoUrl: 'https://example.com/libre.jpg',
+        commercialInsurancePhotoUrl: 'https://example.com/commercial-insurance.jpg',
+        policeClearancePhotoUrl: 'https://example.com/police.jpg',
+        vehiclePhotoUrl: 'https://example.com/vehicle.jpg',
+        registrationPhotoUrl: 'https://example.com/registration.jpg',
+        vehicleInsurancePhotoUrl: 'https://example.com/vehicle-insurance.jpg',
+        vehicleType: 'minibus',
+        make: 'Test',
+        model: 'Minibus',
+        year: 2024,
+        color: 'White',
+        plateNumber: 'ONBOARDING-1',
+        capacity: 16,
+        serviceType: 'intercity'
+      });
+
+    expect(response.statusCode).toBe(200);
+    expect((await User.findById(user._id)).serviceType).toBe('intercity');
+    expect(response.body.vehicle.serviceType).toBe('intercity');
   });
 
   it('rejects a physical vehicle service type that its category does not support', async () => {
@@ -1039,9 +1427,38 @@ describe('intercity booking settlement', () => {
       .set('Authorization', `Bearer ${driverToken}`);
     expect(tooEarlyStart.statusCode).toBe(409);
     expect(tooEarlyStart.body.error).toMatch(/30 minutes before/i);
+    const admin = await User.create({
+      firstName: 'Config',
+      lastName: 'Admin',
+      phoneNumber: '+251900000103',
+      password: 'admin_test_password',
+      role: 'admin',
+      isVerified: true
+    });
+    const adminToken = generateTokens(admin._id).accessToken;
+    const savedSettings = await request(app)
+      .put('/api/admin/config/platform')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ intercity: { tripStartWindowMinutes: 60 } });
+    expect(savedSettings.statusCode).toBe(200);
+    expect(savedSettings.body.settings.intercity.tripStartWindowMinutes).toBe(60);
+    const invalidSettings = await request(app)
+      .put('/api/admin/config/platform')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ intercity: { tripStartWindowMinutes: 181 } });
+    expect(invalidSettings.statusCode).toBe(400);
     await VehicleTrip.updateOne(
       { _id: trip._id },
-      { $set: { departureTime: new Date(Date.now() + 10 * 60 * 1000) } }
+      { $set: { departureTime: new Date(Date.now() + 70 * 60 * 1000) } }
+    );
+    const outsideConfiguredWindow = await request(app)
+      .post(`/api/rides/intercity/trips/${trip._id}/start`)
+      .set('Authorization', `Bearer ${driverToken}`);
+    expect(outsideConfiguredWindow.statusCode).toBe(409);
+    expect(outsideConfiguredWindow.body.error).toMatch(/60 minutes before/i);
+    await VehicleTrip.updateOne(
+      { _id: trip._id },
+      { $set: { departureTime: new Date(Date.now() + 45 * 60 * 1000) } }
     );
 
     const duplicateCheckIn = await request(app)
@@ -1059,8 +1476,8 @@ describe('intercity booking settlement', () => {
       .post(`/api/rides/intercity/trips/${trip._id}/complete`)
       .set('Authorization', `Bearer ${driverToken}`);
     expect(completeResponse.statusCode).toBe(200);
-    expect(completeResponse.body.driverAmount).toBe(720);
-    expect(completeResponse.body.commissionAmount).toBe(80);
+    expect(completeResponse.body.driverAmount).toBe(680);
+    expect(completeResponse.body.commissionAmount).toBe(120);
     expect(completeResponse.body.payoutStatus).toBe('paid');
 
     const [savedPassenger, savedDriver, savedTrip, savedPayment] = await Promise.all([
@@ -1070,20 +1487,20 @@ describe('intercity booking settlement', () => {
       Payment.findOne({ rideRequest: booking._id })
     ]);
     expect(savedPassenger.walletBalance).toBe(method === 'wallet' ? 200 : 1000);
-    expect(savedDriver.availableBalance).toBe(720);
+    expect(savedDriver.availableBalance).toBe(680);
     expect(savedTrip.status).toBe('completed');
     expect(savedTrip.escrowStatus).toBe('released');
-    expect(savedTrip.platformCommission).toBe(80);
+    expect(savedTrip.platformCommission).toBe(120);
     expect(savedPayment.driver).toEqual(driverProfile._id);
-    expect(savedPayment.platformCommission).toBe(80);
-    expect(savedPayment.driverEarnings).toBe(720);
+    expect(savedPayment.platformCommission).toBe(120);
+    expect(savedPayment.driverEarnings).toBe(680);
 
     const earningsResponse = await request(app)
       .get('/api/payments/earnings')
       .set('Authorization', `Bearer ${driverToken}`);
     expect(earningsResponse.statusCode).toBe(200);
-    expect(earningsResponse.body.totalEarnings).toBe(720);
-    expect(earningsResponse.body.availableBalance).toBe(720);
+    expect(earningsResponse.body.totalEarnings).toBe(680);
+    expect(earningsResponse.body.availableBalance).toBe(680);
     const earningsHistory = await request(app)
       .get('/api/payments/earnings/history')
       .set('Authorization', `Bearer ${driverToken}`);

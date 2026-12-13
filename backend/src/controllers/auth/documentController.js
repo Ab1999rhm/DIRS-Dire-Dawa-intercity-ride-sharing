@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const User = require('../../models/User');
 const Driver = require('../../models/Driver');
 const Vehicle = require('../../models/Vehicle');
@@ -133,17 +134,26 @@ exports.submitDriverOnboarding = asyncHandler(async (req, res) => {
   if (!Number.isFinite(licenseExpiryDate.getTime())) {
     return res.status(400).json({ error: 'A valid driving license expiry date is required.' });
   }
-  if (!(await getVehicleCategory(vehicleType))) {
+  const vehicleCategory = await getVehicleCategory(vehicleType);
+  if (!vehicleCategory) {
     return res.status(400).json({ error: 'Select an active vehicle category.' });
   }
   if (!Number.isInteger(parsedYear) || parsedYear < 2000 || parsedYear > new Date().getFullYear() + 1) {
     return res.status(400).json({ error: 'Vehicle year must be between 2000 and next year.' });
   }
-  if (!Number.isInteger(parsedCapacity) || parsedCapacity < 1 || parsedCapacity > 30) {
-    return res.status(400).json({ error: 'Vehicle capacity must be between 1 and 30.' });
+  if (!Number.isInteger(parsedCapacity) || parsedCapacity < 1 || parsedCapacity > Number(vehicleCategory.capacity?.passengers)) {
+    return res.status(400).json({
+      error: `Vehicle capacity must be between 1 and ${vehicleCategory.capacity.passengers} for this category.`
+    });
   }
-  if (serviceType && !['intra_city', 'intercity', 'both'].includes(serviceType)) {
+  const normalizedServiceType = serviceType || vehicleCategory.serviceType || 'both';
+  if (!['intra_city', 'intercity', 'both'].includes(normalizedServiceType)) {
     return res.status(400).json({ error: 'Invalid vehicle service type.' });
+  }
+  if (vehicleCategory.serviceType !== 'both' && vehicleCategory.serviceType !== normalizedServiceType) {
+    return res.status(400).json({
+      error: `Vehicle category is not enabled for ${normalizedServiceType.replace('_', '-')} service.`
+    });
   }
   if (registrationExpiry && !Number.isFinite(registrationExpiryDate.getTime())) {
     return res.status(400).json({ error: 'Invalid vehicle registration expiry date.' });
@@ -179,7 +189,7 @@ exports.submitDriverOnboarding = asyncHandler(async (req, res) => {
     color: String(color).trim(),
     plateNumber: normalizedPlateNumber,
     capacity: parsedCapacity,
-    serviceType: serviceType || 'both',
+    serviceType: normalizedServiceType,
     registrationExpiry: registrationExpiryDate,
     insuranceExpiry: insuranceExpiryDate,
     vehiclePhoto: vehiclePhotoUrl,
@@ -208,6 +218,7 @@ exports.submitDriverOnboarding = asyncHandler(async (req, res) => {
   requireDriverReverification(driver);
   await driver.save();
   await onboardingVehicle.save();
+  await User.findByIdAndUpdate(req.user._id, { serviceType: onboardingVehicle.serviceType });
 
   res.json({
     message: 'Driver onboarding documents submitted successfully.',
@@ -222,7 +233,16 @@ exports.uploadVehicleDocuments = asyncHandler(async (req, res) => {
     return res.status(404).json({ error: 'Driver profile not found' });
   }
 
-  let vehicle = await Vehicle.findOne({ driver: driver._id, isActive: true });
+  let vehicle;
+  if (req.params.vehicleId) {
+    if (!mongoose.isValidObjectId(req.params.vehicleId)) {
+      return res.status(400).json({ error: 'Invalid vehicle ID' });
+    }
+    vehicle = await Vehicle.findOne({ _id: req.params.vehicleId, driver: driver._id });
+    if (!vehicle) return res.status(404).json({ error: 'Vehicle not found' });
+  } else {
+    vehicle = await Vehicle.findOne({ driver: driver._id, isActive: true });
+  }
   if (!vehicle) {
     vehicle = await Vehicle.create({
       driver: driver._id,

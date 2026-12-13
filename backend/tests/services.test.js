@@ -106,6 +106,15 @@ describe('Pricing Service', () => {
       });
     });
 
+    it('uses the saved platform commission rate and gives the driver the remaining fare', () => {
+      const result = calculateTripPaymentBreakdown(1000, 'wallet', {
+        platformCommissionRate: 0.2
+      });
+
+      expect(result.platformCommission).toBe(200);
+      expect(result.driverEarnings).toBe(800);
+    });
+
     it('applies the Chapa fixed processing fee once to a multi-passenger transaction', () => {
       const result = calculateTripPaymentBreakdown(56.16, 'chapa', {
         vatEnabled: true,

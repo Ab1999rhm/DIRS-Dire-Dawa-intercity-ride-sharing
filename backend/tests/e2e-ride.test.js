@@ -427,12 +427,33 @@ describe('Admin content delivery', () => {
     });
     expect(transaction.paymentGatewayResponse.source).toBe('admin_refund');
   });
+
+  it('credits passenger funds as a numeric wallet transaction with an audit reason', async () => {
+    const previousBalance = (await User.findById(otherPassengerUser._id)).walletBalance;
+    const response = await request(app)
+      .post(`/api/admin/passengers/${otherPassengerUser._id}/add-funds`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ amount: '20.50', reason: 'E2E wallet adjustment' });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.walletBalance).toBeCloseTo(previousBalance + 20.5);
+    const transaction = await Payment.findById(response.body.transactionId);
+    expect(transaction).toMatchObject({
+      type: 'credit',
+      amount: 20.5,
+      method: 'wallet',
+      status: 'completed'
+    });
+    expect(transaction.paymentGatewayResponse).toMatchObject({
+      source: 'admin_wallet_credit',
+      reason: 'E2E wallet adjustment'
+    });
+  });
 });
 
 describe('End-to-End Ride Lifecycle', () => {
   let rideRequestId;
   let tripId;
-  let estimatedFare;
 
   it('estimates fare and road geometry', async () => {
     const res = await request(app)
@@ -451,7 +472,7 @@ describe('End-to-End Ride Lifecycle', () => {
     expect(res.body.paymentQuote.fareAmount).toBe(res.body.estimatedFare);
     expect(res.body.paymentQuote.totalAmount).toBeGreaterThan(res.body.paymentQuote.fareAmount);
     expect(res.body.vehicleFares.car.totalFare).toBe(res.body.estimatedFare);
-    estimatedFare = res.body.estimatedFare;
+    const estimatedFare = res.body.estimatedFare;
 
     const twoPassengerEstimate = await request(app)
       .post('/api/rides/estimate')
@@ -479,15 +500,16 @@ describe('End-to-End Ride Lifecycle', () => {
         rideType: 'intra_city',
         pickupLocation: { address: 'Dire Dawa Center', coordinates: [9.6009, 41.8508] },
         dropoffLocation: { address: 'Sabian', coordinates: [9.5950, 41.8600] },
-        estimatedFare: estimatedFare * 2,
         passengersCount: 2,
         paymentMethod: 'wallet'
       });
 
     expect(createRes.statusCode).toEqual(201);
     rideRequestId = createRes.body.rideRequest._id;
+    const rideFare = createRes.body.rideRequest.estimatedFare;
     expect(createRes.body.rideRequest.passengersCount).toBe(2);
-    expect(createRes.body.rideRequest.fareBreakdown.totalFare).toBeCloseTo(estimatedFare * 2, 2);
+    expect(rideFare).toBeGreaterThan(0);
+    expect(createRes.body.rideRequest.fareBreakdown.totalFare).toBeCloseTo(rideFare, 2);
 
     const driverProfile = await Driver.findOne({ user: driverUser._id });
     const selectDriverRes = await request(app)
@@ -569,7 +591,7 @@ describe('End-to-End Ride Lifecycle', () => {
     const payRes = concurrentPayments.find(res => res.statusCode === 200);
     expect(payRes.body.payment.status).toEqual('completed');
     const paidTrip = await require('../src/models/Trip').findById(tripId);
-    expect(paidTrip.fare.totalFare).toBeCloseTo(estimatedFare * 2, 2);
+    expect(paidTrip.fare.totalFare).toBeCloseTo(rideFare, 2);
 
     const updatedPassenger = await User.findById(passengerUser._id);
     const balanceAfterPay = updatedPassenger.walletBalance;

@@ -75,6 +75,14 @@ const platformSettingsSchema = new mongoose.Schema({
       max: 100
     }
   },
+  intercity: {
+    tripStartWindowMinutes: {
+      type: Number,
+      default: 30,
+      min: 0,
+      max: 180
+    }
+  },
   wallet: {
     minimumBalance: {
       type: Number,

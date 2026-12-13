@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import {
-  FaRoute, FaCar, FaUser, FaMapMarkerAlt, FaClock, FaMoneyBillWave,
+  FaRoute, FaCar, FaUser, FaMapMarkerAlt, FaClock, FaMoneyBillWave, FaEdit,
   FaSearch, FaFilter, FaEye, FaCheckCircle, FaTimesCircle, FaExclamationTriangle,
-  FaEdit, FaBan, FaHistory, FaStar, FaComment, FaMapPin, FaArrowRight,
-  FaExchangeAlt, FaUserCheck, FaDownload, FaChartLine, FaRedo, FaTag,
+  FaBan, FaHistory, FaStar, FaComment, FaMapPin, FaArrowRight,
+  FaExchangeAlt, FaUserCheck, FaDownload, FaChartLine, FaRedo,
   FaHandHoldingUsd, FaExclamation, FaFileExport, FaCalendar
 } from 'react-icons/fa';
 import { useLanguage } from '../../context/LanguageContext';
@@ -26,8 +26,6 @@ const TripManagement = () => {
   const [showReassignModal, setShowReassignModal] = useState(false);
   const [showNoShowModal, setShowNoShowModal] = useState(false);
   const [showRefundModal, setShowRefundModal] = useState(false);
-  const [showPayoutModal, setShowPayoutModal] = useState(false);
-  const [showPromoModal, setShowPromoModal] = useState(false);
   const [showAnalyticsModal, setShowAnalyticsModal] = useState(false);
   const [newFare, setNewFare] = useState('');
   const [fareReason, setFareReason] = useState('');
@@ -38,8 +36,6 @@ const TripManagement = () => {
   const [noShowReason, setNoShowReason] = useState('');
   const [refundAmount, setRefundAmount] = useState('');
   const [refundReason, setRefundReason] = useState('');
-  const [promoCode, setPromoCode] = useState('');
-  const [promoDiscount, setPromoDiscount] = useState('');
   const [analytics, setAnalytics] = useState(null);
   const [availableDrivers, setAvailableDrivers] = useState([]);
 
@@ -134,19 +130,20 @@ const TripManagement = () => {
   };
 
   const handleAdjustFare = async () => {
-    if (!newFare || !fareReason) {
-      toast.error('Please provide new fare and reason');
+    const fare = Number(newFare);
+    if (!Number.isFinite(fare) || fare <= 0 || !fareReason.trim()) {
+      toast.error('Enter a positive fare and adjustment reason');
       return;
     }
     try {
-      await adminAPI.adjustFare(selectedTrip.id, newFare, fareReason);
-      toast.success('Fare adjusted successfully');
+      await adminAPI.adjustFare(selectedTrip.id, fare, fareReason.trim());
+      toast.success('Pre-payment fare updated');
       setShowFareAdjustmentModal(false);
       setNewFare('');
       setFareReason('');
       fetchTrips();
     } catch (err) {
-      toast.error('Failed to adjust fare');
+      toast.error(err.response?.data?.message || err.response?.data?.error || 'Failed to adjust fare');
     }
   };
 
@@ -242,34 +239,6 @@ const TripManagement = () => {
       fetchTrips();
     } catch (err) {
       toast.error(err.response?.data?.error || err.response?.data?.message || 'Failed to process refund');
-    }
-  };
-
-  const handleProcessPayout = async () => {
-    try {
-      await adminAPI.processDriverPayout(selectedTrip.id);
-      toast.success('Payout processed successfully');
-      setShowPayoutModal(false);
-      fetchTrips();
-    } catch (err) {
-      toast.error('Failed to process payout');
-    }
-  };
-
-  const handleApplyPromoCode = async () => {
-    if (!promoCode || !promoDiscount) {
-      toast.error('Please provide promo code and discount amount');
-      return;
-    }
-    try {
-      await adminAPI.applyPromoCode(selectedTrip.id, promoCode, promoDiscount);
-      toast.success('Promo code applied successfully');
-      setShowPromoModal(false);
-      setPromoCode('');
-      setPromoDiscount('');
-      fetchTrips();
-    } catch (err) {
-      toast.error('Failed to apply promo code');
     }
   };
 
@@ -464,10 +433,8 @@ const TripManagement = () => {
             {/* Bottom row: Action Buttons */}
             <div className="trip-action-btns" style={{ gap: 6, flexWrap: 'wrap' }} onClick={e => e.stopPropagation()}>
               <button className="driver-action-btn driver-btn-view" onClick={() => handleViewTripDetails(trip._id || trip.id)} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#3b82f6', color: 'white', fontWeight: 600 }}><FaEye style={{ fontSize: 10 }} /> View</button>
-              {trip.status === 'completed' && <button className="driver-action-btn driver-btn-view" onClick={() => { setSelectedTrip(trip); setShowFareAdjustmentModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#8b5cf6', color: 'white', fontWeight: 600 }}><FaEdit style={{ fontSize: 10 }} /> Fare</button>}
+              {['driver_arriving', 'driver_arrived'].includes(trip.status) && <button className="driver-action-btn driver-btn-view" onClick={() => { setSelectedTrip(trip); setShowFareAdjustmentModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#8b5cf6', color: 'white', fontWeight: 600 }}><FaEdit style={{ fontSize: 10 }} /> Fare</button>}
               {trip.status === 'completed' && <button className="driver-action-btn driver-btn-reactivate" onClick={() => { setSelectedTrip(trip); setShowRefundModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#10b981', color: 'white', fontWeight: 600 }}><FaHandHoldingUsd style={{ fontSize: 10 }} /> Refund</button>}
-              {trip.status === 'completed' && <button className="driver-action-btn driver-btn-message" onClick={() => { setSelectedTrip(trip); setShowPayoutModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#0891b2', color: 'white', fontWeight: 600 }}><FaMoneyBillWave style={{ fontSize: 10 }} /> Payout</button>}
-              {trip.status === 'completed' && <button className="driver-action-btn driver-btn-warn" onClick={() => { setSelectedTrip(trip); setShowPromoModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#ec4899', color: 'white', fontWeight: 600 }}><FaTag style={{ fontSize: 10 }} /> Promo</button>}
               {trip.status === 'in_progress' && <button className="driver-action-btn driver-btn-reactivate" onClick={handleCompleteTrip} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#10b981', color: 'white', fontWeight: 600 }}><FaCheckCircle style={{ fontSize: 10 }} /> Complete</button>}
               {trip.status === 'in_progress' && <button className="driver-action-btn driver-btn-ban" onClick={() => { setSelectedTrip(trip); setShowCancelModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#ef4444', color: 'white', fontWeight: 600 }}><FaBan style={{ fontSize: 10 }} /> Cancel</button>}
               {trip.status === 'in_progress' && <button className="driver-action-btn driver-btn-view" onClick={() => { setSelectedTrip(trip); setShowReassignModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#8b5cf6', color: 'white', fontWeight: 600 }}><FaExchangeAlt style={{ fontSize: 10 }} /> Reassign</button>}
@@ -538,14 +505,12 @@ const TripManagement = () => {
                 <span className="detail-val">{selectedTrip.driverRating?.toFixed(1) || 'N/A'} ⭐</span>
               </div>
               <div style={{ display: 'flex', gap: 8, marginTop: 16, flexWrap: 'wrap' }}>
-                <button className="driver-action-btn driver-btn-view" onClick={() => { setShowTripDetailModal(false); setShowFareAdjustmentModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#3b82f6', color: 'white', fontWeight: 600 }}><FaEdit style={{ fontSize: 10 }} /> {t('admin.adjustFare') || 'Adjust Fare'}</button>
+                {['driver_arriving', 'driver_arrived'].includes(selectedTrip.status) && <button className="driver-action-btn driver-btn-view" onClick={() => { setShowTripDetailModal(false); setShowFareAdjustmentModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#3b82f6', color: 'white', fontWeight: 600 }}><FaEdit style={{ fontSize: 10 }} /> Adjust Fare</button>}
                 {selectedTrip.status === 'in_progress' && <button className="driver-action-btn driver-btn-reactivate" onClick={handleCompleteTrip} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#10b981', color: 'white', fontWeight: 600 }}><FaCheckCircle style={{ fontSize: 10 }} /> {t('admin.completeTrip') || 'Complete'}</button>}
                 {selectedTrip.status === 'in_progress' && <button className="driver-action-btn driver-btn-ban" onClick={() => { setShowTripDetailModal(false); setShowCancelModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#ef4444', color: 'white', fontWeight: 600 }}><FaBan style={{ fontSize: 10 }} /> {t('admin.cancelTrip') || 'Cancel'}</button>}
                 {selectedTrip.status === 'in_progress' && <button className="driver-action-btn driver-btn-view" onClick={() => { setShowTripDetailModal(false); setShowReassignModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#8b5cf6', color: 'white', fontWeight: 600 }}><FaExchangeAlt style={{ fontSize: 10 }} /> {t('admin.reassignDriver') || 'Reassign'}</button>}
                 {selectedTrip.status === 'in_progress' && <button className="driver-action-btn driver-btn-warn" onClick={() => { setShowTripDetailModal(false); setShowNoShowModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#f59e0b', color: 'white', fontWeight: 600 }}><FaUserCheck style={{ fontSize: 10 }} /> {t('admin.markNoShow') || 'No-Show'}</button>}
                 <button className="driver-action-btn driver-btn-message" onClick={() => { setShowTripDetailModal(false); setShowRefundModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#0891b2', color: 'white', fontWeight: 600 }}><FaHandHoldingUsd style={{ fontSize: 10 }} /> {t('admin.processRefund') || 'Refund'}</button>
-                <button className="driver-action-btn driver-btn-reactivate" onClick={() => { setShowTripDetailModal(false); setShowPayoutModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#10b981', color: 'white', fontWeight: 600 }}><FaMoneyBillWave style={{ fontSize: 10 }} /> {t('admin.processPayout') || 'Payout'}</button>
-                <button className="driver-action-btn driver-btn-warn" onClick={() => { setShowTripDetailModal(false); setShowPromoModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#f59e0b', color: 'white', fontWeight: 600 }}><FaTag style={{ fontSize: 10 }} /> {t('admin.applyPromo') || 'Promo'}</button>
                 {selectedTrip.status === 'disputed' && <button className="driver-action-btn driver-btn-warn" onClick={() => { setShowTripDetailModal(false); setShowDisputeModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#f59e0b', color: 'white', fontWeight: 600 }}><FaComment style={{ fontSize: 10 }} /> {t('admin.resolveDispute') || 'Resolve'}</button>}
               </div>
             </div>
@@ -553,65 +518,28 @@ const TripManagement = () => {
         </div>
       )}
 
-      {/* Fare Adjustment Modal */}
       {showFareAdjustmentModal && selectedTrip && (
         <div className="modal-overlay" onClick={() => setShowFareAdjustmentModal(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-content" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
-              <h3>{t('admin.adjustFare') || 'Adjust Fare'}</h3>
-              <button className="modal-close" onClick={() => setShowFareAdjustmentModal(false)}>
-                <FaTimesCircle />
-              </button>
+              <h3>Adjust Fare Before Payment</h3>
+              <button className="modal-close" onClick={() => setShowFareAdjustmentModal(false)}><FaTimesCircle /></button>
             </div>
             <div className="driver-detail">
               <div className="detail-row">
-                <span className="detail-key">{t('admin.currentFare')}</span>
+                <span className="detail-key">Current Fare</span>
                 <span className="detail-val">ETB {selectedTrip.fare}</span>
               </div>
-              <div style={{ marginTop: 16 }}>
-                <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 8, display: 'block' }}>
-                  {t('admin.newFare') || 'New Fare (ETB)'}
-                </label>
-                <input
-                  type="number"
-                  value={newFare}
-                  onChange={(e) => setNewFare(e.target.value)}
-                  placeholder="0.00"
-                  style={{
-                    width: '100%',
-                    padding: '12px',
-                    border: '2px solid var(--border-light)',
-                    borderRadius: '8px',
-                    fontSize: '14px'
-                  }}
-                />
-              </div>
-              <div style={{ marginTop: 16 }}>
-                <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 8, display: 'block' }}>
-                  {t('admin.reason') || 'Reason for Adjustment'}
-                </label>
-                <textarea
-                  value={fareReason}
-                  onChange={(e) => setFareReason(e.target.value)}
-                  placeholder={t('admin.enterReason') || 'Enter reason...'}
-                  style={{
-                    width: '100%',
-                    padding: '12px',
-                    border: '2px solid var(--border-light)',
-                    borderRadius: '8px',
-                    fontSize: '14px',
-                    minHeight: '80px',
-                    resize: 'vertical'
-                  }}
-                />
-              </div>
-              <button
-                className="btn btn-primary"
-                style={{ marginTop: 16 }}
-                onClick={handleAdjustFare}
-              >
-                <FaCheckCircle /> {t('admin.confirmAdjustment') || 'Confirm Adjustment'}
-              </button>
+              <p>Fare changes are locked after checkout. For a post-payment correction, issue a wallet refund instead.</p>
+              <label>
+                New Fare (ETB)
+                <input type="number" min="0.01" step="0.01" value={newFare} onChange={e => setNewFare(e.target.value)} />
+              </label>
+              <label>
+                Reason
+                <textarea value={fareReason} onChange={e => setFareReason(e.target.value)} />
+              </label>
+              <button className="btn btn-primary" onClick={handleAdjustFare}>Save Fare</button>
             </div>
           </div>
         </div>
@@ -835,7 +763,7 @@ const TripManagement = () => {
         <div className="modal-overlay" onClick={() => setShowRefundModal(false)}>
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h3>{t('admin.processRefund') || 'Process Refund'}</h3>
+              <h3>Refund to DIRS Wallet</h3>
               <button className="modal-close" onClick={() => setShowRefundModal(false)}>
                 <FaTimesCircle />
               </button>
@@ -849,12 +777,15 @@ const TripManagement = () => {
                 <span className="detail-key">{t('admin.originalFare')}</span>
                 <span className="detail-val">ETB {selectedTrip.fare || selectedTrip.fare?.totalFare || 0}</span>
               </div>
+              <p>This credits the passenger's DIRS wallet. It does not reverse a payment through the original provider.</p>
               <div style={{ marginTop: 16 }}>
                 <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 8, display: 'block' }}>
                   {t('admin.refundAmount') || 'Refund Amount (ETB)'}
                 </label>
                 <input
                   type="number"
+                  min="0.01"
+                  step="0.01"
                   value={refundAmount}
                   onChange={(e) => setRefundAmount(e.target.value)}
                   placeholder="0.00"
@@ -892,113 +823,6 @@ const TripManagement = () => {
                 onClick={handleProcessRefund}
               >
                 <FaHandHoldingUsd /> {t('admin.confirmRefund') || 'Confirm Refund'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Payout Modal */}
-      {showPayoutModal && selectedTrip && (
-        <div className="modal-overlay" onClick={() => setShowPayoutModal(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3>{t('admin.processPayout') || 'Process Driver Payout'}</h3>
-              <button className="modal-close" onClick={() => setShowPayoutModal(false)}>
-                <FaTimesCircle />
-              </button>
-            </div>
-            <div className="driver-detail">
-              <div className="detail-row">
-                <span className="detail-key">{t('admin.tripId')}</span>
-                <span className="detail-val">{selectedTrip.id}</span>
-              </div>
-              <div className="detail-row">
-                <span className="detail-key">{t('admin.totalFare')}</span>
-                <span className="detail-val">ETB {selectedTrip.fare || selectedTrip.fare?.totalFare || 0}</span>
-              </div>
-              <div className="detail-row">
-                <span className="detail-key">{t('admin.driver')}</span>
-                <span className="detail-val">{selectedTrip.driverName}</span>
-              </div>
-              <div style={{ marginTop: 16, padding: 12, background: '#f0fdf4', borderRadius: 8 }}>
-                <div style={{ fontSize: 13, color: '#15803d' }}>
-                  {t('admin.payoutInfo') || 'Driver will receive 90% of fare after 10% platform commission'}
-                </div>
-              </div>
-              <button
-                className="btn btn-primary"
-                style={{ marginTop: 16, background: '#14b8a6' }}
-                onClick={handleProcessPayout}
-              >
-                <FaMoneyBillWave /> {t('admin.confirmPayout') || 'Confirm Payout'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Promo Code Modal */}
-      {showPromoModal && selectedTrip && (
-        <div className="modal-overlay" onClick={() => setShowPromoModal(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3>{t('admin.applyPromo') || 'Apply Promo Code'}</h3>
-              <button className="modal-close" onClick={() => setShowPromoModal(false)}>
-                <FaTimesCircle />
-              </button>
-            </div>
-            <div className="driver-detail">
-              <div className="detail-row">
-                <span className="detail-key">{t('admin.tripId')}</span>
-                <span className="detail-val">{selectedTrip.id}</span>
-              </div>
-              <div className="detail-row">
-                <span className="detail-key">{t('admin.currentFare')}</span>
-                <span className="detail-val">ETB {selectedTrip.fare || selectedTrip.fare?.totalFare || 0}</span>
-              </div>
-              <div style={{ marginTop: 16 }}>
-                <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 8, display: 'block' }}>
-                  {t('admin.promoCode') || 'Promo Code'}
-                </label>
-                <input
-                  type="text"
-                  value={promoCode}
-                  onChange={(e) => setPromoCode(e.target.value)}
-                  placeholder="PROMO123"
-                  style={{
-                    width: '100%',
-                    padding: '12px',
-                    border: '2px solid var(--border-light)',
-                    borderRadius: '8px',
-                    fontSize: '14px'
-                  }}
-                />
-              </div>
-              <div style={{ marginTop: 16 }}>
-                <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 8, display: 'block' }}>
-                  {t('admin.discountAmount') || 'Discount Amount (ETB)'}
-                </label>
-                <input
-                  type="number"
-                  value={promoDiscount}
-                  onChange={(e) => setPromoDiscount(e.target.value)}
-                  placeholder="0.00"
-                  style={{
-                    width: '100%',
-                    padding: '12px',
-                    border: '2px solid var(--border-light)',
-                    borderRadius: '8px',
-                    fontSize: '14px'
-                  }}
-                />
-              </div>
-              <button
-                className="btn btn-primary"
-                style={{ marginTop: 16, background: '#ec4899' }}
-                onClick={handleApplyPromoCode}
-              >
-                <FaTag /> {t('admin.applyPromoCode') || 'Apply Promo Code'}
               </button>
             </div>
           </div>

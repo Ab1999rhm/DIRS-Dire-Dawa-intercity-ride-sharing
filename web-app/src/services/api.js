@@ -268,16 +268,21 @@ export const vehiclesAPI = {
   getMy: () => api.get('/vehicles/my'),
   register: (data) => api.post('/vehicles', data),
   update: (data) => api.put('/vehicles/my', data),
+  updateMine: (id, data) => api.put(`/vehicles/my/${id}`, data),
   adminList: (params) => api.get('/vehicles/admin', { params }),
   adminRegister: (data) => api.post('/vehicles/admin', data),
   adminUpdate: (id, data) => api.put(`/vehicles/admin/${id}`, data),
+  adminDelete: (id) => api.delete(`/vehicles/admin/${id}`),
 };
 
 export const documentsAPI = {
   get: () => api.get('/auth/documents'),
   uploadDriver: (data) => api.post('/auth/documents', data),
   submitDriverOnboarding: (data) => api.post('/auth/driver-onboarding', data),
-  uploadVehicle: (data) => api.post('/auth/vehicle-documents', data),
+  uploadVehicle: (data, vehicleId) => api.post(
+    vehicleId ? `/auth/vehicle-documents/${vehicleId}` : '/auth/vehicle-documents',
+    data
+  ),
   uploadProfilePhoto: (photoUrl) => api.post('/auth/profile-photo', { photoUrl }),
 };
 
@@ -314,8 +319,6 @@ export const adminAPI = {
   banDriver: (driverId, reason) => api.put(`/admin/drivers/${driverId}/ban`, { reason }),
   reactivateDriver: (driverId) => api.put(`/admin/drivers/${driverId}/reactivate`),
   getDriverEarnings: (driverId, params) => api.get(`/admin/drivers/${driverId}/earnings`, { params }),
-  adjustCommissionRate: (driverId, rate) => api.put(`/admin/drivers/${driverId}/commission-rate`, { rate }),
-  processPayout: (driverId, amount) => api.post(`/admin/drivers/${driverId}/payout`, { amount }),
   requestDocumentResubmit: (driverId, docType) => api.post(`/admin/drivers/${driverId}/request-resubmit`, { docType }),
   sendDriverMessage: (driverId, message) => api.post(`/admin/drivers/${driverId}/message`, { message }),
   issueDriverWarning: (driverId, reason) => api.post(`/admin/drivers/${driverId}/warning`, { reason }),
@@ -353,7 +356,6 @@ export const adminAPI = {
   // Financial management endpoints
   getRevenueBreakdown: (params) => api.get('/admin/financials/revenue', { params }),
   getPaymentTransactions: (params) => api.get('/admin/financials/transactions', { params }),
-  processCommission: (data) => api.post('/admin/financials/commission', data),
   // Withdrawal approvals
   getWithdrawals: (params) => api.get('/payments/withdrawals', { params }),
   approveWithdrawal: (id, note) => api.post(`/payments/withdrawals/${id}/approve`, { note }),
@@ -389,8 +391,6 @@ export const adminAPI = {
   markNoShow: (tripId, party, reason) => api.put(`/admin/trips/${tripId}/no-show`, { party, reason }),
   // Fare & payment management
   processRefund: (tripId, amount, reason) => api.post(`/admin/trips/${tripId}/refund`, { amount, reason }),
-  processDriverPayout: (tripId) => api.post(`/admin/trips/${tripId}/payout`),
-  applyPromoCode: (tripId, code, discountAmount) => api.post(`/admin/trips/${tripId}/promo-code`, { code, discountAmount }),
   // Dispute handling
   handleFareDispute: (tripId, resolution, compensationAmount) => api.post(`/admin/trips/${tripId}/dispute/fare`, { resolution, compensationAmount }),
   handleRouteDispute: (tripId, resolution, action) => api.post(`/admin/trips/${tripId}/dispute/route`, { resolution, action }),

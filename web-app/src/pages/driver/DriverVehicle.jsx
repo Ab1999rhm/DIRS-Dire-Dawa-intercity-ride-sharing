@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { vehiclesAPI, documentsAPI } from '../../services/api';
 import { uploadToCloudinary } from '../../services/cloudinary';
 import { Card, Button, Input, Select } from '../../components/common';
-import { FaCar, FaEdit, FaCheck, FaTimes, FaFileUpload, FaFileImage, FaShieldAlt } from 'react-icons/fa';
+import { FaCar, FaEdit, FaCheck, FaTimes, FaFileUpload, FaFileImage, FaShieldAlt, FaPlus } from 'react-icons/fa';
 import { useToast } from '../../components/common/Toast';
 import './Driver.css';
 
@@ -21,7 +21,9 @@ const DriverVehicle = () => {
   const { user } = useAuth();
   const toast = useToast();
 
-  const [vehicle, setVehicle] = useState(null);
+  const [vehicles, setVehicles] = useState([]);
+  const [selectedVehicleId, setSelectedVehicleId] = useState(null);
+  const [editingVehicleId, setEditingVehicleId] = useState(null);
   const [vehicleCategories, setVehicleCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -42,68 +44,112 @@ const DriverVehicle = () => {
 
   const [formData, setFormData] = useState({
     make: '', model: '', year: '', plateNumber: '', color: '', vehicleType: 'car',
-    capacity: 4, registrationExpiry: ''
+    capacity: 4, serviceType: user?.serviceType || 'both', registrationExpiry: ''
   });
 
-  const vehicleTypes = vehicleCategories.map((category) => ({
+  const vehicle = vehicles.find((item) => item._id === selectedVehicleId)
+    || vehicles.find((item) => item.isActive && item.status !== 'inactive')
+    || vehicles[0]
+    || null;
+  const categoriesForService = (serviceType) => vehicleCategories.filter((category) => (
+    category.isActive !== false
+    && (category.serviceType === 'both' || category.serviceType === serviceType)
+  ));
+  const vehicleTypes = vehicleCategories.filter((category) => category.isActive !== false).map((category) => ({
     value: category.name,
     label: category.displayName || category.name
   }));
 
   useEffect(() => {
-    fetchVehicle();
-    loadDocuments();
+    fetchVehicles();
     vehiclesAPI.getCategories()
       .then((res) => setVehicleCategories(res.data?.categories || []))
       .catch((err) => setError(err.response?.data?.error || 'Failed to load vehicle categories'));
   }, []);
 
-  const loadDocuments = async () => {
-    try {
-      const res = await documentsAPI.get();
-      if (res.data?.vehicle) {
-        setDocuments({
-          vehiclePhoto: res.data.vehicle.vehiclePhoto || null,
-          registrationPhoto: res.data.vehicle.registrationPhoto || null,
-          insurancePhoto: res.data.vehicle.insurancePhoto || null
-        });
-      }
-    } catch (_) {}
-  };
+  useEffect(() => {
+    setDocuments({
+      vehiclePhoto: vehicle?.vehiclePhoto || null,
+      registrationPhoto: vehicle?.registrationPhoto || null,
+      insurancePhoto: vehicle?.insurancePhoto || null
+    });
+  }, [vehicle?._id, vehicle?.vehiclePhoto, vehicle?.registrationPhoto, vehicle?.insurancePhoto]);
 
-  const fetchVehicle = async () => {
+  const fetchVehicles = async (preferredId = null) => {
     try {
       setLoading(true);
       const res = await vehiclesAPI.getMy();
-      if (res.data?.vehicle) {
-        setVehicle(res.data.vehicle);
-        setFormData({
-          make: res.data.vehicle.make || '',
-          model: res.data.vehicle.model || '',
-          year: res.data.vehicle.year || '',
-          plateNumber: res.data.vehicle.plateNumber || '',
-          color: res.data.vehicle.color || '',
-          vehicleType: res.data.vehicle.vehicleType || 'car',
-          capacity: res.data.vehicle.capacity || 4,
-          registrationExpiry: res.data.vehicle.registrationExpiry ? res.data.vehicle.registrationExpiry.split('T')[0] : ''
-        });
-      }
+      const vehicleList = res.data?.vehicles || [res.data?.vehicle].filter(Boolean);
+      setVehicles(vehicleList);
+      setSelectedVehicleId((current) => (
+        vehicleList.some((item) => item._id === preferredId) ? preferredId
+          : vehicleList.some((item) => item._id === current) ? current
+            : vehicleList.find((item) => item.isActive && item.status !== 'inactive')?._id
+              || vehicleList[0]?._id
+              || null
+      ));
     } catch (err) {
-      if (err.response?.status !== 404) {
-        setError(err.response?.data?.message || 'Failed to load vehicle');
-      }
+      setError(err.response?.data?.error || err.response?.data?.message || 'Failed to load vehicles');
     } finally {
       setLoading(false);
     }
   };
 
+  const startAddVehicle = () => {
+    const serviceType = user?.serviceType || 'both';
+    const category = categoriesForService(serviceType)[0] || vehicleCategories.find((item) => item.isActive !== false);
+    setSelectedVehicleId(null);
+    setEditingVehicleId(null);
+    setFormData({
+      make: '',
+      model: '',
+      year: '',
+      plateNumber: '',
+      color: '',
+      vehicleType: category?.name || '',
+      capacity: Number(category?.capacity?.passengers) || 4,
+      serviceType,
+      registrationExpiry: ''
+    });
+    setIsEditing(true);
+  };
+
+  const startEditVehicle = (item) => {
+    setSelectedVehicleId(item._id);
+    setEditingVehicleId(item._id);
+    setFormData({
+      make: item.make || '',
+      model: item.model || '',
+      year: item.year || '',
+      plateNumber: item.plateNumber || '',
+      color: item.color || '',
+      vehicleType: item.vehicleType || 'car',
+      capacity: item.capacity || 4,
+      serviceType: item.serviceType || 'both',
+      registrationExpiry: item.registrationExpiry ? item.registrationExpiry.split('T')[0] : ''
+    });
+    setIsEditing(true);
+  };
+
   const handleChange = (e) => {
     const { name, value } = e.target;
+    if (name === 'serviceType') {
+      const categories = categoriesForService(value);
+      const category = categories.find((item) => item.name === formData.vehicleType) || categories[0];
+      setFormData((previous) => ({
+        ...previous,
+        serviceType: value,
+        vehicleType: category?.name || '',
+        capacity: Math.min(Number(previous.capacity) || 1, Number(category?.capacity?.passengers) || 30)
+      }));
+      return;
+    }
     if (name === 'vehicleType') {
       const category = vehicleCategories.find((item) => item.name === value);
       setFormData((previous) => ({
         ...previous,
         vehicleType: value,
+        serviceType: category?.serviceType === 'both' ? previous.serviceType : category?.serviceType || previous.serviceType,
         capacity: category?.capacity?.passengers || previous.capacity
       }));
       return;
@@ -112,6 +158,10 @@ const DriverVehicle = () => {
   };
 
   const handleFileUpload = async (docKey) => {
+    if (!vehicle?._id) {
+      toast.error('Save the vehicle before uploading its documents');
+      return;
+    }
     const file = fileRefs[docKey]?.current?.files?.[0];
     if (!file) return;
 
@@ -124,8 +174,11 @@ const DriverVehicle = () => {
       setUploading(docKey);
       const url = await uploadToCloudinary(file, 'dirs-documents');
       const urlField = docKey + 'Url';
-      await documentsAPI.uploadVehicle({ [urlField]: url });
+      await documentsAPI.uploadVehicle({ [urlField]: url }, vehicle._id);
       setDocuments(prev => ({ ...prev, [docKey]: url }));
+      setVehicles((current) => current.map((item) => (
+        item._id === vehicle._id ? { ...item, [docKey]: url } : item
+      )));
       toast.success('Document uploaded successfully');
     } catch (err) {
       toast.error(err.response?.data?.error || err.message || 'Upload failed');
@@ -136,19 +189,27 @@ const DriverVehicle = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const wasEditing = Boolean(editingVehicleId);
     try {
       setSubmitting(true);
       setError(null);
-      if (vehicle) {
-        await vehiclesAPI.update(formData);
-      } else {
-        await vehiclesAPI.register(formData);
-      }
+      const payload = {
+        ...formData,
+        year: Number(formData.year),
+        capacity: Number(formData.capacity)
+      };
+      const response = editingVehicleId
+        ? await vehiclesAPI.updateMine(editingVehicleId, payload)
+        : await vehiclesAPI.register(payload);
+      const savedVehicleId = response.data?.vehicle?._id;
       setIsEditing(false);
-      fetchVehicle();
-      toast.success('Vehicle info saved successfully!');
+      setEditingVehicleId(null);
+      await fetchVehicles(savedVehicleId);
+      toast.success(wasEditing
+        ? 'Vehicle updated successfully!'
+        : 'Vehicle submitted. An admin must activate it before it can receive rides.');
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to save vehicle');
+      setError(err.response?.data?.error || err.response?.data?.message || 'Failed to save vehicle');
     } finally {
       setSubmitting(false);
     }
@@ -180,20 +241,63 @@ const DriverVehicle = () => {
 
       {error && <div className="error-banner" onClick={() => setError(null)}>{error}</div>}
 
-      {!vehicle && !isEditing ? (
+      {vehicles.length > 0 && !isEditing && (
+        <Card padding="lg">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+            <div>
+              <h2 className="section-title" style={{ margin: 0 }}>My Vehicles ({vehicles.length})</h2>
+              <p style={{ margin: '4px 0 0', color: 'var(--text-muted)' }}>Manage each vehicle assigned to your driver account.</p>
+            </div>
+            <Button onClick={startAddVehicle} icon={<FaPlus />}>Add Vehicle</Button>
+          </div>
+          <div style={{ display: 'grid', gap: 10 }}>
+            {vehicles.map((item) => (
+              <div
+                key={item._id}
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 12,
+                  flexWrap: 'wrap',
+                  padding: 12,
+                  border: `1px solid ${selectedVehicleId === item._id ? 'var(--primary, #2563eb)' : 'var(--border-light, #e2e8f0)'}`,
+                  borderRadius: 10
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setSelectedVehicleId(item._id)}
+                  style={{ flex: 1, minWidth: 180, textAlign: 'left', background: 'transparent', border: 0, color: 'inherit', cursor: 'pointer' }}
+                >
+                  <strong>{item.make} {item.model}</strong>
+                  <span style={{ display: 'block', color: 'var(--text-muted)', fontSize: 13 }}>
+                    {item.plateNumber} · {getTypeLabel(item.vehicleType)} · {item.serviceType?.replace('_', '-') || 'both'} · {item.status || 'active'}
+                  </span>
+                </button>
+                <Button variant="ghost" size="sm" onClick={() => startEditVehicle(item)} icon={<FaEdit />}>
+                  {t('common.edit')}
+                </Button>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      {!vehicles.length && !isEditing ? (
         <Card padding="lg">
           <div className="empty-vehicle">
             <FaCar size={48} color="var(--text-muted)" />
             <h3>{t('driver.noVehicle')}</h3>
             <p>{t('driver.registerVehicle')}</p>
-            <Button onClick={() => setIsEditing(true)}>
+            <Button onClick={startAddVehicle} icon={<FaPlus />}>
               {t('driver.addVehicle')}
             </Button>
           </div>
         </Card>
       ) : isEditing ? (
         <Card padding="lg">
-          <h2 className="section-title">{vehicle ? t('driver.editVehicle') : t('driver.addVehicle')}</h2>
+          <h2 className="section-title">{editingVehicleId ? t('driver.editVehicle') : t('driver.addVehicle')}</h2>
           <form onSubmit={handleSubmit}>
             <div className="form-grid">
               <Input
@@ -238,6 +342,18 @@ const DriverVehicle = () => {
                 required
               />
               <Select
+                label="Service type"
+                name="serviceType"
+                value={formData.serviceType}
+                onChange={handleChange}
+                options={[
+                  { value: 'intra_city', label: 'In-city' },
+                  { value: 'intercity', label: 'Intercity' },
+                  { value: 'both', label: 'Both' }
+                ]}
+                required
+              />
+              <Select
                 label={t('vehicle.type')}
                 name="vehicleType"
                 value={formData.vehicleType}
@@ -253,7 +369,7 @@ const DriverVehicle = () => {
                 onChange={handleChange}
                 placeholder="4"
                 min="1"
-                max="30"
+                max={vehicleCategories.find((category) => category.name === formData.vehicleType)?.capacity?.passengers || 30}
                 required
               />
               <Input
@@ -268,7 +384,10 @@ const DriverVehicle = () => {
               <Button
                 type="button"
                 variant="ghost"
-                onClick={() => setIsEditing(false)}
+                onClick={() => {
+                  setIsEditing(false);
+                  setEditingVehicleId(null);
+                }}
                 icon={<FaTimes />}
               >
                 {t('common.cancel')}
@@ -289,12 +408,12 @@ const DriverVehicle = () => {
             <span className="vehicle-detail-icon">{getTypeIcon(vehicle.vehicleType)}</span>
             <div>
               <h4>{vehicle.make} {vehicle.model}</h4>
-              <p>{vehicle.year} • {vehicle.color}</p>
+              <p>{vehicle.year} • {vehicle.color} • {vehicle.serviceType?.replace('_', '-') || 'both'}</p>
             </div>
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => setIsEditing(true)}
+              onClick={() => startEditVehicle(vehicle)}
               icon={<FaEdit />}
             >
               {t('common.edit')}

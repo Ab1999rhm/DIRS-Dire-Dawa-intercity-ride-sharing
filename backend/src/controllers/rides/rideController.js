@@ -17,6 +17,7 @@ const {
   normalizeRideType,
 } = require('../../services/pricingService');
 const { getVehicleCategory, supportsRideType } = require('../../services/vehicleCategoryService');
+const { findIntercityScheduleConflict } = require('../../services/intercityDriverScheduleService');
 const { getRoadRoute } = require('../../services/routingService');
 const {
   createLiveShareToken,
@@ -709,7 +710,7 @@ exports.acceptRideRequest = asyncHandler(async (req, res) => {
       { selectedDriver: null, driverSelectionPending: { $ne: true } }
     ]
   };
-  const pendingRequest = await RideRequest.findOne(requestFilter).select('_id');
+  const pendingRequest = await RideRequest.findOne(requestFilter).select('_id route rideType');
   if (!pendingRequest) {
     const existingRequest = await RideRequest.findById(rideRequestId).select('selectedDriver driverSelectionPending');
     const exists = Boolean(existingRequest);
@@ -722,6 +723,25 @@ exports.acceptRideRequest = asyncHandler(async (req, res) => {
     return res.status(exists ? 400 : 404).json({
       error: exists ? 'Ride request no longer available' : 'Ride request not found'
     });
+  }
+
+  const rideDurationSeconds = Number(pendingRequest.route?.duration);
+  const estimatedRideDurationMinutes = Math.max(
+    Number.isFinite(rideDurationSeconds) && rideDurationSeconds > 0
+      ? rideDurationSeconds / 60
+      : 60,
+    1
+  );
+  const expectedRideEndTime = new Date(
+    Date.now() + (estimatedRideDurationMinutes + 30) * 60_000
+  );
+  const scheduleConflict = await findIntercityScheduleConflict({
+    driverUserId: req.user._id,
+    startTime: new Date(),
+    endTime: expectedRideEndTime
+  });
+  if (scheduleConflict) {
+    return res.status(409).json({ error: 'You have an intercity trip scheduled during this ride. Finish or reschedule it before accepting.' });
   }
 
   const lockedDriver = await Driver.findOneAndUpdate(

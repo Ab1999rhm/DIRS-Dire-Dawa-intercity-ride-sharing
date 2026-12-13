@@ -39,6 +39,13 @@ const AdminIntercity = () => {
   const [fareQuote, setFareQuote] = useState(null);
   const [fareQuoteError, setFareQuoteError] = useState('');
   const [fareQuoteLoading, setFareQuoteLoading] = useState(false);
+  const selectedVehicle = vehicles.find(item => String(item._id) === String(trip.vehicle));
+  const assignedVehicleDriverId = selectedVehicle?.driver?.user
+    ? String(selectedVehicle.driver.user?._id || selectedVehicle.driver.user)
+    : '';
+  const tripDriverOptions = assignedVehicleDriverId
+    ? drivers.filter(item => String(item.user?._id || item.user) === assignedVehicleDriverId)
+    : drivers;
 
   const load = async () => {
     try {
@@ -156,11 +163,15 @@ const AdminIntercity = () => {
       const date = new Date(value);
       return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
     };
+    const assignedVehicle = vehicles.find(vehicle => String(vehicle._id) === String(item.vehicle?._id || item.vehicle));
+    const assignedDriverId = assignedVehicle?.driver?.user
+      ? String(assignedVehicle.driver.user?._id || assignedVehicle.driver.user)
+      : '';
     setFormError('');
     setEditingTrip(item);
     setTrip({
-      vehicle: item.vehicle?._id || '',
-      driver: item.driver?._id || '',
+      vehicle: item.vehicle?._id || item.vehicle || '',
+      driver: assignedDriverId || item.driver?._id || item.driver || '',
       departureCity: item.departureCity || 'Dire Dawa',
       destinationCity: item.destinationCity || '',
       departureTerminal: item.departureTerminal || '',
@@ -332,13 +343,21 @@ const AdminIntercity = () => {
             <h4>Vehicle and route</h4>
             <div className="intercity-form-grid">
           <label className="intercity-field" htmlFor="intercity-trip-vehicle">Vehicle
-          <select id="intercity-trip-vehicle" required disabled={!!editingTrip} value={trip.vehicle} onChange={e => setTrip({ ...trip, vehicle: e.target.value })}>
+          <select id="intercity-trip-vehicle" required value={trip.vehicle} onChange={e => {
+            const selected = vehicles.find(item => String(item._id) === e.target.value);
+            const assignedDriverId = selected?.driver?.user
+              ? String(selected.driver.user?._id || selected.driver.user)
+              : '';
+            setTrip({ ...trip, vehicle: e.target.value, driver: assignedDriverId });
+          }}>
             <option value="">Vehicle</option>{vehicles.filter(item => item.isActive !== false).map(item => <option key={item._id} value={item._id}>{item.plateNumber} · {item.make} {item.model}</option>)}
           </select>
           </label>
-          <label className="intercity-field" htmlFor="intercity-trip-driver">Driver <span className="intercity-optional">(uses vehicle assignment if blank)</span>
-          <select id="intercity-trip-driver" disabled={!!editingTrip} value={trip.driver} onChange={e => setTrip({ ...trip, driver: e.target.value })}>
-            <option value="">Assigned driver (vehicle default)</option>{drivers.map(item => <option key={item._id} value={item.user?._id || item.user}>{item.user?.firstName || item.firstName} {item.user?.lastName || item.lastName}</option>)}
+          <label className="intercity-field" htmlFor="intercity-trip-driver">Driver <span className="intercity-optional">{assignedVehicleDriverId ? '(assigned to vehicle)' : '(required for an unassigned vehicle)'}</span>
+          <select id="intercity-trip-driver" required={!assignedVehicleDriverId} value={trip.driver} onChange={e => setTrip({ ...trip, driver: e.target.value })}>
+            {assignedVehicleDriverId
+              ? tripDriverOptions.map(item => <option key={item._id} value={item.user?._id || item.user}>{item.user?.firstName || item.firstName} {item.user?.lastName || item.lastName}</option>)
+              : <><option value="">Select a driver</option>{tripDriverOptions.map(item => <option key={item._id} value={item.user?._id || item.user}>{item.user?.firstName || item.firstName} {item.user?.lastName || item.lastName}</option>)}</>}
           </select>
           </label>
           <label className="intercity-field" htmlFor="intercity-trip-from">Departure city

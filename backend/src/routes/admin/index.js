@@ -36,7 +36,6 @@ router.get('/monitoring/booking-queue', protect, authorize('admin'), adminContro
 // Financial
 router.get('/financials/revenue', protect, authorize('admin'), adminController.getRevenueBreakdown);
 router.get('/financials/transactions', protect, authorize('admin'), adminController.getPaymentTransactions);
-router.post('/financials/commission', protect, authorize('admin'), adminController.processCommission);
 
 // ==================== SAFETY & SECURITY ROUTES ====================
 
@@ -252,8 +251,6 @@ router.put('/drivers/:driverId/suspend', protect, authorize('admin'), adminContr
 router.put('/drivers/:driverId/ban', protect, authorize('admin'), adminController.banDriver);
 router.put('/drivers/:driverId/reactivate', protect, authorize('admin'), adminController.reactivateDriver);
 router.get('/drivers/:driverId/earnings', protect, authorize('admin'), adminController.getDriverEarnings);
-router.put('/drivers/:driverId/commission-rate', protect, authorize('admin'), adminController.adjustCommissionRate);
-router.post('/drivers/:driverId/payout', protect, authorize('admin'), adminController.processPayout);
 router.post('/drivers/:driverId/request-resubmit', protect, authorize('admin'), adminController.requestDocumentResubmit);
 router.post('/drivers/:driverId/message', protect, authorize('admin'), adminController.sendDriverMessage);
 router.post('/drivers/:driverId/warning', protect, authorize('admin'), adminController.issueDriverWarning);
@@ -271,8 +268,6 @@ router.put('/trips/:tripId/cancel', protect, authorize('admin'), adminController
 router.put('/trips/:tripId/reassign-driver', protect, authorize('admin'), adminController.reassignDriver);
 router.put('/trips/:tripId/no-show', protect, authorize('admin'), adminController.markNoShow);
 router.post('/trips/:tripId/refund', protect, authorize('admin'), adminController.processRefund);
-router.post('/trips/:tripId/payout', protect, authorize('admin'), adminController.processDriverPayout);
-router.post('/trips/:tripId/promo-code', protect, authorize('admin'), adminController.applyPromoCode);
 router.post('/trips/:tripId/dispute/fare', protect, authorize('admin'), adminController.handleFareDispute);
 router.post('/trips/:tripId/dispute/route', protect, authorize('admin'), adminController.handleRouteDispute);
 router.post('/trips/:tripId/dispute/behavior', protect, authorize('admin'), adminController.handleBehaviorComplaint);

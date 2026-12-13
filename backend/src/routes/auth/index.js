@@ -406,6 +406,7 @@ router.post('/profile-photo', protect, authController.uploadProfilePhoto);
 router.post('/documents', protect, documentController.uploadDocuments);
 router.post('/driver-onboarding', protect, authorize('driver'), documentController.submitDriverOnboarding);
 
+router.post('/vehicle-documents/:vehicleId', protect, authorize('driver'), documentController.uploadVehicleDocuments);
 router.post('/vehicle-documents', protect, documentController.uploadVehicleDocuments);
 
 

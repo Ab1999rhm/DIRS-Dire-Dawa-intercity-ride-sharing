@@ -990,10 +990,6 @@ exports.getPaymentTransactions = asyncHandler(async (req, res) => {
   res.json({ transactions, total, page: parseInt(page), pages: Math.ceil(total / limit) });
 });
 
-exports.processCommission = asyncHandler(async (req, res) => {
-  res.json({ message: 'Commission processed', data: req.body });
-});
-
 // Safety
 exports.getFraudAlerts = asyncHandler(async (req, res) => {
   res.json([]);
@@ -1198,18 +1194,23 @@ exports.getTripDetails = asyncHandler(async (req, res) => {
 
 exports.adjustFare = asyncHandler(async (req, res) => {
   const { newFare, reason } = req.body;
-  if (!newFare || newFare < 0) return res.status(400).json({ message: 'Invalid fare amount' });
-  const trip = await Trip.findByIdAndUpdate(req.params.tripId, { 'fare.totalFare': newFare }, { new: true });
+  const fare = Number(newFare);
+  if (!Number.isFinite(fare) || fare <= 0) return res.status(400).json({ message: 'Fare must be a positive number' });
+  if (typeof reason !== 'string' || !reason.trim()) return res.status(400).json({ message: 'Adjustment reason is required' });
+  const trip = await Trip.findById(req.params.tripId);
   if (!trip) return res.status(404).json({ message: 'Trip not found' });
-
-  // Also update the linked Payment record
-  const payment = await Payment.findOne({ trip: req.params.tripId });
-  if (payment) {
-    payment.amount = newFare;
-    await payment.save();
+  if (!['driver_arriving', 'driver_arrived'].includes(trip.status)) {
+    return res.status(409).json({ message: 'Fare can only be adjusted before the trip starts' });
   }
-
-  logger.info('Fare adjusted by admin', { tripId: req.params.tripId, newFare, reason });
+  const payment = await Payment.findOne({
+    $or: [{ trip: trip._id }, ...(trip.payment ? [{ _id: trip.payment }] : [])]
+  });
+  if (payment) {
+    return res.status(409).json({ message: 'Fare is locked after checkout. Use a wallet refund for a post-payment correction.' });
+  }
+  trip.fare.totalFare = fare;
+  await trip.save();
+  logger.info('Fare adjusted by admin before payment', { tripId: req.params.tripId, newFare: fare, reason: reason.trim() });
   res.json({ message: 'Fare adjusted', trip });
 });
 
@@ -1255,37 +1256,6 @@ exports.reactivateDriver = asyncHandler(async (req, res) => {
   
   logger.info('Driver reactivated', { driverId: req.params.driverId });
   res.json({ message: 'Driver reactivated', driver });
-});
-
-exports.adjustCommissionRate = asyncHandler(async (req, res) => {
-  const { rate } = req.body;
-  const driver = await Driver.findByIdAndUpdate(req.params.driverId, { commissionRate: rate }, { new: true });
-  if (!driver) return res.status(404).json({ message: 'Driver not found' });
-  res.json({ message: 'Commission rate updated', driver });
-});
-
-exports.processPayout = asyncHandler(async (req, res) => {
-  const { amount } = req.body;
-  if (!amount || isNaN(amount) || Number(amount) <= 0) {
-    return res.status(400).json({ message: 'A valid payout amount is required' });
-  }
-  const driver = await Driver.findById(req.params.driverId).populate('user');
-  if (!driver) return res.status(404).json({ message: 'Driver not found' });
-  
-  const payoutAmount = Number(amount);
-  const payout = await Payment.create({
-    driver: driver._id,
-    user: driver.user._id,
-    amount: payoutAmount,
-    type: 'payout',
-    status: 'completed',
-    platformCommission: 0,
-    driverEarnings: payoutAmount
-  });
-  
-  await createNotification(driver.user._id, 'payout', 'Payout Processed', `ETB ${payoutAmount} has been processed to your account.`);
-  
-  res.json({ message: 'Payout processed', payout });
 });
 
 exports.requestDocumentResubmit = asyncHandler(async (req, res) => {
@@ -1712,28 +1682,51 @@ exports.getPassengerAnalytics = asyncHandler(async (req, res) => {
 
 exports.addPassengerFunds = asyncHandler(async (req, res) => {
   const { amount, reason } = req.body;
-  const user = await User.findById(req.params.passengerId);
+  const creditAmount = Number(amount);
+  if (!Number.isFinite(creditAmount) || creditAmount <= 0) {
+    return res.status(400).json({ error: 'Amount must be a positive number' });
+  }
+  if (typeof reason !== 'string' || !reason.trim()) {
+    return res.status(400).json({ error: 'Reason is required' });
+  }
+  const user = await User.findOne({ _id: req.params.passengerId, role: 'passenger' });
   if (!user) return res.status(404).json({ message: 'Passenger not found' });
-  
-  // Add funds to wallet (assuming wallet balance is stored in User model)
-  user.walletBalance = (user.walletBalance || 0) + amount;
-  await user.save();
-  
-  // Create transaction record
-  await Payment.create({
-    type: 'credit',
-    passenger: user._id,
-    amount,
-    method: 'wallet',
-    status: 'completed',
-    paidAt: new Date(),
-    paymentGatewayResponse: { reason: reason || 'Admin credit' }
-  });
-  
-  await createNotification(user._id, 'wallet', 'Funds Added', `ETB ${amount} has been added to your wallet. ${reason ? `Reason: ${reason}` : ''}`);
-  
-  logger.info('Funds added to passenger wallet', { passengerId: req.params.passengerId, amount, reason });
-  res.json({ message: 'Funds added', walletBalance: user.walletBalance });
+  const updatedUser = await User.findOneAndUpdate(
+    { _id: user._id, role: 'passenger' },
+    { $inc: { walletBalance: creditAmount } },
+    { new: true }
+  );
+  if (!updatedUser) return res.status(404).json({ message: 'Passenger not found' });
+
+  let credit;
+  try {
+    credit = await Payment.create({
+      type: 'credit',
+      passenger: user._id,
+      amount: creditAmount,
+      method: 'wallet',
+      status: 'completed',
+      paidAt: new Date(),
+      paymentGatewayResponse: { source: 'admin_wallet_credit', reason: reason.trim(), processedBy: req.user._id }
+    });
+  } catch (error) {
+    const rollback = await User.updateOne(
+      { _id: user._id },
+      { $inc: { walletBalance: -creditAmount } }
+    );
+    if (rollback.modifiedCount !== 1) {
+      logger.error('Failed to roll back wallet after credit ledger creation failed', {
+        passengerId: req.params.passengerId,
+        amount: creditAmount
+      });
+      throw new Error('Wallet credit ledger creation failed and balance rollback requires manual reconciliation');
+    }
+    throw error;
+  }
+
+  await createNotification(user._id, 'wallet', 'Funds Added', `ETB ${creditAmount} has been added to your wallet. Reason: ${reason.trim()}`);
+  logger.info('Funds added to passenger wallet', { passengerId: req.params.passengerId, amount: creditAmount, reason: reason.trim() });
+  res.json({ message: 'Wallet credit added', walletBalance: updatedUser.walletBalance, transactionId: credit._id });
 });
 
 exports.getPassengerTransactions = asyncHandler(async (req, res) => {
@@ -2183,116 +2176,6 @@ exports.processRefund = asyncHandler(async (req, res) => {
     remainingRefundableAmount: Math.max(0, existingPayment.amount - updatedPayment.refundedAmount),
     walletBalance: updatedPassenger.walletBalance
   });
-});
-
-exports.processDriverPayout = asyncHandler(async (req, res) => {
-  const { tripId } = req.params;
-
-  const trip = await Trip.findById(tripId).populate('driver');
-  if (!trip) {
-    return res.status(404).json({ error: 'Trip not found' });
-  }
-
-  if (trip.status !== 'completed') {
-    return res.status(400).json({ error: 'Can only payout for completed trips' });
-  }
-
-  // Idempotency: check if already paid
-  const existingPayment = await Payment.findOne({ trip: tripId });
-  if (existingPayment && existingPayment.status === 'completed' && existingPayment.driverEarnings > 0) {
-    return res.status(400).json({ error: 'Payout already processed for this trip' });
-  }
-
-  const fare = trip.fare?.totalFare || 0;
-  const commissionRate = trip.driver.commissionRate || 10;
-  const driverEarnings = fare * (1 - commissionRate / 100);
-
-  // Update driver earnings
-  await Driver.findByIdAndUpdate(trip.driver._id, {
-    $inc: { 
-      totalEarnings: fare,
-      netEarnings: driverEarnings,
-      commissionPaid: fare * commissionRate / 100
-    }
-  });
-
-  // Update existing payment or create new one
-  if (existingPayment) {
-    existingPayment.driverEarnings = driverEarnings;
-    existingPayment.platformCommission = fare * commissionRate / 100;
-    existingPayment.status = 'completed';
-    await existingPayment.save();
-  } else {
-    await Payment.create({
-      trip: tripId,
-      driver: trip.driver._id,
-      passenger: trip.passenger,
-      amount: fare,
-      driverEarnings,
-      platformCommission: fare * commissionRate / 100,
-      status: 'completed',
-      paymentMethod: 'cash'
-    });
-  }
-
-  logger.info('Driver payout processed by admin', { tripId, driverEarnings });
-
-  res.json({ message: 'Payout processed successfully', driverEarnings });
-});
-
-exports.applyPromoCode = asyncHandler(async (req, res) => {
-  const { tripId } = req.params;
-  const { code, discountAmount } = req.body;
-
-  const trip = await Trip.findById(tripId);
-  if (!trip) {
-    return res.status(404).json({ error: 'Trip not found' });
-  }
-
-  // Validate the promo code exists and is active
-  const promo = await PromoCode.findOne({ code: code.toUpperCase() });
-  if (!promo) {
-    return res.status(404).json({ error: 'Promo code not found' });
-  }
-  if (promo.status !== 'active') {
-    return res.status(400).json({ error: 'Promo code is not active' });
-  }
-  if (promo.validUntil < new Date()) {
-    return res.status(400).json({ error: 'Promo code has expired' });
-  }
-  if (promo.usageLimit && promo.usedCount >= promo.usageLimit) {
-    return res.status(400).json({ error: 'Promo code usage limit reached' });
-  }
-
-  // Calculate actual discount based on promo type
-  const currentFare = trip.fare?.totalFare || 0;
-  let actualDiscount = discountAmount;
-  if (promo.discountType === 'percentage') {
-    actualDiscount = (currentFare * promo.discountValue) / 100;
-    if (promo.maxDiscountAmount) {
-      actualDiscount = Math.min(actualDiscount, promo.maxDiscountAmount);
-    }
-  } else if (promo.discountType === 'fixed_amount') {
-    actualDiscount = promo.discountValue;
-  } else if (promo.discountType === 'free_ride') {
-    actualDiscount = currentFare;
-  }
-
-  actualDiscount = Math.min(actualDiscount, currentFare);
-  const newFare = Math.max(0, currentFare - actualDiscount);
-
-  trip.fare.totalFare = newFare;
-  trip.promoCode = code.toUpperCase();
-  trip.promoDiscount = actualDiscount;
-  await trip.save();
-
-  // Increment usage count
-  promo.usedCount += 1;
-  await promo.save();
-
-  logger.info('Promo code applied by admin', { tripId, code, actualDiscount, newFare });
-
-  res.json({ message: 'Promo code applied successfully', newFare, discount: actualDiscount });
 });
 
 // Dispute Handling
@@ -6706,6 +6589,7 @@ exports.getPlatformSettings = asyncHandler(async (req, res) => {
 
 exports.updatePlatformSettings = asyncHandler(async (req, res) => {
   const taxes = req.body.taxes;
+  const commission = req.body.commission;
   if (taxes) {
     const validRate = (rate) => Number.isFinite(rate) && rate >= 0 && rate <= 100;
     if (
@@ -6717,12 +6601,34 @@ exports.updatePlatformSettings = asyncHandler(async (req, res) => {
       return res.status(400).json({ error: 'Tax rates must be between 0 and 100, and tax switches must be boolean.' });
     }
   }
+  if (commission?.platformRate !== undefined && (
+    !Number.isFinite(commission.platformRate)
+    || commission.platformRate < 0
+    || commission.platformRate > 0.5
+  )) {
+    return res.status(400).json({ error: 'Platform commission must be between 0 and 50 percent.' });
+  }
+  const tripStartWindowMinutes = req.body.intercity?.tripStartWindowMinutes;
+  if (tripStartWindowMinutes !== undefined && (
+    !Number.isInteger(tripStartWindowMinutes)
+    || tripStartWindowMinutes < 0
+    || tripStartWindowMinutes > 180
+  )) {
+    return res.status(400).json({ error: 'Intercity trip start window must be a whole number between 0 and 180 minutes.' });
+  }
+  const settingsUpdate = { ...req.body };
+  if (commission?.platformRate !== undefined) {
+    settingsUpdate.commission = {
+      ...commission,
+      driverRate: 1 - commission.platformRate
+    };
+  }
 
   const oldSettings = await PlatformSettings.findOne({ isActive: true });
   const settings = await PlatformSettings.findOneAndUpdate(
     { isActive: true },
     {
-      ...req.body,
+      ...settingsUpdate,
       updatedBy: req.user._id,
       updatedAt: new Date(),
       version: (oldSettings?.version || 0) + 1

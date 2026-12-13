@@ -7,7 +7,7 @@ import {
   FaHandshake, FaEnvelope, FaUserShield, FaCalendarAlt, FaToggleOn,
   FaToggleOff, FaRedo, FaLock, FaUnlock, FaTrash, FaBullhorn, FaPaperPlane,
   FaMapMarkerAlt, FaListUl, FaChartBar, FaUsers, FaSync, FaCog, FaEdit,
-  FaReply, FaCheck, FaTimes, FaInfoCircle, FaFileExport, FaPercentage,
+  FaReply, FaCheck, FaTimes, FaInfoCircle, FaFileExport,
   FaHistory, FaExchangeAlt, FaUserClock, FaFlag, FaBolt, FaFire,
   FaChartArea, FaClipboardList, FaUserGraduate, FaShieldAlt, FaFileImage
 } from 'react-icons/fa';
@@ -56,9 +56,7 @@ const DriverManagement = () => {
   const [driverHeatmap, setDriverHeatmap] = useState(null);
   const [driverRetention, setDriverRetention] = useState(null);
   const [peakHours, setPeakHours] = useState(null);
-  const [commissionRate, setCommissionRate] = useState(10);
   const [fareAdjustment, setFareAdjustment] = useState(0);
-  const [showCommissionModal, setShowCommissionModal] = useState(false);
   const [selectedDriverTrips, setSelectedDriverTrips] = useState([]);
   const [showTripsModal, setShowTripsModal] = useState(false);
 
@@ -74,7 +72,7 @@ const DriverManagement = () => {
   const fetchDriverWithdrawals = async (status = 'pending') => {
     try {
       setDriverWithdrawalsLoading(true);
-      const res = await adminAPI.getWithdrawals({ status, limit: 100 });
+      const res = await adminAPI.getWithdrawals({ status, role: 'driver', limit: 100 });
       const d = res.data;
       const all = Array.isArray(d) ? d : (d?.withdrawals || []);
       setDriverWithdrawals(all.filter(w => w.driver));
@@ -86,7 +84,7 @@ const DriverManagement = () => {
   };
 
   const handleApproveDriverWithdrawal = async (wd) => {
-    if (!window.confirm(`Approve driver withdrawal of ETB ${(wd.amount || 0).toLocaleString()}?`)) return;
+    if (!window.confirm(`Send ETB ${(wd.amount || 0).toLocaleString()} to this driver's saved payout account via Chapa?`)) return;
     try {
       await adminAPI.approveWithdrawal(wd._id, 'Approved by admin');
       toast.success('Withdrawal approved');
@@ -412,29 +410,6 @@ const DriverManagement = () => {
       toast.error(error.response?.data?.error || 'Failed to update safety checks');
     } finally {
       setSafetyReviewSaving(false);
-    }
-  };
-
-  const handleAdjustCommission = async (id) => {
-    try {
-      await adminAPI.adjustCommissionRate(id, commissionRate);
-      toast.success(`Commission rate updated to ${commissionRate}%`);
-      fetchDrivers();
-      setShowCommissionModal(false);
-    } catch (err) {
-      console.error('Failed to adjust commission:', err);
-      toast.error('Failed to adjust commission rate');
-    }
-  };
-
-  const handleProcessPayout = async (id) => {
-    try {
-      await adminAPI.processPayout(id, selectedDriver?.monthlyEarnings || 0);
-      toast.success('Payout processed successfully');
-      fetchDrivers();
-    } catch (err) {
-      console.error('Failed to process payout:', err);
-      toast.error('Failed to process payout');
     }
   };
 
@@ -879,7 +854,7 @@ const DriverManagement = () => {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <span style={{ fontWeight: 700, fontSize: 14, color: '#3b82f6' }}>ETB {(wd.amount || 0).toLocaleString()}</span>
                     <span style={{ background: 'rgba(245,158,11,0.15)', color: '#d97706', fontSize: 10, padding: '4px 10px', borderRadius: 12, fontWeight: 700 }}>{wd.status}</span>
-                    <button onClick={() => handleApproveDriverWithdrawal(wd)} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', background: '#10b981', color: 'white', fontWeight: 600 }}>Approve</button>
+                    <button onClick={() => handleApproveDriverWithdrawal(wd)} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', background: '#10b981', color: 'white', fontWeight: 600 }}>Approve &amp; Send</button>
                     <button onClick={() => handleRejectDriverWithdrawal(wd)} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', background: '#ef4444', color: 'white', fontWeight: 600 }}>Reject</button>
                   </div>
                 </div>
@@ -1217,13 +1192,8 @@ const DriverManagement = () => {
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: '#f9fafb', marginBottom: 6 }}><span className="detail-key">Net Earnings</span><span className="detail-val">ETB {(selectedDriver.netEarnings || 0).toLocaleString()}</span></div>
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: 'white', marginBottom: 6 }}><span className="detail-key">This Month</span><span className="detail-val" style={{ color: '#059669' }}>ETB {(selectedDriver.monthlyEarnings || 0).toLocaleString()}</span></div>
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: '#f9fafb', marginBottom: 6 }}><span className="detail-key">Avg per Trip</span><span className="detail-val">ETB {selectedDriver.totalTrips > 0 ? Math.round((selectedDriver.totalEarnings || 0) / selectedDriver.totalTrips).toLocaleString() : 0}</span></div>
-                <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: 'white', marginBottom: 6 }}><span className="detail-key">Commission Rate</span><span className="detail-val">{selectedDriver.commissionRate || 10}%</span></div>
                 <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <button className="btn btn-primary" style={{ background: '#10b981' }} onClick={() => handleProcessPayout(selectedDriver._id)}>Process Payout</button>
-                  <button className="btn" style={{ background: '#ef4444', color: 'white' }} onClick={() => toast.success('Refund processed to passenger')}>Process Refund</button>
-                  <button className="btn" style={{ background: '#3b82f6', color: 'white' }} onClick={() => { setShowCommissionModal(true); setCommissionRate(selectedDriver.commissionRate || 10); }}>Adjust Commission</button>
                   <button className="btn" style={{ background: '#f3f4f6' }} onClick={() => handleViewTrips(selectedDriver._id)}>View Trip Breakdown</button>
-                  <button className="btn" style={{ background: '#f3f4f6' }} onClick={() => toast.success('Earnings report downloaded')}>Download Report</button>
                 </div>
               </div>
             )}
@@ -1375,30 +1345,6 @@ const DriverManagement = () => {
             <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
               <button className="btn btn-primary" style={{ background: '#10b981' }} onClick={() => handleResolveDispute(selectedDriver._id)}>Mark Resolved</button>
               <button className="btn" style={{ background: '#f3f4f6' }} onClick={() => setShowDisputeModal(false)}>Cancel</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ===== COMMISSION ADJUSTMENT MODAL ===== */}
-      {showCommissionModal && selectedDriver && (
-        <div className="modal-overlay" onClick={() => setShowCommissionModal(false)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ borderRadius: 20, padding: 24, maxWidth: 400, maxHeight: '85vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.15)' }}>
-            <div className="modal-header" style={{ borderBottom: '1px solid var(--border-light)', paddingBottom: 16, marginBottom: 20 }}>
-              <h3>Adjust Commission Rate</h3>
-              <button className="modal-close" onClick={() => setShowCommissionModal(false)}><FaTimes /></button>
-            </div>
-            <div className="driver-detail">
-              <div className="detail-row"><span className="detail-key">Driver</span><span className="detail-val">{selectedDriver.user?.firstName || selectedDriver.firstName} {selectedDriver.user?.lastName || selectedDriver.lastName}</span></div>
-              <div className="detail-row"><span className="detail-key">Current Rate</span><span className="detail-val">{selectedDriver.commissionRate || 10}%</span></div>
-            </div>
-            <div style={{ marginTop: 12 }}>
-              <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>New Commission Rate (%)</label>
-              <input type="number" value={commissionRate} onChange={e => setCommissionRate(Number(e.target.value))} min="0" max="50" step="0.5" style={{ width: '100%', padding: 8, borderRadius: 8, border: '1px solid #e5e7eb', fontSize: 13 }} />
-            </div>
-            <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-              <button className="btn btn-primary" style={{ background: '#3b82f6' }} onClick={() => handleAdjustCommission(selectedDriver._id)}>Update Rate</button>
-              <button className="btn" style={{ background: '#f3f4f6' }} onClick={() => setShowCommissionModal(false)}>Cancel</button>
             </div>
           </div>
         </div>

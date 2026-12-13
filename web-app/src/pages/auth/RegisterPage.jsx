@@ -340,7 +340,22 @@ const RegisterPage = () => {
       setDriverVehicle((previous) => ({
         ...previous,
         vehicleType: value,
-        capacity: category?.capacity?.passengers || previous.capacity
+        serviceType: category?.serviceType === 'both' ? previous.serviceType : category?.serviceType || previous.serviceType,
+        capacity: Math.min(Number(previous.capacity) || Number(category?.capacity?.passengers) || 4, Number(category?.capacity?.passengers) || 30)
+      }));
+      return;
+    }
+    if (name === 'serviceType') {
+      const categories = vehicleCategories.filter((category) => (
+        category.isActive !== false
+        && (category.serviceType === 'both' || category.serviceType === value)
+      ));
+      const category = categories.find((item) => item.name === driverVehicle.vehicleType) || categories[0];
+      setDriverVehicle((previous) => ({
+        ...previous,
+        serviceType: value,
+        vehicleType: category?.name || '',
+        capacity: Math.min(Number(previous.capacity) || 1, Number(category?.capacity?.passengers) || 30)
       }));
       return;
     }
@@ -828,7 +843,7 @@ const RegisterPage = () => {
                   <FaCar className="input-icon" />
                   <select name="vehicleType" value={driverVehicle.vehicleType} onChange={handleDriverVehicleChange} required>
                     <option value="" disabled>Select vehicle type</option>
-                    {vehicleCategories.map((category) => (
+                    {vehicleCategories.filter((category) => category.isActive !== false).map((category) => (
                       <option key={category.name} value={category.name}>
                         {category.displayName || category.name}
                       </option>
@@ -863,7 +878,7 @@ const RegisterPage = () => {
                 </div>
                 <div className="input-group">
                   <label>Passenger Capacity *</label>
-                  <div className="input-wrapper"><input type="number" name="capacity" min="1" max="30" value={driverVehicle.capacity} onChange={handleDriverVehicleChange} required /></div>
+                  <div className="input-wrapper"><input type="number" name="capacity" min="1" max={vehicleCategories.find((category) => category.name === driverVehicle.vehicleType)?.capacity?.passengers || 30} value={driverVehicle.capacity} onChange={handleDriverVehicleChange} required /></div>
                 </div>
               </div>
               <div className="input-group">

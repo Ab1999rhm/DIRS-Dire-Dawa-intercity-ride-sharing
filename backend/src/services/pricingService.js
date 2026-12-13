@@ -48,9 +48,25 @@ const ChapaFeeConfig = {
 
 const getPlatformTaxSettings = async () => {
   const settings = await PlatformSettings.findOne({ isActive: true })
-    .select('taxes')
+    .select('taxes commission.platformRate')
     .lean();
-  return settings?.taxes || {};
+  const configuredRate = Number(settings?.commission?.platformRate);
+  return {
+    ...(settings?.taxes || {}),
+    platformCommissionRate: Number.isFinite(configuredRate) && configuredRate >= 0 && configuredRate <= 1
+      ? configuredRate
+      : PricingConfig.commission / 100
+  };
+};
+
+const getPlatformCommissionRate = async (session) => {
+  let query = PlatformSettings.findOne({ isActive: true }).select('commission.platformRate');
+  if (session) query = query.session(session);
+  const settings = await query.lean();
+  const configuredRate = Number(settings?.commission?.platformRate);
+  return Number.isFinite(configuredRate) && configuredRate >= 0 && configuredRate <= 1
+    ? configuredRate
+    : PricingConfig.commission / 100;
 };
 
 const roundMoney = (amount) => Math.round((amount + Number.EPSILON) * 100) / 100;
@@ -187,15 +203,18 @@ const calculateFare = (rideType, distanceKm, durationMinutes, surgeMultiplier = 
   };
 };
 
-const calculateCommission = (totalFare) => {
-  const commissionRate = PricingConfig.commission / 100;
+const calculateCommission = (totalFare, configuredPlatformRate) => {
+  const platformRate = Number(configuredPlatformRate);
+  const commissionRate = Number.isFinite(platformRate) && platformRate >= 0 && platformRate <= 1
+    ? platformRate
+    : PricingConfig.commission / 100;
   const commission = totalFare * commissionRate;
   const driverEarnings = totalFare - commission;
 
   return {
     platformCommission: roundMoney(commission),
     driverEarnings: roundMoney(driverEarnings),
-    commissionRate: PricingConfig.commission
+    commissionRate: commissionRate * 100
   };
 };
 
@@ -205,7 +224,7 @@ const calculateTripPaymentBreakdown = (fareAmount, method, taxes = {}) => {
     throw new Error('Trip fare must be a non-negative number');
   }
 
-  const { platformCommission, driverEarnings } = calculateCommission(fare);
+  const { platformCommission, driverEarnings } = calculateCommission(fare, taxes.platformCommissionRate);
   const isChapa = method === 'chapa';
   const vatRate = taxes.vatEnabled ? Number(taxes.vatRate) || 0 : 0;
   const serviceTaxRate = taxes.serviceTaxEnabled ? Number(taxes.serviceTaxRate) || 0 : 0;
@@ -252,5 +271,6 @@ module.exports = {
   calculateCommission,
   calculateTripPaymentBreakdown,
   getPlatformTaxSettings,
+  getPlatformCommissionRate,
   getSurgeMultiplier
 };

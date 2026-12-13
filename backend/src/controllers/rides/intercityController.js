@@ -13,10 +13,15 @@ const logger = require('../../config/logger');
 const { confirmPaidBooking } = require('../../services/intercityBookingService');
 const { emitIntercitySeatUpdate, releaseExpiredHolds } = require('../../services/intercitySeatService');
 const { calculateScheduledIntercityFare } = require('../../services/scheduledIntercityPricingService');
+const { getPlatformCommissionRate } = require('../../services/pricingService');
 const { createNotification } = require('../../services/notificationService');
 const { notifyIntercityPaymentReceived } = require('../../services/intercityPaymentNotificationService');
 const Rating = require('../../models/Rating');
 const { getVehicleCategory, supportsRideType } = require('../../services/vehicleCategoryService');
+const {
+  findIntercityScheduleConflict,
+  getProposedTripEndTime
+} = require('../../services/intercityDriverScheduleService');
 
 function makeSeatLayout(capacity) {
   const seats = [];
@@ -149,6 +154,32 @@ exports.createScheduledTrip = asyncHandler(async (req, res) => {
   });
   if (!approvedDriver) {
     return res.status(400).json({ error: 'Only approved drivers can operate trips' });
+  }
+  if (vehicleDoc.driver && String(vehicleDoc.driver) !== String(approvedDriver._id)) {
+    return res.status(400).json({ error: 'The selected driver must be assigned to the selected vehicle' });
+  }
+  if (approvedDriver.currentTrip) {
+    return res.status(409).json({ error: 'The selected driver is currently assigned to an active ride' });
+  }
+  const proposedEndTime = getProposedTripEndTime({
+    departureTime: departure,
+    estimatedArrivalTime,
+    durationMinutes: fare.farePricing?.durationMinutes
+  });
+  if (!proposedEndTime) {
+    return res.status(400).json({ error: 'An estimated arrival time is required when the route duration is unavailable' });
+  }
+  const scheduleConflict = await findIntercityScheduleConflict({
+    driverUserId: tripDriver,
+    startTime: departure,
+    endTime: proposedEndTime
+  });
+  if (scheduleConflict) {
+    return res.status(409).json({ error: 'The selected driver is already assigned to an overlapping trip' });
+  }
+  if (!vehicleDoc.driver) {
+    vehicleDoc.driver = approvedDriver._id;
+    await vehicleDoc.save();
   }
 
   const trip = await VehicleTrip.create({
@@ -396,6 +427,33 @@ exports.updateScheduledTrip = asyncHandler(async (req, res) => {
   if (trip.seats.some(seat => ['reserved', 'booked', 'occupied'].includes(seat.status))) {
     return res.status(409).json({ error: 'Trips with reserved or confirmed passengers cannot be rescheduled' });
   }
+  const { vehicle: vehicleDoc, category } = await getEligibleIntercityVehicle(req.body.vehicle || trip.vehicle);
+  if (vehicleDoc.capacity > Number(category.capacity.passengers)) {
+    return res.status(400).json({ error: `Vehicle capacity cannot exceed ${category.capacity.passengers} seats for this category` });
+  }
+  let tripDriver = req.body.driver || null;
+  if (!tripDriver && vehicleDoc.driver) {
+    const vehicleDriver = await Driver.findById(vehicleDoc.driver).select('user');
+    tripDriver = vehicleDriver?.user || null;
+  }
+  if (!tripDriver || !mongoose.isValidObjectId(tripDriver)) {
+    return res.status(400).json({ error: 'A registered and approved driver must be assigned to the trip' });
+  }
+  const approvedDriver = await Driver.findOne({
+    user: tripDriver,
+    verificationStatus: 'approved',
+    isSuspended: { $ne: true },
+    isBanned: { $ne: true }
+  });
+  if (!approvedDriver) {
+    return res.status(400).json({ error: 'Only approved drivers can operate trips' });
+  }
+  if (vehicleDoc.driver && String(vehicleDoc.driver) !== String(approvedDriver._id)) {
+    return res.status(400).json({ error: 'The selected driver must be assigned to the selected vehicle' });
+  }
+  if (approvedDriver.currentTrip) {
+    return res.status(409).json({ error: 'The selected driver is currently assigned to an active ride' });
+  }
   const editableFields = [
     'departureCity',
     'destinationCity',
@@ -431,10 +489,38 @@ exports.updateScheduledTrip = asyncHandler(async (req, res) => {
     destinationCity: trip.destinationCity,
     departureTime: trip.departureTime,
     estimatedArrivalTime: trip.estimatedArrivalTime,
-    vehicleType: trip.vehicleType,
+    vehicleType: vehicleDoc.vehicleType,
     fareOverrideEnabled,
     farePerSeat: req.body.farePerSeat ?? trip.farePerSeat
   });
+  const proposedEndTime = getProposedTripEndTime({
+    departureTime: trip.departureTime,
+    estimatedArrivalTime: trip.estimatedArrivalTime,
+    durationMinutes: fare.farePricing?.durationMinutes
+  });
+  if (!proposedEndTime) {
+    return res.status(400).json({ error: 'An estimated arrival time is required when the route duration is unavailable' });
+  }
+  const scheduleConflict = await findIntercityScheduleConflict({
+    driverUserId: tripDriver,
+    startTime: trip.departureTime,
+    endTime: proposedEndTime,
+    excludeTripId: trip._id
+  });
+  if (scheduleConflict) {
+    return res.status(409).json({ error: 'The selected driver is already assigned to an overlapping trip' });
+  }
+  if (!vehicleDoc.driver) {
+    vehicleDoc.driver = approvedDriver._id;
+    await vehicleDoc.save();
+  }
+  trip.vehicle = vehicleDoc._id;
+  trip.driver = tripDriver;
+  trip.vehicleType = vehicleDoc.vehicleType;
+  if (trip.capacity !== vehicleDoc.capacity) {
+    trip.seats = makeSeatLayout(vehicleDoc.capacity);
+  }
+  trip.capacity = vehicleDoc.capacity;
   trip.farePerSeat = fare.farePerSeat;
   trip.farePricing = fare.farePricing;
   await trip.save();
@@ -1047,6 +1133,10 @@ exports.startScheduledTrip = asyncHandler(async (req, res) => {
   if (req.user.role === 'driver' && String(trip.driver) !== String(req.user._id)) {
     return res.status(403).json({ error: 'You are not assigned to this trip' });
   }
+  const assignedDriver = await Driver.findOne({ user: trip.driver }).select('currentTrip');
+  if (assignedDriver?.currentTrip) {
+    return res.status(409).json({ error: 'Finish the active ride before starting this scheduled trip' });
+  }
   if (req.user.role === 'driver') {
     const driver = await Driver.findOne({ user: req.user._id, verificationStatus: 'approved', isSuspended: { $ne: true }, isBanned: { $ne: true } });
     if (!driver) return res.status(403).json({ error: 'Only approved active drivers can start trips' });
@@ -1058,11 +1148,24 @@ exports.startScheduledTrip = asyncHandler(async (req, res) => {
         : `Trip cannot start while its status is ${trip.status}`
     });
   }
-  if (trip.departureTime > new Date(Date.now() + 30 * 60 * 1000)) {
-    return res.status(409).json({ error: 'Trip can start 30 minutes before its scheduled departure' });
+  const settings = await PlatformSettings.findOne({ isActive: true })
+    .select('intercity.tripStartWindowMinutes')
+    .lean();
+  const configuredWindow = settings?.intercity?.tripStartWindowMinutes;
+  const tripStartWindowMinutes = Number.isInteger(configuredWindow)
+    && configuredWindow >= 0
+    && configuredWindow <= 180
+    ? configuredWindow
+    : 30;
+  const startCutoff = new Date(Date.now() + tripStartWindowMinutes * 60 * 1000);
+  if (trip.departureTime > startCutoff) {
+    const timingMessage = tripStartWindowMinutes === 0
+      ? 'at or after its scheduled departure'
+      : `${tripStartWindowMinutes} minutes before its scheduled departure`;
+    return res.status(409).json({ error: `Trip can start ${timingMessage}` });
   }
   const updated = await VehicleTrip.findOneAndUpdate(
-    { _id: trip._id, status: 'boarding', departureTime: { $lte: new Date(Date.now() + 30 * 60 * 1000) } },
+    { _id: trip._id, status: 'boarding', departureTime: { $lte: startCutoff } },
     { $set: { status: 'in_progress' } },
     { new: true }
   );
@@ -1099,9 +1202,7 @@ exports.completeTripAndPayout = asyncHandler(async (req, res) => {
       const paidRequests = paidRequestIds.length
         ? await Payment.find({ rideRequest: { $in: paidRequestIds }, status: 'completed' }).session(session)
         : [];
-      const settings = await PlatformSettings.findOne({ isActive: true }).session(session).lean();
-      const configuredRate = Number(settings?.commission?.platformRate ?? 0.10);
-      const commissionPercent = configuredRate > 1 ? configuredRate : configuredRate * 100;
+      const commissionPercent = (await getPlatformCommissionRate(session)) * 100;
       let payoutBase = 0;
       let commissionAmount = 0;
       let driverAmount = 0;

@@ -51,7 +51,7 @@ const PassengerManagement = () => {
   const fetchWalletWithdrawals = async (status = 'pending') => {
     try {
       setWalletWithdrawalsLoading(true);
-      const res = await adminAPI.getWithdrawals({ status, limit: 100 });
+      const res = await adminAPI.getWithdrawals({ status, role: 'passenger', limit: 100 });
       const d = res.data;
       const all = Array.isArray(d) ? d : (d?.withdrawals || []);
       setWalletWithdrawals(all.filter(w => w.passenger));
@@ -739,15 +739,16 @@ const PassengerManagement = () => {
         <div className="modal-overlay" onClick={() => setShowAddFundsModal(false)}>
           <div className="modal-content" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
-              <h3>Add Funds to Wallet</h3>
+              <h3>Credit Passenger Wallet</h3>
               <button className="modal-close" onClick={() => setShowAddFundsModal(false)}><FaTimes /></button>
             </div>
             <div className="driver-detail">
               <div className="detail-row"><span className="detail-key">Passenger</span><span className="detail-val">{selectedPassenger.firstName} {selectedPassenger.lastName}</span></div>
               <div className="detail-row"><span className="detail-key">Current Balance</span><span className="detail-val" style={{ color: '#10b981', fontWeight: 600 }}>ETB {(selectedPassenger.walletBalance || 0).toLocaleString()}</span></div>
+              <p>This adds an internal DIRS wallet credit. It does not send money to the passenger's bank or mobile-money account.</p>
               <div style={{ marginTop: 16 }}>
                 <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 8, color: 'var(--text-primary)' }}>Amount (ETB)</label>
-                <input type="number" value={addFundsAmount} onChange={e => setAddFundsAmount(e.target.value)} placeholder="0.00" style={{ width: '100%', padding: 12, borderRadius: 10, border: '2px solid var(--border-light)', fontSize: 14, background: 'var(--bg-secondary)', color: 'var(--text-primary)' }} />
+                <input type="number" min="0.01" step="0.01" value={addFundsAmount} onChange={e => setAddFundsAmount(e.target.value)} placeholder="0.00" style={{ width: '100%', padding: 12, borderRadius: 10, border: '2px solid var(--border-light)', fontSize: 14, background: 'var(--bg-secondary)', color: 'var(--text-primary)' }} />
               </div>
               <div style={{ marginTop: 16 }}>
                 <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 8, color: 'var(--text-primary)' }}>Reason</label>
@@ -766,12 +767,13 @@ const PassengerManagement = () => {
         <div className="modal-overlay" onClick={() => setShowRefundModal(false)}>
           <div className="modal-content" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
-              <h3>Process Refund</h3>
+              <h3>Credit a Wallet Refund</h3>
               <button className="modal-close" onClick={() => setShowRefundModal(false)}><FaTimes /></button>
             </div>
             <div className="driver-detail">
               <div className="detail-row"><span className="detail-key">Passenger</span><span className="detail-val">{selectedPassenger.firstName} {selectedPassenger.lastName}</span></div>
               <div className="detail-row"><span className="detail-key">Current Balance</span><span className="detail-val" style={{ color: '#10b981', fontWeight: 600 }}>ETB {(selectedPassenger.walletBalance || 0).toLocaleString()}</span></div>
+              <p>This credits the DIRS wallet; it does not reverse or refund a charge through the original payment provider.</p>
               <div style={{ marginTop: 16 }}>
                 <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 8, color: 'var(--text-primary)' }}>Refund Amount (ETB)</label>
                 <input type="number" min="0.01" step="0.01" value={refundAmount} onChange={e => setRefundAmount(e.target.value)} placeholder="0.00" style={{ width: '100%', padding: 12, borderRadius: 10, border: '2px solid var(--border-light)', fontSize: 14, background: 'var(--bg-secondary)', color: 'var(--text-primary)' }} />
