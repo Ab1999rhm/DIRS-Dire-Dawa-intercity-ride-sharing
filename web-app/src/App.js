@@ -14,6 +14,7 @@ const PassengerBottomNav = React.lazy(() => import('./components/layout/Passenge
 const DriverBottomNav = React.lazy(() => import('./components/layout/DriverBottomNav'));
 const Sidebar = React.lazy(() => import('./components/layout/Sidebar'));
 const AdminMobileHeader = React.lazy(() => import('./components/layout/AdminMobileHeader'));
+const GlobalPreferences = React.lazy(() => import('./components/layout/GlobalPreferences'));
 const PublicLanding = React.lazy(() => import('./pages/public/PublicLanding'));
 const PublicFAQ = React.lazy(() => import('./pages/public/PublicFAQ'));
 const DownloadPage = React.lazy(() => import('./pages/public/DownloadPage'));
@@ -204,6 +205,9 @@ const AppLayout = React.memo(({ children, bottomNav, adminNav }) => {
       <ShellScrollReset />
       <div className={adminNav ? 'app-body' : 'app-body app-body-flush'}>
         <main className={(bottomNav || adminNav) ? 'app-main has-bottom-nav' : 'app-main'} style={(bottomNav || adminNav) ? { marginLeft: 0 } : {}}>
+          <Suspense fallback={null}>
+            <GlobalPreferences />
+          </Suspense>
           <Suspense fallback={<LoadingSpinner />}>
             {children}
           </Suspense>
@@ -238,6 +242,9 @@ const DriverRoutes = React.memo(() => (
     <div className="app-body app-body-flush">
       <ShellScrollReset />
       <main className="app-main" style={{ marginLeft: 0 }}>
+        <Suspense fallback={null}>
+          <GlobalPreferences />
+        </Suspense>
         <Suspense fallback={<LoadingSpinner />}>
           <Routes>
             <Route index element={<DriverDashboard />} />

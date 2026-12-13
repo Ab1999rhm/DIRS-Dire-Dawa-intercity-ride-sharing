@@ -4,21 +4,19 @@ import {
   FaUsers, FaCar, FaMoneyBillWave, FaExclamationTriangle, FaShieldAlt,
   FaCreditCard, FaTag, FaChartBar, FaBell, FaSync, FaSearch,
   FaUserShield, FaUserClock, FaUserCheck, FaUserSlash,
-  FaArrowRight, FaMapMarkerAlt, FaClock, FaEllipsisH, FaMoon, FaSun, FaGlobe,
-  FaCheck, FaRoute, FaHeadset, FaChartLine, FaCog, FaStar, FaMap,
+  FaArrowRight, FaMapMarkerAlt, FaClock, FaEllipsisH,
+  FaRoute, FaHeadset, FaChartLine, FaCog, FaStar, FaMap,
   FaServer, FaDatabase, FaWifi, FaCheckCircle, FaTimesCircle, FaHourglassHalf,
   FaUser, FaCarSide, FaMoneyBill
 } from 'react-icons/fa';
 import { useLanguage } from '../../context/LanguageContext';
-import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { adminAPI, sosAPI, notificationsAPI } from '../../services/api';
 import { useToast } from '../../components/common/Toast';
 import './Admin.css';
 
 const AdminDashboard = () => {
-  const { t, language, setLanguage, availableLanguages } = useLanguage();
-  const { theme, toggleTheme } = useTheme();
+  const { t } = useLanguage();
   const { user, sosAlert, clearSosAlert } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
@@ -29,7 +27,6 @@ const AdminDashboard = () => {
   const [recentActivity, setRecentActivity] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [showLangPicker, setShowLangPicker] = useState(false);
   const [activeTrips, setActiveTrips] = useState([]);
   const [onlineDrivers, setOnlineDrivers] = useState([]);
   const [recentSOS, setRecentSOS] = useState([]);
@@ -217,29 +214,6 @@ const AdminDashboard = () => {
           </div>
         </div>
         <div className="admin-header-actions">
-          <button className="admin-icon-btn" onClick={toggleTheme} aria-label="Toggle theme">
-            {theme === 'dark' ? <FaSun /> : <FaMoon />}
-          </button>
-          <div className="admin-lang-picker-wrapper">
-            <button className="admin-icon-btn" onClick={() => setShowLangPicker(!showLangPicker)} aria-label="Change language">
-              <FaGlobe />
-            </button>
-            {showLangPicker && (
-              <div className="admin-lang-picker">
-                {availableLanguages.map(lang => (
-                  <button
-                    key={lang.code}
-                    className={`admin-lang-option ${language === lang.code ? 'active' : ''}`}
-                    onClick={() => { setLanguage(lang.code); setShowLangPicker(false); }}
-                  >
-                    <FaGlobe />
-                    <span>{lang.name}</span>
-                    {language === lang.code && <FaCheck />}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
           <button className="admin-icon-btn" onClick={() => fetchDashboard(false)}>
             <FaSync />
           </button>
