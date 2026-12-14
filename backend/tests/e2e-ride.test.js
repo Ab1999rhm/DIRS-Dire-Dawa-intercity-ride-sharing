@@ -11,6 +11,7 @@ const Vehicle = require('../src/models/Vehicle');
 const Incident = require('../src/models/Incident');
 const Notification = require('../src/models/Notification');
 const Payment = require('../src/models/Payment');
+const SOSAlert = require('../src/models/SOSAlert');
 
 jest.setTimeout(30000);
 let mongod;
@@ -119,6 +120,27 @@ afterAll(async () => {
 }, 30000);
 
 describe('Admin safety endpoints', () => {
+  it('records an admin response for an SOS alert through the safety route', async () => {
+    const alert = await SOSAlert.create({
+      user: passengerUser._id,
+      location: {
+        type: 'Point',
+        coordinates: [38.76, 9.01],
+        address: 'Test location'
+      }
+    });
+
+    const response = await request(app)
+      .put(`/api/admin/safety/sos/${alert._id}/respond`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ action: 'called_user', notes: 'Contacted passenger' });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.alert.status).toBe('responded');
+    expect(response.body.alert.adminActions[0].action).toBe('called_user');
+    expect(response.body.alert.adminActions[0].notes).toBe('Contacted passenger');
+  });
+
   it('lists recent incidents with only the reporter populated', async () => {
     await Incident.create({
       reportedBy: passengerUser._id,

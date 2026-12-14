@@ -934,7 +934,7 @@ exports.getActiveTripsMonitoring = asyncHandler(async (req, res) => {
 });
 
 exports.respondToSOS = asyncHandler(async (req, res) => {
-  const { sosId } = req.params;
+  const sosId = req.params.sosId || req.params.alertId;
   const { action, notes } = req.body;
   const alert = await SOSAlert.findById(sosId);
   if (!alert) return res.status(404).json({ message: 'SOS alert not found' });
