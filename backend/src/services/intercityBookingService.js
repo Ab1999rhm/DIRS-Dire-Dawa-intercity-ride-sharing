@@ -49,6 +49,11 @@ async function confirmPaidBooking(rideRequestId) {
 
       const bookingCode = `DIRS-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
       const qrCode = bookingCode;
+      for (const passengerTicket of booking.passengerTickets || []) {
+        if (!passengerTicket.ticketToken) {
+          passengerTicket.ticketToken = crypto.randomBytes(32).toString('hex');
+        }
+      }
       booking.bookingStatus = 'confirmed';
       booking.status = 'accepted';
       booking.bookingCode = bookingCode;

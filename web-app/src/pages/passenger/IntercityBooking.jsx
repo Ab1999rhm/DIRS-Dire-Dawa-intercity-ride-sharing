@@ -51,6 +51,45 @@ const getVehiclePhotoSources = (vehicle, tripPhoto) => {
   }))];
 };
 
+const createPassengerDrafts = (count, selectedSeats, user, bookerTravels, existing = []) => {
+  const passengerTickets = Array.from({ length: count }, (_, index) => {
+    const previous = existing[index];
+    const isBooker = bookerTravels && index === 0;
+    return {
+      fullName: previous?.fullName || (isBooker ? `${user?.firstName || ''} ${user?.lastName || ''}`.trim() : ''),
+      nationalId: previous?.nationalId || (isBooker ? user?.nationalId || '' : ''),
+      isBooker,
+      seatNumbers: []
+    };
+  });
+  const selectedSeatSet = new Set(selectedSeats);
+  const assignedSeats = new Set();
+  passengerTickets.forEach((passenger, index) => {
+    passenger.seatNumbers = (existing[index]?.seatNumbers || []).filter(seatId => (
+      selectedSeatSet.has(seatId) && !assignedSeats.has(seatId)
+    ));
+    passenger.seatNumbers.forEach(seatId => assignedSeats.add(seatId));
+  });
+  selectedSeats.forEach((seatId, index) => {
+    if (assignedSeats.has(seatId)) return;
+    const passengerIndex = index < count ? index : 0;
+    passengerTickets[passengerIndex].seatNumbers.push(seatId);
+    assignedSeats.add(seatId);
+  });
+  passengerTickets.forEach((passenger, index) => {
+    if (passenger.seatNumbers.length) return;
+    const donor = passengerTickets.findIndex((candidate, candidateIndex) => (
+      candidateIndex !== index && candidate.seatNumbers.length > 1
+    ));
+    if (donor !== -1) passenger.seatNumbers.push(passengerTickets[donor].seatNumbers.pop());
+  });
+  return passengerTickets;
+};
+
+const getTicketShareUrl = (ticket) => /^[a-f0-9]{64}$/i.test(ticket?.ticketToken || '')
+  ? `${window.location.origin}/ticket/intercity/${ticket.ticketToken}`
+  : '';
+
 export const collapseExpiredUnpaidIntercityBookings = (bookings, now = Date.now()) => {
   const visibleBookings = [];
   const expiredByTrip = new Map();
@@ -86,17 +125,21 @@ export const collapseExpiredUnpaidIntercityBookings = (bookings, now = Date.now(
 };
 
 const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' }) => {
-  const { socket } = useAuth();
+  const { socket, user } = useAuth();
   const [trips, setTrips] = useState([]);
   const [loading, setLoading] = useState(false);
   const [selectedTrip, setSelectedTrip] = useState(null);
   const [selectedSeats, setSelectedSeats] = useState([]);
+  const [passengerCount, setPassengerCount] = useState(1);
+  const [bookerTravels, setBookerTravels] = useState(true);
+  const [passengerTickets, setPassengerTickets] = useState([]);
   const [reservation, setReservation] = useState(null);
   const [ticket, setTicket] = useState(null);
   const [bookings, setBookings] = useState([]);
   const [hidingBookingIds, setHidingBookingIds] = useState([]);
   const [paymentChecking, setPaymentChecking] = useState(false);
   const [error, setError] = useState('');
+  const [shareMessage, setShareMessage] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('chapa');
   const [currentTime, setCurrentTime] = useState(Date.now());
   const tripsRequestId = useRef(0);
@@ -139,6 +182,9 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
   useEffect(() => {
     setSelectedTrip(null);
     setSelectedSeats([]);
+    setPassengerCount(1);
+    setBookerTravels(true);
+    setPassengerTickets([]);
     setReservation(null);
     loadTrips();
     return () => {
@@ -194,7 +240,7 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
         const response = await ridesAPI.intercityBookingPaymentStatus(bookingId);
         if (!active) return;
         if (response.data.booking) {
-          setTicket(response.data.booking);
+          setTicket(response.data.booking.tickets?.[0] || response.data.booking);
           setError('');
           finish();
           await loadBookings();
@@ -240,8 +286,23 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
 
   const reserve = async () => {
     if (!selectedSeats.length) return;
+    const assignedSeats = passengerTickets.flatMap(passenger => passenger.seatNumbers);
+    if (
+      passengerTickets.length !== passengerCount
+      || passengerTickets.some(passenger => (
+        !passenger.fullName.trim()
+        || !/^\d{16}$/.test(passenger.nationalId)
+        || !passenger.seatNumbers.length
+      ))
+      || assignedSeats.length !== selectedSeats.length
+      || new Set(assignedSeats).size !== selectedSeats.length
+    ) {
+      setError('Enter each passenger’s full name and 16-digit National ID, then assign every selected seat.');
+      return;
+    }
     try {
-      const response = await ridesAPI.reserveIntercitySeats(selectedTrip._id, selectedSeats);
+      setError('');
+      const response = await ridesAPI.reserveIntercitySeats(selectedTrip._id, selectedSeats, passengerTickets);
       setReservation(response.data.booking);
     } catch (err) {
       setError(err.response?.data?.error || 'Unable to reserve seats');
@@ -260,10 +321,13 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
         window.location.assign(response.data.checkoutUrl);
         return;
       }
-      if (response.data.ticket) {
-        setTicket(response.data.ticket);
+      if (response.data.ticket || response.data.tickets?.length) {
+        setTicket(response.data.tickets?.[0] || response.data.ticket);
         setSelectedTrip(null);
         setSelectedSeats([]);
+        setPassengerCount(1);
+        setBookerTravels(true);
+        setPassengerTickets([]);
         setReservation(null);
         await loadBookings();
       } else {
@@ -283,6 +347,19 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
     setError('');
     setSelectedTrip(booking.trip);
     setSelectedSeats(booking.selectedSeats || []);
+    const count = Math.max(1, booking.passengerTickets?.length || 1);
+    const travels = booking.passengerTickets?.length
+      ? Boolean(booking.passengerTickets.some(passenger => passenger.isBooker))
+      : true;
+    setPassengerCount(count);
+    setBookerTravels(travels);
+    setPassengerTickets(createPassengerDrafts(
+      count,
+      booking.selectedSeats || [],
+      user,
+      travels,
+      booking.passengerTickets || []
+    ));
     setReservation({
       rideRequestId: booking._id,
       amount: booking.estimatedFare,
@@ -331,6 +408,82 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
     pdf.save(`DIRS-ticket-${safeBookingId}.pdf`);
   };
 
+  const downloadTicketQr = () => {
+    const qrCanvas = document.querySelector('.digital-ticket canvas');
+    if (!qrCanvas) {
+      setError('The ticket QR code is not ready. Please try again.');
+      return;
+    }
+    const link = document.createElement('a');
+    link.href = qrCanvas.toDataURL('image/png');
+    link.download = `DIRS-ticket-${String(ticket.bookingId || 'ticket').replace(/[^a-zA-Z0-9_-]/g, '-')}-QR.png`;
+    link.click();
+  };
+
+  const shareTicket = async (item) => {
+    const url = getTicketShareUrl(item);
+    if (!url) {
+      setError('This older ticket does not have a shareable passenger link.');
+      return;
+    }
+    setError('');
+    setShareMessage('');
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: 'DIRS Intercity Ticket', text: 'My intercity passenger ticket', url });
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        setShareMessage('Ticket link copied. You can paste it into WhatsApp, Telegram, or another app.');
+      } else {
+        window.prompt('Copy this passenger ticket link:', url);
+      }
+    } catch (shareError) {
+      if (shareError.name !== 'AbortError') setError('Unable to share the passenger ticket link.');
+    }
+  };
+
+  const updatePassengerCount = (nextCount) => {
+    const count = Math.max(1, Math.min(Number(nextCount) || 1, selectedSeats.length));
+    setPassengerCount(count);
+    setPassengerTickets(current => createPassengerDrafts(count, selectedSeats, user, bookerTravels, current));
+  };
+
+  const toggleSeat = (seatId) => {
+    const nextSeats = selectedSeats.includes(seatId)
+      ? selectedSeats.filter(item => item !== seatId)
+      : [...selectedSeats, seatId];
+    const nextCount = Math.min(passengerCount, Math.max(nextSeats.length, 1));
+    setSelectedSeats(nextSeats);
+    setPassengerCount(nextCount);
+    setPassengerTickets(current => createPassengerDrafts(nextCount, nextSeats, user, bookerTravels, current));
+  };
+
+  const assignSeat = (seatId, passengerIndex) => {
+    setPassengerTickets(current => current.map((passenger, index) => ({
+      ...passenger,
+      seatNumbers: index === passengerIndex
+        ? [...passenger.seatNumbers.filter(item => item !== seatId), seatId]
+        : passenger.seatNumbers.filter(item => item !== seatId)
+    })));
+  };
+
+  const makeBookingTicket = (booking, passengerTicket) => ({
+    ticketId: passengerTicket?._id || booking._id,
+    ticketToken: passengerTicket?.ticketToken || '',
+    bookingId: booking.bookingCode,
+    qrCode: passengerTicket?.ticketToken || booking.qrCode,
+    passengerName: passengerTicket?.fullName
+      || `${booking.passenger?.firstName || ''} ${booking.passenger?.lastName || ''}`.trim(),
+    from: booking.trip?.departureCity,
+    to: booking.trip?.destinationCity,
+    departureTerminal: booking.trip?.departureTerminal,
+    destinationTerminal: booking.trip?.destinationTerminal,
+    departureTime: booking.trip?.departureTime,
+    estimatedArrivalTime: booking.trip?.estimatedArrivalTime,
+    seatNumbers: passengerTicket?.seatNumbers || booking.selectedSeats,
+    status: passengerTicket?.checkedInAt ? 'checked_in' : booking.bookingStatus
+  });
+
   const cancelBooking = async (bookingId) => {
     try {
       const response = await ridesAPI.cancelIntercityBooking(bookingId);
@@ -371,6 +524,7 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
         </div>
       </div>
       {error && <div className="intercity-feedback intercity-feedback-error" role="alert">{error}</div>}
+      {shareMessage && <div className="intercity-feedback intercity-feedback-info" role="status">{shareMessage}</div>}
       {paymentChecking && (
         <div className="intercity-feedback intercity-feedback-info" role="status">
           Verifying your payment and preparing your ticket…
@@ -482,7 +636,13 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
                     className="btn btn-primary btn-sm"
                     disabled={!trip.availableSeats}
                     aria-label={`Select seats for ${trip.departureCity} to ${trip.destinationCity}`}
-                    onClick={() => { setSelectedTrip(trip); setSelectedSeats([]); }}
+                    onClick={() => {
+                      setSelectedTrip(trip);
+                      setSelectedSeats([]);
+                      setPassengerCount(1);
+                      setBookerTravels(true);
+                      setPassengerTickets([]);
+                    }}
                   >
                     <FaChair /> Select Seats
                   </button>
@@ -545,9 +705,23 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
                     onClick={() => {
                       setError('');
                       setSelectedTrip(booking.trip);
-                      setSelectedSeats((booking.selectedSeats || []).filter(seatId => (
+                      const availableSeats = (booking.selectedSeats || []).filter(seatId => (
                         booking.trip.seats.some(seat => seat.seatId === seatId && seat.status === 'available')
-                      )));
+                      ));
+                      const count = Math.max(1, Math.min(booking.passengerTickets?.length || 1, availableSeats.length));
+                      const travels = booking.passengerTickets?.length
+                        ? Boolean(booking.passengerTickets.some(passenger => passenger.isBooker))
+                        : true;
+                      setSelectedSeats(availableSeats);
+                      setPassengerCount(count);
+                      setBookerTravels(travels);
+                      setPassengerTickets(createPassengerDrafts(
+                        count,
+                        availableSeats,
+                        user,
+                        travels,
+                        booking.passengerTickets || []
+                      ));
                       setReservation(null);
                     }}
                   >
@@ -559,23 +733,32 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
                     Continue payment
                   </button>
                 )}
-                {booking.bookingCode && (
-                  <button className="btn btn-ghost btn-sm" onClick={() => setTicket({
-                    bookingId: booking.bookingCode,
-                    qrCode: booking.qrCode,
-                    passengerName: `${booking.passenger?.firstName || ''} ${booking.passenger?.lastName || ''}`.trim(),
-                    from: booking.trip?.departureCity,
-                    to: booking.trip?.destinationCity,
-                    departureTerminal: booking.trip?.departureTerminal,
-                    destinationTerminal: booking.trip?.destinationTerminal,
-                    departureTime: booking.trip?.departureTime,
-                    estimatedArrivalTime: booking.trip?.estimatedArrivalTime,
-                    seatNumbers: booking.selectedSeats,
-                    status: booking.bookingStatus
-                  })}>
+                {booking.bookingCode && (booking.passengerTickets?.length ? (
+                  <div className="intercity-passenger-ticket-list">
+                    <strong>Passenger tickets</strong>
+                    {booking.passengerTickets.map(passengerTicket => {
+                      const item = makeBookingTicket(booking, passengerTicket);
+                      return (
+                        <div className="intercity-passenger-ticket-row" key={passengerTicket._id || passengerTicket.ticketToken}>
+                          <span>
+                            {item.passengerName} · Seats: {item.seatNumbers.join(', ')}
+                            {passengerTicket.checkedInAt ? ' · Checked in' : ''}
+                          </span>
+                          <button className="btn btn-ghost btn-sm" onClick={() => setTicket(item)}>
+                            <FaTicketAlt /> View QR
+                          </button>
+                          {getTicketShareUrl(item) && (
+                            <button className="btn btn-ghost btn-sm" onClick={() => shareTicket(item)}>Share</button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <button className="btn btn-ghost btn-sm" onClick={() => setTicket(makeBookingTicket(booking))}>
                     <FaTicketAlt /> View Ticket
                   </button>
-                )}
+                ))}
                 {['reserved', 'confirmed'].includes(booking.bookingStatus) && (
                   <button className="btn btn-ghost btn-sm" onClick={() => cancelBooking(booking._id)}>
                     <FaTimes /> Cancel Booking
@@ -598,7 +781,13 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
         {!bookings.length && <p className="intercity-empty-state">No intercity bookings yet.</p>}
       </div>
 
-      <Modal isOpen={!!selectedTrip} onClose={() => { setSelectedTrip(null); setSelectedSeats([]); setReservation(null); }} title={reservation ? 'Complete Payment' : 'Select Seats'}>
+      <Modal isOpen={!!selectedTrip} onClose={() => {
+        setSelectedTrip(null);
+        setSelectedSeats([]);
+        setPassengerCount(1);
+        setPassengerTickets([]);
+        setReservation(null);
+      }} title={reservation ? 'Complete Payment' : 'Select Seats and Passengers'}>
         {selectedTrip && (
           <div className="intercity-seat-modal">
             {!reservation && (
@@ -609,7 +798,7 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
                       <button
                         key={seat}
                         disabled={selectedTrip.seats?.some(item => item.seatId === seat && item.status !== 'available')}
-                        onClick={() => setSelectedSeats(current => current.includes(seat) ? current.filter(item => item !== seat) : [...current, seat])}
+                        onClick={() => toggleSeat(seat)}
                         className={`btn btn-sm intercity-seat-button ${selectedSeats.includes(seat) ? 'btn-primary' : 'btn-ghost'}`}
                         aria-pressed={selectedSeats.includes(seat)}
                       >
@@ -619,6 +808,102 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
                   </div>
                 ))}
               </div>
+            )}
+            {!reservation && selectedSeats.length > 0 && (
+              <section className="intercity-passenger-form" aria-label="Passenger details">
+                <h3>Passenger details</h3>
+                <p>Enter details for each person traveling. One traveler may be assigned multiple seats.</p>
+                <label className="intercity-passenger-count" htmlFor="intercity-passenger-count">
+                  Number of passengers
+                  <select
+                    id="intercity-passenger-count"
+                    value={passengerCount}
+                    onChange={event => updatePassengerCount(event.target.value)}
+                  >
+                    {Array.from({ length: selectedSeats.length }, (_, index) => (
+                      <option key={index + 1} value={index + 1}>{index + 1}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="intercity-booker-toggle">
+                  <input
+                    type="checkbox"
+                    checked={bookerTravels}
+                    onChange={event => {
+                      const travels = event.target.checked;
+                      setBookerTravels(travels);
+                      setPassengerTickets(current => {
+                        const next = createPassengerDrafts(
+                          passengerCount,
+                          selectedSeats,
+                          user,
+                          travels,
+                          current
+                        );
+                        next[0].isBooker = travels;
+                        next[0].fullName = travels
+                          ? `${user?.firstName || ''} ${user?.lastName || ''}`.trim()
+                          : '';
+                        next[0].nationalId = travels ? user?.nationalId || '' : '';
+                        return next;
+                      });
+                    }}
+                  />
+                  I am one of the passengers
+                </label>
+                <div className="intercity-seat-assignments">
+                  {selectedSeats.map(seatId => (
+                    <label key={seatId} htmlFor={`seat-passenger-${seatId}`}>
+                      Seat {seatId}
+                      <select
+                        id={`seat-passenger-${seatId}`}
+                        value={passengerTickets.findIndex(passenger => passenger.seatNumbers.includes(seatId))}
+                        onChange={event => assignSeat(seatId, Number(event.target.value))}
+                      >
+                        {passengerTickets.map((passenger, index) => (
+                          <option key={index} value={index}>Passenger {index + 1}</option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+                <div className="intercity-passenger-fields">
+                  {passengerTickets.map((passenger, index) => (
+                    <fieldset key={index}>
+                      <legend>Passenger {index + 1}{passenger.isBooker ? ' (you)' : ''}</legend>
+                      <label>
+                        Full name
+                        <input
+                          type="text"
+                          maxLength={100}
+                          autoComplete="name"
+                          value={passenger.fullName}
+                          onChange={event => setPassengerTickets(current => current.map((item, itemIndex) => (
+                            itemIndex === index ? { ...item, fullName: event.target.value } : item
+                          )))}
+                        />
+                      </label>
+                      <label>
+                        National ID (16 digits)
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          pattern="[0-9]{16}"
+                          maxLength={16}
+                          autoComplete="off"
+                          value={passenger.nationalId}
+                          onChange={event => setPassengerTickets(current => current.map((item, itemIndex) => (
+                            itemIndex === index
+                              ? { ...item, nationalId: event.target.value.replace(/\D/g, '').slice(0, 16) }
+                              : item
+                          )))}
+                        />
+                      </label>
+                      <span>Seats: {passenger.seatNumbers.join(', ') || 'Assign at least one seat'}</span>
+                    </fieldset>
+                  ))}
+                </div>
+              </section>
             )}
             {reservation ? (
               <div className="intercity-hold-panel">
@@ -656,15 +941,18 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
           <div className="digital-ticket">
             <FaTicketAlt size={32} />
             <h3>{ticket.bookingId}</h3>
-            <QRCodeCanvas value={ticket.qrCode} size={320} includeMargin style={{ maxWidth: '100%', height: 'auto' }} />
+            <QRCodeCanvas value={getTicketShareUrl(ticket) || ticket.qrCode} size={320} includeMargin style={{ maxWidth: '100%', height: 'auto' }} />
             <p>{ticket.passengerName}</p>
             <p>{ticket.from} → {ticket.to}</p>
             {ticket.departureTerminal && <p>Departure terminal: {ticket.departureTerminal}</p>}
             {ticket.destinationTerminal && <p>Arrival terminal: {ticket.destinationTerminal}</p>}
             <p><FaCalendarAlt /> {new Date(ticket.departureTime).toLocaleString()}</p>
             <p><FaChair /> {ticket.seatNumbers.join(', ')}</p>
+            <p>Status: {ticket.status || 'confirmed'}</p>
             <div className="digital-ticket-actions">
+              <button className="btn btn-ghost" onClick={downloadTicketQr}>Download QR</button>
               <button className="btn btn-primary" onClick={downloadTicketPdf}>Download PDF</button>
+              {getTicketShareUrl(ticket) && <button className="btn btn-ghost" onClick={() => shareTicket(ticket)}>Share Ticket</button>}
               <button className="btn btn-ghost" onClick={printTicket}>Print Ticket</button>
             </div>
           </div>

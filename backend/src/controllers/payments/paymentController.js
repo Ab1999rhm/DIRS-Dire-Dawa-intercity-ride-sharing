@@ -1072,6 +1072,41 @@ exports.verifyIntercityBookingPayment = asyncHandler(async (req, res) => {
   const refreshedBooking = await RideRequest.findById(booking._id);
   const refreshedPayment = await Payment.findById(payment._id).select('status paidAt paymentGatewayResponse refundedAmount');
   const trip = await VehicleTrip.findById(booking.vehicleTrip);
+  const passengerTickets = refreshedBooking.passengerTickets?.length
+    ? refreshedBooking.passengerTickets.map(ticket => ({
+      ticketId: String(ticket._id),
+      ticketToken: req.user.role === 'admin' ? null : ticket.ticketToken,
+      qrCode: req.user.role === 'admin' ? null : ticket.ticketToken,
+      bookingId: refreshedBooking.bookingCode,
+      passengerName: ticket.fullName,
+      nationalId: req.user.role === 'admin' ? null : ticket.nationalId,
+      seatNumbers: ticket.seatNumbers,
+      checkedInAt: ticket.checkedInAt || null,
+      status: ticket.checkedInAt ? 'checked_in' : refreshedBooking.bookingStatus,
+      from: trip?.departureCity,
+      to: trip?.destinationCity,
+      departureTerminal: trip?.departureTerminal,
+      destinationTerminal: trip?.destinationTerminal,
+      departureTime: trip?.departureTime,
+      estimatedArrivalTime: trip?.estimatedArrivalTime
+    }))
+    : [{
+      ticketId: String(refreshedBooking._id),
+      ticketToken: refreshedBooking.qrCode,
+      qrCode: refreshedBooking.qrCode,
+      bookingId: refreshedBooking.bookingCode,
+      passengerName: `${req.user.firstName || ''} ${req.user.lastName || ''}`.trim(),
+      nationalId: req.user.role === 'admin' ? null : req.user.nationalId || null,
+      seatNumbers: refreshedBooking.selectedSeats,
+      checkedInAt: refreshedBooking.checkedInAt || null,
+      status: refreshedBooking.bookingStatus,
+      from: trip?.departureCity,
+      to: trip?.destinationCity,
+      departureTerminal: trip?.departureTerminal,
+      destinationTerminal: trip?.destinationTerminal,
+      departureTime: trip?.departureTime,
+      estimatedArrivalTime: trip?.estimatedArrivalTime
+    }];
   res.json({
     status: refreshedPayment.status,
     paymentStatus: refreshedBooking.paymentStatus,
@@ -1088,7 +1123,8 @@ exports.verifyIntercityBookingPayment = asyncHandler(async (req, res) => {
           departureTime: trip?.departureTime,
           estimatedArrivalTime: trip?.estimatedArrivalTime,
           seatNumbers: refreshedBooking.selectedSeats,
-          status: refreshedBooking.bookingStatus
+          status: refreshedBooking.bookingStatus,
+          tickets: passengerTickets
         }
       : null,
     paidAt: refreshedPayment.paidAt || null,

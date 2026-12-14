@@ -4,7 +4,10 @@ import IntercityBooking, { collapseExpiredUnpaidIntercityBookings } from './Inte
 import { ridesAPI } from '../../services/api';
 
 jest.mock('../../context/AuthContext', () => ({
-  useAuth: () => ({ socket: null })
+  useAuth: () => ({
+    socket: null,
+    user: { firstName: 'Test', lastName: 'Passenger', nationalId: '1234567890123456' }
+  })
 }));
 
 jest.mock('../../services/api', () => ({
@@ -123,8 +126,98 @@ describe('IntercityBooking payment recovery', () => {
       await Promise.resolve();
     });
 
-    expect(ridesAPI.reserveIntercitySeats).toHaveBeenCalledWith('trip-id', ['1A']);
+    expect(ridesAPI.reserveIntercitySeats).toHaveBeenCalledWith('trip-id', ['1A'], [{
+      fullName: 'Test Passenger',
+      nationalId: '1234567890123456',
+      isBooker: true,
+      seatNumbers: ['1A']
+    }]);
     expect(view.container.textContent).toContain('Pay 300 ETB');
+    view.cleanup();
+  });
+
+  test('collects a traveler manifest and assigns multiple seats to separate passenger tickets', async () => {
+    const trip = {
+      _id: 'trip-id',
+      departureCity: 'Dire Dawa',
+      destinationCity: 'Harar',
+      departureTime: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      capacity: 4,
+      availableSeats: 4,
+      farePerSeat: 300,
+      status: 'scheduled',
+      seats: ['1A', '1B', '1C', '2A'].map(seatId => ({ seatId, status: 'available' }))
+    };
+    ridesAPI.reserveIntercitySeats.mockResolvedValue({
+      data: {
+        booking: {
+          rideRequestId: 'new-booking-id',
+          amount: 600,
+          holdExpiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString()
+        }
+      }
+    });
+    const view = await renderBookingPage(null, [trip]);
+    const selectTripButton = [...view.container.querySelectorAll('button')]
+      .find(button => button.getAttribute('aria-label')?.includes('Select seats'));
+
+    await act(async () => {
+      selectTripButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    for (const seatId of ['1A', '1B']) {
+      const seatButton = [...view.container.querySelectorAll('.intercity-seat-button')]
+        .find(button => button.textContent === seatId);
+      await act(async () => {
+        seatButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+    }
+
+    const passengerCount = view.container.querySelector('#intercity-passenger-count');
+    await act(async () => {
+      passengerCount.value = '2';
+      passengerCount.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const accountHolderToggle = view.container.querySelector('.intercity-booker-toggle input');
+    await act(async () => {
+      accountHolderToggle.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    const passengerFields = view.container.querySelectorAll('.intercity-passenger-fields fieldset');
+    const firstPassengerInputs = passengerFields[0].querySelectorAll('input');
+    const secondPassengerInputs = passengerFields[1]
+      .querySelectorAll('input');
+    const setInputValue = (input, value) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    await act(async () => {
+      setInputValue(firstPassengerInputs[0], 'First Traveler');
+      setInputValue(firstPassengerInputs[1], '1111111111111111');
+      setInputValue(secondPassengerInputs[0], 'Second Traveler');
+      setInputValue(secondPassengerInputs[1], '2222222222222222');
+    });
+
+    const holdButton = [...view.container.querySelectorAll('button')]
+      .find(button => button.textContent.includes('Hold 2 Seat'));
+    await act(async () => {
+      holdButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+    });
+
+    expect(ridesAPI.reserveIntercitySeats).toHaveBeenCalledWith('trip-id', ['1A', '1B'], [
+      {
+        fullName: 'First Traveler',
+        nationalId: '1111111111111111',
+        isBooker: false,
+        seatNumbers: ['1A']
+      },
+      {
+        fullName: 'Second Traveler',
+        nationalId: '2222222222222222',
+        isBooker: false,
+        seatNumbers: ['1B']
+      }
+    ]);
     view.cleanup();
   });
 

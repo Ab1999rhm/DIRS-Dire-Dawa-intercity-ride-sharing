@@ -1125,6 +1125,7 @@ exports.getRideRequest = asyncHandler(async (req, res) => {
   const { id } = req.params;
 
   const rideRequest = await RideRequest.findById(id)
+    .select('-passengerTickets.nationalId -passengerTickets.ticketToken')
     .populate('passenger', 'firstName lastName phoneNumber averageRating')
     .populate('driver', 'user licenseNumber')
     .populate({

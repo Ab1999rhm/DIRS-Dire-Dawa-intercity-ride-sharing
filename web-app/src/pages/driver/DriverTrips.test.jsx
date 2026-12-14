@@ -32,6 +32,7 @@ jest.mock('../../services/api', () => ({
   ridesAPI: {
     driverTrips: jest.fn(),
     verifyIntercityTicket: jest.fn(),
+    checkInIntercityTicket: jest.fn(),
     startIntercityTrip: jest.fn()
   }
 }));
@@ -80,7 +81,23 @@ describe('DriverTrips ticket scanner', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     ridesAPI.driverTrips.mockResolvedValue({ data: { trips: [], vehicleTrips: [createIntercityTrip()] } });
-    ridesAPI.verifyIntercityTicket.mockResolvedValue({ data: { bookingCode: 'DIRS-TEST' } });
+    ridesAPI.verifyIntercityTicket.mockResolvedValue({
+      data: {
+        valid: true,
+        checkedIn: false,
+        ticket: {
+          bookingCode: 'DIRS-TEST',
+          passengerName: 'Test Passenger',
+          nationalId: '1234567890123456',
+          from: 'Dire Dawa',
+          to: 'Harar',
+          seatNumbers: ['1A']
+        }
+      }
+    });
+    ridesAPI.checkInIntercityTicket.mockResolvedValue({
+      data: { valid: true, checkedIn: true, ticket: { passengerName: 'Test Passenger', nationalId: '1234567890123456', seatNumbers: ['1A'] } }
+    });
     ridesAPI.startIntercityTrip.mockResolvedValue({ data: { trip: { status: 'in_progress' } } });
   });
 
@@ -192,8 +209,17 @@ describe('DriverTrips ticket scanner', () => {
     });
 
     expect(ridesAPI.verifyIntercityTicket).toHaveBeenCalledWith({ bookingCode: 'DIRS-TEST', tripId: 'trip-id' });
-    expect(container.textContent).toContain('Ticket valid. Passenger checked in.');
-    expect(container.textContent).toContain('Ticket checked in. Scan the next ticket');
+    expect(container.textContent).toContain('Confirm the passenger identity before check-in.');
+    expect(container.textContent).toContain('National ID: 1234567890123456');
+    const confirmButton = [...container.querySelectorAll('button')]
+      .find(button => button.textContent.includes('Confirm passenger check-in'));
+    expect(confirmButton).toBeTruthy();
+    await act(async () => {
+      confirmButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(ridesAPI.checkInIntercityTicket).toHaveBeenCalledWith({ ticketToken: 'DIRS-TEST', tripId: 'trip-id' });
+    expect(container.textContent).toContain('Passenger checked in. Scan the next passenger ticket');
     expect(container.textContent).not.toContain('Camera paused');
     const scanNextButton = [...container.querySelectorAll('button')]
       .find(button => button.textContent.includes('Scan next ticket'));
@@ -235,7 +261,8 @@ describe('DriverTrips ticket scanner', () => {
     });
 
     expect(ridesAPI.verifyIntercityTicket).toHaveBeenCalledWith({ bookingCode: 'DIRS-IMAGE', tripId: 'trip-id' });
-    expect(container.textContent).toContain('Ticket valid. Passenger checked in.');
+    expect(container.textContent).toContain('Confirm the passenger identity before check-in.');
+    expect(container.textContent).toContain('Confirm passenger check-in');
     act(() => root.unmount());
     container.remove();
     URL.createObjectURL = createObjectURL;

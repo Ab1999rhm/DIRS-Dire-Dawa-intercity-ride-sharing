@@ -412,7 +412,15 @@ describe('intercity booking settlement', () => {
     const reservationResponse = await request(app)
       .post(`/api/rides/intercity/trips/${trip._id}/reserve`)
       .set('Authorization', `Bearer ${generateTokens(passenger._id).accessToken}`)
-      .send({ seatIds: ['1A'] });
+      .send({
+        seatIds: ['1A'],
+        passengers: [{
+          fullName: 'Fare Passenger',
+          nationalId: '1234567890123456',
+          isBooker: true,
+          seatNumbers: ['1A']
+        }]
+      });
 
     expect(reservationResponse.statusCode).toBe(201);
     expect(reservationResponse.body.booking.amount).toBe(trip.farePerSeat);
@@ -926,7 +934,15 @@ describe('intercity booking settlement', () => {
       const reservation = await request(app)
         .post(`/api/rides/intercity/trips/${trip._id}/reserve`)
         .set('Authorization', `Bearer ${passengerToken}`)
-        .send({ seatIds: ['1A'] });
+        .send({
+          seatIds: ['1A'],
+          passengers: [{
+            fullName: 'Live Passenger',
+            nationalId: '1234567890123456',
+            isBooker: true,
+            seatNumbers: ['1A']
+          }]
+        });
       expect(reservation.statusCode).toBe(201);
       expect(emit).toHaveBeenLastCalledWith('intercity_seats_updated', expect.objectContaining({
         tripId: String(trip._id),
@@ -1303,6 +1319,146 @@ describe('intercity booking settlement', () => {
     expect(savedBooking.refundStatus).toBe('processed');
   });
 
+  it('issues one private QR ticket per traveler and checks in only that traveler’s assigned seats', async () => {
+    const passenger = await User.create({
+      firstName: 'Group',
+      lastName: 'Booker',
+      phoneNumber: '+251900000111',
+      password: 'passenger_test_password',
+      role: 'passenger',
+      isVerified: true,
+      walletBalance: 3000
+    });
+    const driverUser = await User.create({
+      firstName: 'Group',
+      lastName: 'Driver',
+      phoneNumber: '+251900000112',
+      password: 'driver_test_password',
+      role: 'driver',
+      isVerified: true
+    });
+    await Driver.create({
+      user: driverUser._id,
+      licenseNumber: 'GROUP-DL-001',
+      licenseExpiry: new Date('2030-12-31'),
+      licensePhoto: 'https://example.com/license.jpg',
+      nationalId: 'GROUP-NID-001',
+      nationalIdPhoto: 'https://example.com/id.jpg',
+      verificationStatus: 'approved'
+    });
+    const trip = await VehicleTrip.create({
+      vehicle: new mongoose.Types.ObjectId(),
+      driver: driverUser._id,
+      rideType: 'intercity',
+      vehicleType: 'bus',
+      departureCity: 'Dire Dawa',
+      destinationCity: 'Harar',
+      departureTime: new Date(Date.now() + 10 * 60 * 1000),
+      capacity: 3,
+      farePerSeat: 800,
+      seats: ['1A', '1B', '1C'].map(seatId => ({ seatId, status: 'available' }))
+    });
+    const passengerToken = generateTokens(passenger._id).accessToken;
+    const driverToken = generateTokens(driverUser._id).accessToken;
+    const passengerManifest = [
+      {
+        fullName: 'Group Booker',
+        nationalId: '1111111111111111',
+        isBooker: true,
+        seatNumbers: ['1A', '1B']
+      },
+      {
+        fullName: 'Second Traveler',
+        nationalId: '2222222222222222',
+        isBooker: false,
+        seatNumbers: ['1C']
+      }
+    ];
+
+    const invalidReservation = await request(app)
+      .post(`/api/rides/intercity/trips/${trip._id}/reserve`)
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({ seatIds: ['1A', '1B', '1C'] });
+    expect(invalidReservation.statusCode).toBe(400);
+
+    const reservation = await request(app)
+      .post(`/api/rides/intercity/trips/${trip._id}/reserve`)
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({ seatIds: ['1A', '1B', '1C'], passengers: passengerManifest });
+    expect(reservation.statusCode).toBe(201);
+    const payment = await request(app)
+      .post(`/api/rides/intercity/bookings/${reservation.body.booking.rideRequestId}/confirm`)
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({ method: 'wallet' });
+    expect(payment.statusCode).toBe(200);
+    expect(payment.body.tickets).toHaveLength(2);
+    expect(payment.body.tickets.map(ticket => ticket.ticketToken)).toEqual([
+      expect.stringMatching(/^[a-f0-9]{64}$/),
+      expect.stringMatching(/^[a-f0-9]{64}$/)
+    ]);
+    expect(new Set(payment.body.tickets.map(ticket => ticket.ticketToken)).size).toBe(2);
+    expect(payment.body.tickets[0].seatNumbers).toEqual(['1A', '1B']);
+    expect(payment.body.tickets[1].seatNumbers).toEqual(['1C']);
+
+    const sharedTicket = await request(app)
+      .get(`/api/rides/intercity/tickets/${payment.body.tickets[0].ticketToken}`);
+    expect(sharedTicket.statusCode).toBe(200);
+    expect(sharedTicket.body.ticket).toMatchObject({
+      passengerName: 'Group Booker',
+      seatNumbers: ['1A', '1B']
+    });
+    expect(sharedTicket.body.ticket).not.toHaveProperty('nationalId');
+    expect(sharedTicket.body.ticket).not.toHaveProperty('ticketToken');
+
+    const groupCodeScan = await request(app)
+      .post('/api/rides/intercity/verify-ticket')
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({ bookingCode: payment.body.ticket.bookingId, tripId: trip._id.toString() });
+    expect(groupCodeScan.statusCode).toBe(409);
+    expect(groupCodeScan.body.error).toMatch(/individual passenger ticket/i);
+
+    const preview = await request(app)
+      .post('/api/rides/intercity/verify-ticket')
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({ ticketToken: payment.body.tickets[0].ticketToken, tripId: trip._id.toString() });
+    expect(preview.statusCode).toBe(200);
+    expect(preview.body.checkedIn).toBe(false);
+    expect(preview.body.ticket).toMatchObject({
+      passengerName: 'Group Booker',
+      nationalId: '1111111111111111',
+      seatNumbers: ['1A', '1B']
+    });
+    let updatedTrip = await VehicleTrip.findById(trip._id);
+    expect(updatedTrip.seats.map(seat => seat.status)).toEqual(['booked', 'booked', 'booked']);
+
+    const firstCheckIn = await request(app)
+      .post('/api/rides/intercity/check-in-ticket')
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({ ticketToken: payment.body.tickets[0].ticketToken });
+    expect(firstCheckIn.statusCode).toBe(200);
+    let updatedBooking = await RideRequest.findById(reservation.body.booking.rideRequestId);
+    expect(updatedBooking.bookingStatus).toBe('confirmed');
+    expect(updatedBooking.passengerTickets[0].checkedInAt).toBeTruthy();
+    expect(updatedBooking.passengerTickets[1].checkedInAt).toBeNull();
+    updatedTrip = await VehicleTrip.findById(trip._id);
+    expect(updatedTrip.seats.map(seat => seat.status)).toEqual(['occupied', 'occupied', 'booked']);
+    const cancelAfterPartialCheckIn = await request(app)
+      .post(`/api/rides/intercity/bookings/${reservation.body.booking.rideRequestId}/cancel`)
+      .set('Authorization', `Bearer ${passengerToken}`);
+    expect(cancelAfterPartialCheckIn.statusCode).toBe(409);
+    expect(cancelAfterPartialCheckIn.body.error).toMatch(/after any passenger has checked in/i);
+
+    const secondCheckIn = await request(app)
+      .post('/api/rides/intercity/check-in-ticket')
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({ ticketToken: payment.body.tickets[1].ticketToken });
+    expect(secondCheckIn.statusCode).toBe(200);
+    updatedBooking = await RideRequest.findById(reservation.body.booking.rideRequestId);
+    expect(updatedBooking.bookingStatus).toBe('checked_in');
+    updatedTrip = await VehicleTrip.findById(trip._id);
+    expect(updatedTrip.seats.map(seat => seat.status)).toEqual(['occupied', 'occupied', 'occupied']);
+  });
+
   it.each(['wallet', 'chapa'])('completes %s payment, QR check-in, trip completion, and driver settlement end to end', async (method) => {
     const passenger = await User.create({
       firstName: 'Intercity',
@@ -1370,6 +1526,13 @@ describe('intercity booking settlement', () => {
       },
       estimatedFare: 800,
       selectedSeats: ['1A'],
+      passengersCount: 1,
+      passengerTickets: [{
+        fullName: 'Intercity Passenger',
+        nationalId: '1234567890123456',
+        isBooker: true,
+        seatNumbers: ['1A']
+      }],
       vehicleTrip: trip._id,
       vehicle: vehicle._id,
       vehicleType: 'bus',
@@ -1389,6 +1552,9 @@ describe('intercity booking settlement', () => {
       .send({ method });
     expect(paymentResponse.statusCode).toBe(200);
     expect(paymentResponse.body.ticket.bookingId).toBeTruthy();
+    expect(paymentResponse.body.tickets).toHaveLength(1);
+    expect(paymentResponse.body.tickets[0].ticketToken).toMatch(/^[a-f0-9]{64}$/);
+    expect(paymentResponse.body.tickets[0].nationalId).toBe('1234567890123456');
     expect(paymentResponse.body.simulated).toBe(method === 'chapa' ? true : undefined);
     const paymentNotifications = await Notification.find({ type: 'intercity_payment_received' });
     expect(paymentNotifications.map(notification => String(notification.recipient)).sort()).toEqual(
@@ -1405,16 +1571,28 @@ describe('intercity booking settlement', () => {
       .post('/api/rides/intercity/verify-ticket')
       .set('Authorization', `Bearer ${driverToken}`)
       .send({
-        code: paymentResponse.body.ticket.qrCode,
+        code: paymentResponse.body.tickets[0].ticketToken,
         tripId: new mongoose.Types.ObjectId().toString()
       });
     expect(wrongTripCheckIn.statusCode).toBe(409);
     expect(wrongTripCheckIn.body.error).toMatch(/different trip/i);
 
-    const checkInResponse = await request(app)
+    const previewResponse = await request(app)
       .post('/api/rides/intercity/verify-ticket')
       .set('Authorization', `Bearer ${driverToken}`)
-      .send({ code: paymentResponse.body.ticket.qrCode, tripId: trip._id.toString() });
+      .send({ code: paymentResponse.body.tickets[0].ticketToken, tripId: trip._id.toString() });
+    expect(previewResponse.statusCode).toBe(200);
+    expect(previewResponse.body.checkedIn).toBe(false);
+    expect(previewResponse.body.ticket).toMatchObject({
+      passengerName: 'Intercity Passenger',
+      nationalId: '1234567890123456',
+      seatNumbers: ['1A']
+    });
+
+    const checkInResponse = await request(app)
+      .post('/api/rides/intercity/check-in-ticket')
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({ ticketToken: paymentResponse.body.tickets[0].ticketToken, tripId: trip._id.toString() });
     expect(checkInResponse.statusCode).toBe(200);
     expect(checkInResponse.body.checkedIn).toBe(true);
 
@@ -1462,10 +1640,10 @@ describe('intercity booking settlement', () => {
     );
 
     const duplicateCheckIn = await request(app)
-      .post('/api/rides/intercity/verify-ticket')
+      .post('/api/rides/intercity/check-in-ticket')
       .set('Authorization', `Bearer ${driverToken}`)
-      .send({ code: paymentResponse.body.ticket.bookingId });
-    expect(duplicateCheckIn.statusCode).toBe(404);
+      .send({ ticketToken: paymentResponse.body.tickets[0].ticketToken });
+    expect(duplicateCheckIn.statusCode).toBe(409);
 
     const startResponse = await request(app)
       .post(`/api/rides/intercity/trips/${trip._id}/start`)

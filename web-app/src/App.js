@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { LanguageProvider } from './context/LanguageContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './components/common/Toast';
+import SOSStatusPopup from './components/common/SOSStatusPopup';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import NetworkStatus from './components/common/NetworkStatus';
 import PWAInstallPrompt from './components/common/PWAInstallPrompt';
@@ -19,6 +20,7 @@ const PublicLanding = React.lazy(() => import('./pages/public/PublicLanding'));
 const PublicFAQ = React.lazy(() => import('./pages/public/PublicFAQ'));
 const DownloadPage = React.lazy(() => import('./pages/public/DownloadPage'));
 const SharedTripPage = React.lazy(() => import('./pages/public/SharedTripPage'));
+const SharedIntercityTicketPage = React.lazy(() => import('./pages/public/SharedIntercityTicketPage'));
 const LoginPage = React.lazy(() => import('./pages/auth/LoginPage'));
 const RegisterPage = React.lazy(() => import('./pages/auth/RegisterPage'));
 const ForgotPasswordPage = React.lazy(() => import('./pages/auth/ForgotPasswordPage'));
@@ -349,6 +351,7 @@ function App() {
                 <NetworkStatus />
                 <BanOverlay />
                 <PWAInstallPrompt />
+                <SOSStatusPopup />
                 <a href="#main-content" className="skip-link" style={{
                   position: 'absolute', left: '-9999px', top: 'auto', width: '1px', height: '1px',
                   overflow: 'hidden', zIndex: 9999
@@ -363,6 +366,7 @@ function App() {
                   <Route path="/faq" element={<LazyErrorBoundary><Suspense fallback={<LoadingSpinner />}><PublicFAQ /></Suspense></LazyErrorBoundary>} />
                   <Route path="/download" element={<LazyErrorBoundary><Suspense fallback={<LoadingSpinner />}><DownloadPage /></Suspense></LazyErrorBoundary>} />
                   <Route path="/shared-trip" element={<LazyErrorBoundary><Suspense fallback={<LoadingSpinner />}><SharedTripPage /></Suspense></LazyErrorBoundary>} />
+                  <Route path="/ticket/intercity/:token" element={<LazyErrorBoundary><Suspense fallback={<LoadingSpinner />}><SharedIntercityTicketPage /></Suspense></LazyErrorBoundary>} />
                   <Route path="/passenger/*" element={passengerRoute} />
                   <Route path="/driver/*" element={driverRoute} />
                   <Route path="/admin/*" element={adminRoute} />

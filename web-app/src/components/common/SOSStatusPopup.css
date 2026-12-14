@@ -1,0 +1,54 @@
+.sos-status-popup {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  padding: 4px 0 14px;
+}
+
+.sos-status-popup-icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 12px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 20px;
+}
+
+.sos-status-popup-resolved .sos-status-popup-icon {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.sos-status-popup-label {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.sos-status-popup p {
+  margin: 6px 0 0;
+  color: var(--text-secondary);
+  line-height: 1.55;
+}
+
+.sos-status-popup-note {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.sos-status-popup-note svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: #d97706;
+}

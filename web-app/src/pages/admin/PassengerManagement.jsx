@@ -132,17 +132,6 @@ const PassengerManagement = () => {
     }
   };
 
-  const handleDeletePassenger = async (passenger) => {
-    if (!window.confirm(`Permanently delete ${passenger.firstName} ${passenger.lastName}'s account? This removes all of their data and cannot be undone. They will not be able to log in again.`)) return;
-    try {
-      await adminAPI.deleteUser(passenger._id || passenger.id);
-      toast.success('Passenger permanently deleted');
-      setSelectedPassenger(null);
-      fetchPassengers();
-    } catch (err) {
-      toast.error(err.response?.data?.error || 'Failed to delete passenger');
-    }
-  };
 
   const handleProcessRefund = async () => {
     const amount = Number(refundAmount);
@@ -407,7 +396,6 @@ const PassengerManagement = () => {
               <button className="admin-management-action is-warning" onClick={() => { setSelectedPassenger(passenger); setShowMessageModal(true); setMessageMode('warning'); }}><FaExclamationTriangle /> Warn</button>
               {getStatus(passenger) === 'active' && <button className="admin-management-action is-neutral" onClick={() => { setSelectedPassenger(passenger); setShowSuspendModal(true); }}><FaBan /> Suspend</button>}
               {getStatus(passenger) !== 'banned' && <button className="admin-management-action is-danger" onClick={() => { setSelectedPassenger(passenger); setShowBanModal(true); }}><FaTrash /> Ban</button>}
-              <button className="admin-management-action is-danger-dark" onClick={() => handleDeletePassenger(passenger)}><FaTrash /> Delete</button>
               {(getStatus(passenger) === 'suspended' || getStatus(passenger) === 'banned' || getStatus(passenger) === 'inactive') && <button className="admin-management-action is-success" onClick={() => handleReactivatePassenger(passenger._id || passenger.id)}><FaCheck /> Reactivate</button>}
             </div>
           </div>
@@ -658,7 +646,6 @@ const PassengerManagement = () => {
                 <button className="driver-action-btn driver-btn-warn" onClick={() => { setShowMessageModal(true); setMessageMode('warning'); setMessageText(''); }} style={{ background: '#f59e0b', color: 'white', display: 'flex', alignItems: 'center', gap: 10, padding: 14, borderRadius: 10, border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: 13 }}><FaExclamationTriangle /> Issue Warning</button>
                 <button className="driver-action-btn driver-btn-suspend" onClick={() => setShowSuspendModal(true)} style={{ background: '#6b7280', color: 'white', display: 'flex', alignItems: 'center', gap: 10, padding: 14, borderRadius: 10, border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: 13 }}><FaBan /> Suspend Account</button>
                 <button className="driver-action-btn driver-btn-ban" onClick={() => setShowBanModal(true)} style={{ background: '#ef4444', color: 'white', display: 'flex', alignItems: 'center', gap: 10, padding: 14, borderRadius: 10, border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: 13 }}><FaUserSlash /> Permanently Ban</button>
-                <button className="driver-action-btn" onClick={() => handleDeletePassenger(selectedPassenger)} style={{ background: '#7f1d1d', color: 'white', display: 'flex', alignItems: 'center', gap: 10, padding: 14, borderRadius: 10, border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: 13 }}><FaTrash /> Permanently Delete Account</button>
               </div>
             )}
           </div>

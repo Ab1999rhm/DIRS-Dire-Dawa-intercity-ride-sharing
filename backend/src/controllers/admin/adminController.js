@@ -947,6 +947,14 @@ exports.respondToSOS = asyncHandler(async (req, res) => {
     performedAt: new Date()
   });
   await alert.save();
+  const actionLabel = (action || 'acknowledged').replace(/_/g, ' ');
+  await createNotification(
+    alert.user,
+    'sos_response',
+    'SOS response received',
+    `An admin has responded to your SOS (${actionLabel}).${notes ? ` ${notes}` : ''}`,
+    { alertId: alert._id, status: 'responded', action: action || 'acknowledged', notes: notes || '' }
+  );
   const io = getIO();
   io.to('admins').emit('sos_responded', { alertId: alert._id, status: 'responded' });
   res.json({ message: 'Response recorded', alert });
@@ -1587,6 +1595,7 @@ exports.getPassengerTrips = asyncHandler(async (req, res) => {
     passenger: passenger._id,
     vehicleTrip: { $ne: null }
   })
+    .select('-passengerTickets.nationalId -passengerTickets.ticketToken')
     .populate('vehicleTrip')
     .populate('driver', 'user')
     .populate({ path: 'driver', populate: { path: 'user', select: 'firstName lastName phoneNumber' } })
@@ -2416,6 +2425,21 @@ exports.resolveSOS = asyncHandler(async (req, res) => {
     performedAt: new Date()
   });
   await alert.save();
+
+  await createNotification(
+    alert.user,
+    'sos_resolved',
+    isFalseAlarm ? 'SOS marked false alarm' : 'SOS alert resolved',
+    isFalseAlarm
+      ? `Your SOS alert was marked as a false alarm.${notes ? ` ${notes}` : ''}`
+      : `Your SOS alert was resolved by an admin.${notes ? ` ${notes}` : ''}`,
+    {
+      alertId: alert._id,
+      status: alert.status,
+      action: action || (isFalseAlarm ? 'other' : 'acknowledged'),
+      notes: notes || ''
+    }
+  );
   
   logger.info('SOS alert resolved', { alertId, isFalseAlarm });
   res.json({ message: 'SOS resolved successfully', alert });
@@ -6195,7 +6219,7 @@ async function sendPushNotificationToAudience(notification) {
   
   const users = await User.find(query);
   const prefKey = ['announcement', 'broadcast', 'promo', 'promotion', 'offer'].includes(notification.type) ? 'promotions'
-    : ['sos_alert', 'sos_resolved', 'incident_assigned', 'account_blocked', 'account_unblocked', 'account_suspended', 'account_banned', 'warning'].includes(notification.type) ? 'safetyAlerts'
+    : ['sos_alert', 'sos_response', 'sos_resolved', 'incident_assigned', 'account_blocked', 'account_unblocked', 'account_suspended', 'account_banned', 'warning'].includes(notification.type) ? 'safetyAlerts'
     : null;
 
   const deliverableUsers = prefKey
@@ -6993,7 +7017,22 @@ exports.getPlaces = asyncHandler(async (req, res) => {
   if (search) query.name = { $regex: search, $options: 'i' };
 
   const places = await Place.find(query).sort({ sortOrder: 1, name: 1 });
-  res.json({ places, total: places.length });
+  const usageCounts = await Promise.all(places.map(async place => {
+    const placeId = place._id.toString();
+    const bookingCount = await RideRequest.countDocuments({
+      $or: [
+        { 'pickupLocation.placeId': placeId },
+        { 'dropoffLocation.placeId': placeId }
+      ]
+    });
+    return [placeId, bookingCount];
+  }));
+  const bookingCounts = new Map(usageCounts);
+  const placesWithUsage = places.map(place => ({
+    ...place.toObject(),
+    bookingCount: bookingCounts.get(place._id.toString()) || 0
+  }));
+  res.json({ places: placesWithUsage, total: placesWithUsage.length });
 });
 
 exports.getPlace = asyncHandler(async (req, res) => {
@@ -7042,6 +7081,19 @@ exports.updatePlace = asyncHandler(async (req, res) => {
 exports.deletePlace = asyncHandler(async (req, res) => {
   const place = await Place.findById(req.params.id);
   if (!place) return res.status(404).json({ error: 'Place not found' });
+  const placeId = place._id.toString();
+  const bookingCount = await RideRequest.countDocuments({
+    $or: [
+      { 'pickupLocation.placeId': placeId },
+      { 'dropoffLocation.placeId': placeId }
+    ]
+  });
+  if (bookingCount > 0) {
+    return res.status(409).json({
+      error: 'This place cannot be deleted because passenger bookings reference it.',
+      bookingCount
+    });
+  }
   await place.deleteOne();
   res.json({ message: 'Place deleted' });
 });

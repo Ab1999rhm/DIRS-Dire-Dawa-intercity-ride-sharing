@@ -83,6 +83,8 @@ const DriverTrips = () => {
   const [scanTripId, setScanTripId] = useState('');
   const [ticketCode, setTicketCode] = useState('');
   const [scanResult, setScanResult] = useState(null);
+  const [pendingTicketCode, setPendingTicketCode] = useState('');
+  const [checkInError, setCheckInError] = useState('');
   const [scannerReady, setScannerReady] = useState(false);
   const [scannerStatus, setScannerStatus] = useState('');
   const [verifyingTicket, setVerifyingTicket] = useState(false);
@@ -213,15 +215,38 @@ const DriverTrips = () => {
       if (scannerTrip?._id) request.tripId = scannerTrip._id;
       const response = await ridesAPI.verifyIntercityTicket(request);
       setScanResult({ success: true, ...response.data });
-      setScannerStatus('Ticket checked in. Scan the next ticket or close the scanner.');
+      setPendingTicketCode(response.data.checkedIn ? '' : value);
+      setCheckInError('');
+      setScannerStatus(response.data.checkedIn
+        ? 'This passenger ticket was already checked in.'
+        : 'Review the passenger identity and seat assignment, then confirm check-in.');
       setTicketCode('');
     } catch (err) {
+      setPendingTicketCode('');
       setScanResult({ success: false, message: err.response?.data?.error || 'Invalid or expired ticket' });
       setScannerStatus('Ticket not accepted. Resume the camera to try again.');
     } finally {
       setVerifyingTicket(false);
     }
   }, [scannerTrip]);
+
+  const confirmPassengerCheckIn = async () => {
+    if (!pendingTicketCode) return;
+    setVerifyingTicket(true);
+    setCheckInError('');
+    try {
+      const request = { ticketToken: pendingTicketCode };
+      if (scannerTrip?._id) request.tripId = scannerTrip._id;
+      const response = await ridesAPI.checkInIntercityTicket(request);
+      setScanResult(current => ({ ...current, ...response.data, success: true }));
+      setPendingTicketCode('');
+      setScannerStatus('Passenger checked in. Scan the next passenger ticket or close the scanner.');
+    } catch (err) {
+      setCheckInError(err.response?.data?.error || 'Unable to check in this passenger. Verify the ticket and try again.');
+    } finally {
+      setVerifyingTicket(false);
+    }
+  };
 
   const startIntercityTrip = async (tripId) => {
     setTripActionId(tripId);
@@ -278,6 +303,8 @@ const DriverTrips = () => {
     setScannerTrip(trip);
     setScannerAttempt((current) => current + 1);
     setScanResult(null);
+    setPendingTicketCode('');
+    setCheckInError('');
     setScannerReady(false);
     setScannerStatus('Requesting camera access…');
     setShowScanner(true);
@@ -592,7 +619,7 @@ const DriverTrips = () => {
             />
           </label>
           <div className="driver-ticket-scanner__manual">
-            <label htmlFor="driver-ticket-code">Or enter booking code / QR text</label>
+            <label htmlFor="driver-ticket-code">Or enter passenger ticket QR text or link</label>
             <div>
               <input
                 id="driver-ticket-code"
@@ -621,7 +648,33 @@ const DriverTrips = () => {
           {scanResult && (
             <div className={`driver-ticket-scanner__result ${scanResult.success ? 'is-success' : 'is-error'}`} role={scanResult.success ? 'status' : 'alert'}>
               {scanResult.success && <FaCheckCircle />}
-              <span>{scanResult.success ? 'Ticket valid. Passenger checked in.' : scanResult.message}</span>
+              <span>{scanResult.success
+                ? scanResult.checkedIn
+                  ? 'Passenger ticket is already checked in.'
+                  : 'Ticket valid. Confirm the passenger identity before check-in.'
+                : scanResult.message}</span>
+            </div>
+          )}
+          {scanResult?.success && scanResult.ticket && (
+            <div className="driver-ticket-scanner__passenger" aria-label="Passenger ticket details">
+              <strong>Passenger identity — verify before boarding</strong>
+              <span>Name: {scanResult.ticket.passengerName || 'Not provided'}</span>
+              <span>National ID: {scanResult.ticket.nationalId || 'Not available on this legacy ticket'}</span>
+              <span>Route: {scanResult.ticket.from} → {scanResult.ticket.to}</span>
+              <span>Seat(s): {scanResult.ticket.seatNumbers?.join(', ') || 'Not listed'}</span>
+              {scanResult.checkedIn
+                ? <strong>Already checked in</strong>
+                : pendingTicketCode && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={verifyingTicket}
+                    onClick={confirmPassengerCheckIn}
+                  >
+                    {verifyingTicket ? 'Checking in…' : 'Confirm passenger check-in'}
+                  </button>
+                )}
+              {checkInError && <span className="driver-ticket-scanner__checkin-error" role="alert">{checkInError}</span>}
             </div>
           )}
           {!scannerReady && !verifyingTicket && scannerTrip && (
@@ -630,7 +683,7 @@ const DriverTrips = () => {
               className="btn btn-primary driver-ticket-scanner__resume"
               onClick={() => startScanner(scannerTrip)}
             >
-              {scanResult?.success ? 'Scan next ticket' : 'Resume camera'}
+              {scanResult?.checkedIn ? 'Scan next ticket' : 'Resume camera'}
             </button>
           )}
         </div>

@@ -37,12 +37,24 @@ function makeSeatLayout(capacity) {
   return seats;
 }
 
-function ticketPayload(booking, trip, passenger) {
+function ticketPayloads(booking, trip, passenger) {
   if (!booking?.bookingCode || !trip) return null;
-  return {
+  const accountName = `${passenger?.firstName || ''} ${passenger?.lastName || ''}`.trim();
+  const records = booking.passengerTickets?.length
+    ? booking.passengerTickets
+    : [{
+      fullName: accountName,
+      seatNumbers: booking.selectedSeats,
+      ticketToken: booking.qrCode,
+      checkedInAt: booking.checkedInAt
+    }];
+  return records.map(ticket => ({
+    ticketId: ticket._id ? String(ticket._id) : String(booking._id),
+    ticketToken: ticket.ticketToken || booking.qrCode,
     bookingId: booking.bookingCode,
-    qrCode: booking.qrCode,
-    passengerName: `${passenger?.firstName || ''} ${passenger?.lastName || ''}`.trim(),
+    qrCode: ticket.ticketToken || booking.qrCode,
+    passengerName: ticket.fullName || accountName,
+    nationalId: ticket.nationalId || null,
     tripId: trip._id,
     from: trip.departureCity,
     to: trip.destinationCity,
@@ -50,9 +62,10 @@ function ticketPayload(booking, trip, passenger) {
     destinationTerminal: trip.destinationTerminal,
     departureTime: trip.departureTime,
     estimatedArrivalTime: trip.estimatedArrivalTime,
-    seatNumbers: booking.selectedSeats,
-    status: booking.bookingStatus
-  };
+    seatNumbers: ticket.seatNumbers?.length ? ticket.seatNumbers : booking.selectedSeats,
+    checkedInAt: ticket.checkedInAt || null,
+    status: ticket.checkedInAt ? 'checked_in' : booking.bookingStatus
+  }));
 }
 
 function getEthiopianDateRange(date) {
@@ -332,7 +345,7 @@ exports.listMyBookings = asyncHandler(async (req, res) => {
     passengerHistoryHiddenAt: null
   })
     .populate('vehicleTrip', 'departureCity destinationCity departureTerminal destinationTerminal departureTime estimatedArrivalTime vehicleType farePerSeat status capacity seats holdDurationMinutes')
-    .populate('passenger', 'firstName lastName')
+    .populate('passenger', 'firstName lastName nationalId')
     .sort({ createdAt: -1 })
     .limit(100);
   const now = new Date();
@@ -356,6 +369,15 @@ exports.listMyBookings = asyncHandler(async (req, res) => {
         bookingCode: booking.bookingCode,
         qrCode: booking.qrCode,
         selectedSeats: booking.selectedSeats,
+        passengerTickets: (booking.passengerTickets || []).map(ticket => ({
+          _id: ticket._id,
+          fullName: ticket.fullName,
+          nationalId: ticket.nationalId,
+          seatNumbers: ticket.seatNumbers,
+          isBooker: ticket.isBooker,
+          ticketToken: ticket.ticketToken,
+          checkedInAt: ticket.checkedInAt
+        })),
         estimatedFare: booking.estimatedFare,
         passenger: booking.passenger,
         holdExpiresAt: booking.holdExpiresAt,
@@ -409,6 +431,7 @@ exports.listAdminBookings = asyncHandler(async (req, res) => {
     rideType: 'intercity',
     vehicleTrip: { $ne: null }
   })
+    .select('-passengerTickets.nationalId -passengerTickets.ticketToken')
     .populate('passenger', 'firstName lastName phoneNumber')
     .populate('vehicleTrip', 'departureCity destinationCity departureTime status')
     .populate('paymentId', 'status method amount refundedAmount')
@@ -576,7 +599,7 @@ exports.deleteScheduledTrip = asyncHandler(async (req, res) => {
 });
 
 exports.reserveSeats = asyncHandler(async (req, res) => {
-  const { seatIds } = req.body;
+  const { seatIds, passengers } = req.body;
   if (!Array.isArray(seatIds) || !seatIds.length) {
     return res.status(400).json({ error: 'Select at least one seat' });
   }
@@ -597,6 +620,38 @@ exports.reserveSeats = asyncHandler(async (req, res) => {
   if (seatIds.some(seatId => !seatSet.has(seatId))) {
     return res.status(400).json({ error: 'One or more selected seats do not exist on this vehicle' });
   }
+  if (!Array.isArray(passengers) || passengers.length < 1 || passengers.length > seatIds.length) {
+    return res.status(400).json({ error: 'Enter the details for each passenger traveling' });
+  }
+  const passengerTickets = [];
+  for (const passenger of passengers) {
+    const fullName = typeof passenger?.fullName === 'string' ? passenger.fullName.trim() : '';
+    const nationalId = typeof passenger?.nationalId === 'string' ? passenger.nationalId.trim() : '';
+    const assignedSeats = Array.isArray(passenger?.seatNumbers)
+      ? passenger.seatNumbers.map(seatId => String(seatId))
+      : [];
+    if (!fullName || fullName.length > 100 || !/^\d{16}$/.test(nationalId)) {
+      return res.status(400).json({ error: 'Each passenger needs a name and a 16-digit National ID' });
+    }
+    if (!assignedSeats.length || assignedSeats.some(seatId => !seatIds.includes(seatId))) {
+      return res.status(400).json({ error: 'Assign every selected seat to a passenger' });
+    }
+    passengerTickets.push({
+      fullName,
+      nationalId,
+      seatNumbers: assignedSeats,
+      isBooker: passenger.isBooker === true
+    });
+  }
+  const allAssignedSeats = passengerTickets.flatMap(passenger => passenger.seatNumbers);
+  if (
+    allAssignedSeats.length !== seatIds.length
+    || new Set(allAssignedSeats).size !== allAssignedSeats.length
+    || seatIds.some(seatId => !allAssignedSeats.includes(seatId))
+    || passengerTickets.filter(passenger => passenger.isBooker).length > 1
+  ) {
+    return res.status(400).json({ error: 'Assign each selected seat to exactly one passenger' });
+  }
   const rideRequest = await RideRequest.create({
     passenger: req.user._id,
     rideType: 'intercity',
@@ -609,8 +664,9 @@ exports.reserveSeats = asyncHandler(async (req, res) => {
       coordinates: { type: 'Point', coordinates: [0, 0] }
     },
     estimatedFare: trip.farePerSeat * seatIds.length,
-    passengersCount: seatIds.length,
+    passengersCount: passengerTickets.length,
     selectedSeats: seatIds,
+    passengerTickets,
     vehicleTrip: trip._id,
     vehicle: trip.vehicle,
     vehicleType: trip.vehicleType,
@@ -666,7 +722,8 @@ exports.confirmBooking = asyncHandler(async (req, res) => {
   let rideRequest = await RideRequest.findOne({ _id: req.params.rideRequestId, passenger: req.user._id });
   if (!rideRequest) return res.status(404).json({ error: 'Booking not found' });
   if (['confirmed', 'checked_in'].includes(rideRequest.bookingStatus)) {
-    return res.json({ ticket: ticketPayload(rideRequest, await VehicleTrip.findById(rideRequest.vehicleTrip), req.user) });
+    const tickets = ticketPayloads(rideRequest, await VehicleTrip.findById(rideRequest.vehicleTrip), req.user) || [];
+    return res.json({ ticket: tickets[0] || null, tickets });
   }
   if (rideRequest.holdExpiresAt && rideRequest.holdExpiresAt <= new Date()) {
     return res.status(410).json({ error: 'Seat hold has expired' });
@@ -689,7 +746,8 @@ exports.confirmBooking = asyncHandler(async (req, res) => {
     if (settled?.holdExpired) {
       return res.status(409).json({ error: 'Payment completed after the seat hold expired; refund review is required', refundStatus: 'pending' });
     }
-    return res.json({ ticket: ticketPayload(settled.booking, trip, req.user) });
+    const tickets = ticketPayloads(settled.booking, trip, req.user) || [];
+    return res.json({ ticket: tickets[0] || null, tickets });
   }
 
   const paymentInitializationIsRecent = existingPayment?.createdAt
@@ -804,7 +862,8 @@ exports.confirmBooking = asyncHandler(async (req, res) => {
       bookingCode: settled.booking.bookingCode,
       amount: rideRequest.estimatedFare
     });
-    return res.json({ ticket: ticketPayload(settled.booking, trip, req.user) });
+    const tickets = ticketPayloads(settled.booking, trip, req.user) || [];
+    return res.json({ ticket: tickets[0] || null, tickets });
   }
 
   if (method === 'chapa'
@@ -836,8 +895,10 @@ exports.confirmBooking = asyncHandler(async (req, res) => {
       bookingCode: settled.booking.bookingCode,
       amount: rideRequest.estimatedFare
     });
+    const tickets = ticketPayloads(settled.booking, trip, req.user) || [];
     return res.json({
-      ticket: ticketPayload(settled.booking, trip, req.user),
+      ticket: tickets[0] || null,
+      tickets,
       simulated: true
     });
   }
@@ -897,58 +958,183 @@ exports.confirmBooking = asyncHandler(async (req, res) => {
   }
 });
 
-exports.verifyTicket = asyncHandler(async (req, res) => {
-  let code = req.body.bookingCode || req.body.code || req.body.qrCode;
-  if (!code) return res.status(400).json({ error: 'Booking code or QR payload is required' });
-  if (typeof code !== 'string') return res.status(400).json({ error: 'Ticket code must be a string' });
-  if (code.length > 2000) return res.status(400).json({ error: 'Ticket code is too long' });
-  if (code.trim().startsWith('{')) {
+function extractTicketCode(input) {
+  if (typeof input !== 'string') return null;
+  const value = input.trim();
+  if (!value || value.length > 2000) return null;
+  if (value.startsWith('{')) {
     try {
-      JSON.parse(code);
+      const payload = JSON.parse(value);
+      return payload.ticketToken || payload.bookingCode || payload.code || null;
     } catch (error) {
-      return res.status(400).json({ error: 'Invalid QR ticket payload' });
+      return null;
     }
   }
-  const rideRequest = await RideRequest.findOne({
-    $or: [{ bookingCode: code.trim() }, { qrCode: code.trim() }]
-  }).populate('passenger', 'firstName lastName phoneNumber');
-  if (!rideRequest || rideRequest.bookingStatus !== 'confirmed' || rideRequest.paymentStatus !== 'completed') {
-    return res.status(404).json({ error: 'Invalid, unpaid, or expired ticket' });
+  try {
+    const url = new URL(value);
+    const ticketRoute = url.pathname.match(/\/ticket\/intercity\/([^/]+)\/?$/);
+    if (ticketRoute) return ticketRoute[1];
+  } catch (error) {
+    // Raw ticket codes are also accepted.
   }
-  const trip = await VehicleTrip.findById(rideRequest.vehicleTrip);
-  if (!trip) return res.status(404).json({ error: 'Trip not found' });
+  return value;
+}
+
+async function loadIntercityTicketContext(req) {
+  const rawCode = req.body.ticketToken || req.body.bookingCode || req.body.code || req.body.qrCode;
+  const code = extractTicketCode(rawCode);
+  if (typeof code !== 'string' || !code.trim()) {
+    throw Object.assign(new Error('A valid passenger ticket code or QR payload is required'), { statusCode: 400 });
+  }
+
+  let booking = await RideRequest.findOne({ 'passengerTickets.ticketToken': code })
+    .populate('passenger', 'firstName lastName nationalId');
+  let passengerTicket = booking?.passengerTickets.find(ticket => ticket.ticketToken === code);
+  const isLegacyTicket = !booking;
+  if (!booking) {
+    booking = await RideRequest.findOne({
+      $or: [{ bookingCode: code }, { qrCode: code }]
+    }).populate('passenger', 'firstName lastName nationalId');
+    if (booking?.passengerTickets?.length) {
+      throw Object.assign(new Error('Scan the individual passenger ticket, not the group booking code'), { statusCode: 409 });
+    }
+  }
+
+  if (!booking || !['confirmed', 'checked_in'].includes(booking.bookingStatus) || booking.paymentStatus !== 'completed') {
+    throw Object.assign(new Error('Invalid, unpaid, or expired ticket'), { statusCode: 404 });
+  }
+  const trip = await VehicleTrip.findById(booking.vehicleTrip);
+  if (!trip) throw Object.assign(new Error('Trip not found'), { statusCode: 404 });
   if (req.body.tripId && String(req.body.tripId) !== String(trip._id)) {
-    return res.status(409).json({ error: 'This ticket belongs to a different trip' });
+    throw Object.assign(new Error('This ticket belongs to a different trip'), { statusCode: 409 });
   }
-  if (trip.status === 'cancelled' || trip.status === 'completed') {
-    return res.status(410).json({ error: 'Ticket is expired because this trip is no longer boarding' });
+  if (!['scheduled', 'boarding'].includes(trip.status)) {
+    throw Object.assign(new Error('Ticket is no longer available for boarding'), { statusCode: 410 });
   }
   if (req.user.role === 'driver' && String(trip.driver) !== String(req.user._id)) {
-    return res.status(403).json({ error: 'You are not assigned to this trip' });
+    throw Object.assign(new Error('You are not assigned to this trip'), { statusCode: 403 });
   }
   const driverProfile = req.user.role === 'driver'
     ? await Driver.findOne({ user: req.user._id, verificationStatus: 'approved', isSuspended: { $ne: true }, isBanned: { $ne: true } })
     : null;
   if (req.user.role === 'driver' && !driverProfile) {
-    return res.status(403).json({ error: 'Only approved active drivers can check in passengers' });
+    throw Object.assign(new Error('Only approved active drivers can check in passengers'), { statusCode: 403 });
   }
   if (new Date(trip.departureTime).getTime() + 2 * 60 * 60 * 1000 < Date.now()) {
-    return res.status(410).json({ error: 'Ticket boarding window has expired' });
+    throw Object.assign(new Error('Ticket boarding window has expired'), { statusCode: 410 });
+  }
+
+  const seatNumbers = passengerTicket?.seatNumbers?.length
+    ? passengerTicket.seatNumbers
+    : booking.selectedSeats;
+  return {
+    booking,
+    trip,
+    passengerTicket,
+    isLegacyTicket,
+    seatNumbers,
+    checkedInAt: passengerTicket?.checkedInAt || (isLegacyTicket ? booking.checkedInAt : null)
+  };
+}
+
+function ticketScanPayload(context) {
+  const { booking, trip, passengerTicket, seatNumbers, checkedInAt } = context;
+  return {
+    bookingCode: booking.bookingCode,
+    passengerName: passengerTicket?.fullName
+      || `${booking.passenger?.firstName || ''} ${booking.passenger?.lastName || ''}`.trim(),
+    nationalId: passengerTicket?.nationalId || booking.passenger?.nationalId || null,
+    tripId: trip._id,
+    from: trip.departureCity,
+    to: trip.destinationCity,
+    departureTime: trip.departureTime,
+    seatNumbers,
+    checkedInAt
+  };
+}
+
+exports.getSharedPassengerTicket = asyncHandler(async (req, res) => {
+  const token = String(req.params.ticketToken || '');
+  if (!/^[a-f0-9]{64}$/i.test(token)) {
+    return res.status(404).json({ error: 'Passenger ticket not found' });
+  }
+  const booking = await RideRequest.findOne({
+    'passengerTickets.ticketToken': token,
+    bookingStatus: { $in: ['confirmed', 'checked_in'] },
+    paymentStatus: 'completed'
+  }).select('bookingCode bookingStatus vehicleTrip passengerTickets.fullName passengerTickets.seatNumbers passengerTickets.ticketToken passengerTickets.checkedInAt');
+  const passengerTicket = booking?.passengerTickets.find(ticket => ticket.ticketToken === token);
+  const trip = booking ? await VehicleTrip.findById(booking.vehicleTrip)
+    .select('departureCity destinationCity departureTerminal destinationTerminal departureTime estimatedArrivalTime status') : null;
+  if (!booking || !passengerTicket || !trip || ['cancelled', 'completed'].includes(trip.status)) {
+    return res.status(404).json({ error: 'Passenger ticket not found or no longer active' });
+  }
+  res.json({
+    ticket: {
+      bookingId: booking.bookingCode,
+      passengerName: passengerTicket.fullName,
+      seatNumbers: passengerTicket.seatNumbers,
+      from: trip.departureCity,
+      to: trip.destinationCity,
+      departureTerminal: trip.departureTerminal,
+      destinationTerminal: trip.destinationTerminal,
+      departureTime: trip.departureTime,
+      estimatedArrivalTime: trip.estimatedArrivalTime,
+      status: passengerTicket.checkedInAt ? 'checked_in' : booking.bookingStatus
+    }
+  });
+});
+
+exports.verifyTicket = asyncHandler(async (req, res) => {
+  const context = await loadIntercityTicketContext(req);
+  const ticket = ticketScanPayload(context);
+  res.json({
+    valid: true,
+    checkedIn: Boolean(context.checkedInAt),
+    ticket
+  });
+});
+
+exports.checkInTicket = asyncHandler(async (req, res) => {
+  const context = await loadIntercityTicketContext(req);
+  if (context.checkedInAt) {
+    return res.status(409).json({ error: 'This passenger ticket has already been checked in' });
   }
 
   const session = await mongoose.startSession();
-  let checkedInBooking;
+  let checkedInAt;
   try {
     await session.withTransaction(async () => {
-      const checkedInAt = new Date();
-      checkedInBooking = await RideRequest.findOneAndUpdate(
-        { _id: rideRequest._id, bookingStatus: 'confirmed', paymentStatus: 'completed', checkedInAt: null },
-        { $set: { bookingStatus: 'checked_in', checkedInAt } },
-        { new: true, session }
-      );
-      if (!checkedInBooking) throw Object.assign(new Error('Ticket was already checked in'), { statusCode: 409 });
-      const seatConditions = rideRequest.selectedSeats.map(seatId => ({
-        seats: { $elemMatch: { seatId, rideRequest: rideRequest._id, status: 'booked' } }
+      checkedInAt = new Date();
+      const booking = await RideRequest.findById(context.booking._id).session(session);
+      const trip = await VehicleTrip.findById(context.trip._id).session(session);
+      if (!booking || booking.paymentStatus !== 'completed'
+        || !['confirmed', 'checked_in'].includes(booking.bookingStatus)
+        || !trip || !['scheduled', 'boarding'].includes(trip.status)) {
+        throw Object.assign(new Error('Booking or trip changed before check-in'), { statusCode: 409 });
+      }
+
+      let seatNumbers = booking.selectedSeats;
+      if (context.isLegacyTicket) {
+        if (booking.checkedInAt) throw Object.assign(new Error('This ticket has already been checked in'), { statusCode: 409 });
+        booking.checkedInAt = checkedInAt;
+        booking.bookingStatus = 'checked_in';
+      } else {
+        const passengerTicket = booking.passengerTickets.id(context.passengerTicket._id);
+        if (!passengerTicket || passengerTicket.checkedInAt) {
+          throw Object.assign(new Error('This passenger ticket has already been checked in'), { statusCode: 409 });
+        }
+        seatNumbers = passengerTicket.seatNumbers;
+        passengerTicket.checkedInAt = checkedInAt;
+        if (booking.passengerTickets.every(ticket => ticket.checkedInAt)) {
+          booking.checkedInAt = checkedInAt;
+          booking.bookingStatus = 'checked_in';
+        }
+      }
+      await booking.save({ session });
+
+      const seatConditions = seatNumbers.map(seatId => ({
+        seats: { $elemMatch: { seatId, rideRequest: booking._id, status: 'booked' } }
       }));
       const updatedTrip = await VehicleTrip.findOneAndUpdate(
         { _id: trip._id, status: { $in: ['scheduled', 'boarding'] }, $and: seatConditions },
@@ -959,15 +1145,24 @@ exports.verifyTicket = asyncHandler(async (req, res) => {
             status: 'boarding'
           }
         },
-        { new: true, session, arrayFilters: [{ 'seat.seatId': { $in: rideRequest.selectedSeats }, 'seat.rideRequest': rideRequest._id, 'seat.status': 'booked' }] }
+        {
+          new: true,
+          session,
+          arrayFilters: [{ 'seat.seatId': { $in: seatNumbers }, 'seat.rideRequest': booking._id, 'seat.status': 'booked' }]
+        }
       );
       if (!updatedTrip) throw Object.assign(new Error('Reserved ticket seats are not available for check-in'), { statusCode: 409 });
     });
   } finally {
     await session.endSession();
   }
-  emitIntercitySeatUpdate(await VehicleTrip.findById(trip._id));
-  res.json({ valid: true, checkedIn: true, rideRequest: checkedInBooking });
+
+  emitIntercitySeatUpdate(await VehicleTrip.findById(context.trip._id));
+  res.json({
+    valid: true,
+    checkedIn: true,
+    ticket: { ...ticketScanPayload(context), checkedInAt }
+  });
 });
 
 exports.cancelBooking = asyncHandler(async (req, res) => {
@@ -978,6 +1173,9 @@ exports.cancelBooking = asyncHandler(async (req, res) => {
   if (!rideRequest) return res.status(404).json({ error: 'Booking not found' });
   if (!['reserved', 'confirmed'].includes(rideRequest.bookingStatus)) {
     return res.status(409).json({ error: 'Only active reserved or confirmed bookings can be cancelled' });
+  }
+  if (rideRequest.passengerTickets?.some(ticket => ticket.checkedInAt)) {
+    return res.status(409).json({ error: 'A group booking cannot be cancelled after any passenger has checked in' });
   }
   const trip = await VehicleTrip.findById(rideRequest.vehicleTrip);
   if (!trip) return res.status(404).json({ error: 'Trip not found' });

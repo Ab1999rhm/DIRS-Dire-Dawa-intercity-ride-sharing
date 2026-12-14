@@ -113,13 +113,17 @@ const AdminPlaces = () => {
   };
 
   const handleDelete = async (place) => {
+    if (place.bookingCount > 0) {
+      toast.error(`This place is referenced by ${place.bookingCount} passenger booking${place.bookingCount === 1 ? '' : 's'} and cannot be deleted.`);
+      return;
+    }
     if (!window.confirm(`Delete "${place.name}"?`)) return;
     try {
       await adminAPI.deletePlace(place._id);
       toast.success('Place deleted');
       fetchPlaces();
     } catch (err) {
-      toast.error('Failed to delete');
+      toast.error(err.response?.data?.error || 'Failed to delete');
     }
   };
 
@@ -250,8 +254,13 @@ const AdminPlaces = () => {
                       <button className="admin-btn admin-btn-sm" onClick={() => openEdit(place)}>
                         <FaEdit /> Edit
                       </button>
-                      <button className="admin-btn admin-btn-sm admin-btn-danger" onClick={() => handleDelete(place)}>
-                        <FaTrash /> Delete
+                      <button
+                        className="admin-btn admin-btn-sm admin-btn-danger"
+                        onClick={() => handleDelete(place)}
+                        disabled={place.bookingCount > 0}
+                        title={place.bookingCount > 0 ? `Referenced by ${place.bookingCount} passenger booking${place.bookingCount === 1 ? '' : 's'}` : 'Delete place'}
+                      >
+                        <FaTrash /> {place.bookingCount > 0 ? 'In Use' : 'Delete'}
                       </button>
                     </div>
                   </td>

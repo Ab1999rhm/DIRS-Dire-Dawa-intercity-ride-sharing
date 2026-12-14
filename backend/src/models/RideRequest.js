@@ -1,5 +1,19 @@
 const mongoose = require('mongoose');
 
+const intercityPassengerTicketSchema = new mongoose.Schema({
+  fullName: { type: String, required: true, trim: true, maxlength: 100 },
+  nationalId: {
+    type: String,
+    required: true,
+    trim: true,
+    match: [/^\d{16}$/, 'National ID must contain exactly 16 digits']
+  },
+  seatNumbers: { type: [String], required: true },
+  isBooker: { type: Boolean, default: false },
+  ticketToken: { type: String, default: null },
+  checkedInAt: { type: Date, default: null }
+}, { _id: true });
+
 const rideRequestSchema = new mongoose.Schema({
   passenger: {
     type: mongoose.Schema.Types.ObjectId,
@@ -101,6 +115,10 @@ const rideRequestSchema = new mongoose.Schema({
   selectedSeats: [{
     type: String
   }],
+  passengerTickets: {
+    type: [intercityPassengerTicketSchema],
+    default: []
+  },
   vehicleTrip: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'VehicleTrip',
@@ -205,6 +223,7 @@ const rideRequestSchema = new mongoose.Schema({
 rideRequestSchema.index({ passenger: 1, status: 1 });
 rideRequestSchema.index({ status: 1, rideType: 1 });
 rideRequestSchema.index({ 'pickupLocation.coordinates': '2dsphere' });
+rideRequestSchema.index({ 'passengerTickets.ticketToken': 1 }, { sparse: true });
 rideRequestSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 rideRequestSchema.pre('save', function (next) {

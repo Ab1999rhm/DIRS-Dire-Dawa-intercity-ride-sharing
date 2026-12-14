@@ -1293,6 +1293,34 @@
   background: #fee2e2;
   color: #991b1b;
 }
+
+.driver-ticket-scanner__passenger {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--primary-200, #bfdbfe);
+  border-radius: 10px;
+  background: var(--primary-50, #eff6ff);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.driver-ticket-scanner__passenger > strong:first-child {
+  font-size: 14px;
+}
+
+.driver-ticket-scanner__passenger .btn {
+  justify-content: center;
+  min-height: 42px;
+}
+
+.driver-ticket-scanner__checkin-error {
+  color: var(--danger);
+  font-weight: 600;
+}
+
 .driver-ticket-scanner__resume {
   width: 100%;
   min-height: 44px;

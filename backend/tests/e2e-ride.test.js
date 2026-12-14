@@ -12,6 +12,8 @@ const Incident = require('../src/models/Incident');
 const Notification = require('../src/models/Notification');
 const Payment = require('../src/models/Payment');
 const SOSAlert = require('../src/models/SOSAlert');
+const Place = require('../src/models/Place');
+const RideRequest = require('../src/models/RideRequest');
 
 jest.setTimeout(30000);
 let mongod;
@@ -139,6 +141,41 @@ describe('Admin safety endpoints', () => {
     expect(response.body.alert.status).toBe('responded');
     expect(response.body.alert.adminActions[0].action).toBe('called_user');
     expect(response.body.alert.adminActions[0].notes).toBe('Contacted passenger');
+
+    const notification = await Notification.findOne({
+      recipient: passengerUser._id,
+      type: 'sos_response'
+    });
+    expect(notification).toBeTruthy();
+    expect(notification.data.alertId.toString()).toBe(alert._id.toString());
+    expect(notification.data.status).toBe('responded');
+  });
+
+  it('saves a resolution notification for the SOS requester', async () => {
+    const alert = await SOSAlert.create({
+      user: passengerUser._id,
+      location: {
+        type: 'Point',
+        coordinates: [38.76, 9.01],
+        address: 'Test location'
+      }
+    });
+
+    const response = await request(app)
+      .put(`/api/admin/safety/sos/${alert._id}/resolve`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ notes: 'Resolved after phone confirmation', isFalseAlarm: false });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.alert.status).toBe('resolved');
+
+    const notification = await Notification.findOne({
+      recipient: passengerUser._id,
+      type: 'sos_resolved'
+    });
+    expect(notification).toBeTruthy();
+    expect(notification.data.status).toBe('resolved');
+    expect(notification.message).toContain('Resolved after phone confirmation');
   });
 
   it('lists recent incidents with only the reporter populated', async () => {
@@ -156,6 +193,53 @@ describe('Admin safety endpoints', () => {
     expect(response.statusCode).toBe(200);
     expect(response.body.incidents).toHaveLength(1);
     expect(response.body.incidents[0].reportedBy.firstName).toBe('Abebe');
+  });
+});
+
+describe('Admin place deletion protection', () => {
+  it('reports and blocks deletion when a passenger booking references the place', async () => {
+    const place = await Place.create({
+      name: 'Booked Test Place',
+      type: 'intra_city',
+      key: 'booked-test-place',
+      label: 'Booked Test Place',
+      coordinates: { lat: 9.6009, lon: 41.8508 },
+      createdBy: adminUser._id
+    });
+
+    await RideRequest.create({
+      passenger: passengerUser._id,
+      rideType: 'intra_city',
+      pickupLocation: {
+        address: 'Booked Test Place',
+        coordinates: { type: 'Point', coordinates: [41.8508, 9.6009] },
+        placeId: place._id.toString()
+      },
+      dropoffLocation: {
+        address: 'Other location',
+        coordinates: { type: 'Point', coordinates: [41.86, 9.61] }
+      },
+      estimatedFare: 100
+    });
+
+    const listResponse = await request(app)
+      .get('/api/admin/config/places')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(listResponse.statusCode).toBe(200);
+    const listedPlace = listResponse.body.places.find(item => item._id === place._id.toString());
+    expect(listedPlace.bookingCount).toBe(1);
+
+    const deleteResponse = await request(app)
+      .delete(`/api/admin/config/places/${place._id}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(deleteResponse.statusCode).toBe(409);
+    expect(deleteResponse.body.bookingCount).toBe(1);
+
+    await RideRequest.deleteMany({ 'pickupLocation.placeId': place._id.toString() });
+    const allowedDeleteResponse = await request(app)
+      .delete(`/api/admin/config/places/${place._id}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(allowedDeleteResponse.statusCode).toBe(200);
   });
 });
 
@@ -1379,10 +1463,21 @@ describe('Intercity seat reservations', () => {
       seats: ['1A', '1B', '1C', '1D'].map(seatId => ({ seatId, status: 'available' }))
     });
 
-    const reserve = (token, seatIds) => request(app)
-      .post(`/api/rides/intercity/trips/${trip._id}/reserve`)
-      .set('Authorization', `Bearer ${token}`)
-      .send({ seatIds });
+    const reserve = (token, seatIds) => {
+      const isPrimaryPassenger = token === passengerToken;
+      return request(app)
+        .post(`/api/rides/intercity/trips/${trip._id}/reserve`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          seatIds,
+          passengers: [{
+            fullName: isPrimaryPassenger ? 'Abebe Passenger' : 'Other Passenger',
+            nationalId: isPrimaryPassenger ? '1111111111111111' : '2222222222222222',
+            isBooker: true,
+            seatNumbers: [seatIds[0], ...seatIds.slice(1)]
+          }]
+        });
+    };
     const [first, second] = await Promise.all([
       reserve(passengerToken, ['1A', '1B']),
       reserve(otherPassengerToken, ['1B', '1C'])

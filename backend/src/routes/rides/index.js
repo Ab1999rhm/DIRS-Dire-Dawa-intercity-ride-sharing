@@ -34,6 +34,7 @@ router.get('/available', protect, authorize('driver'), rideController.getAvailab
 router.get('/shared-trips', protect, rideController.getSharedTrips);
 router.get('/intercity/trips', protect, intercityController.listScheduledTrips);
 router.get('/intercity/bookings', protect, authorize('passenger'), intercityController.listMyBookings);
+router.get('/intercity/tickets/:ticketToken', intercityController.getSharedPassengerTicket);
 router.post('/intercity/bookings/history/hide', protect, authorize('passenger'), intercityController.hideMyBookingHistory);
 router.post('/intercity/price-quote', protect, authorize('admin'), intercityController.quoteScheduledTripFare);
 router.post('/intercity/trips', protect, authorize('admin'), intercityController.createScheduledTrip);
@@ -42,6 +43,7 @@ router.post('/intercity/trips/:tripId/reserve', protect, authorize('passenger'),
 router.post('/intercity/bookings/:rideRequestId/confirm', protect, authorize('passenger'), intercityController.confirmBooking);
 router.post('/intercity/bookings/:rideRequestId/cancel', protect, authorize('passenger'), intercityController.cancelBooking);
 router.post('/intercity/verify-ticket', protect, authorize('driver', 'admin'), intercityController.verifyTicket);
+router.post('/intercity/check-in-ticket', protect, authorize('driver', 'admin'), intercityController.checkInTicket);
 router.post('/intercity/trips/:tripId/start', protect, authorize('driver', 'admin'), intercityController.startScheduledTrip);
 router.post('/intercity/trips/:tripId/complete', protect, authorize('driver', 'admin'), intercityController.completeTripAndPayout);
 router.get('/vehicle-trip/:tripId/seats', protect, rideController.getVehicleTripSeats);

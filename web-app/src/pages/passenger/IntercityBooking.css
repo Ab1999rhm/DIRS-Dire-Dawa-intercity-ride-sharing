@@ -368,6 +368,34 @@
   min-height: 36px;
 }
 
+.intercity-passenger-ticket-list {
+  display: grid;
+  flex-basis: 100%;
+  gap: 7px;
+  padding: 10px;
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.intercity-passenger-ticket-list > strong {
+  color: var(--text);
+  font-size: 12px;
+}
+
+.intercity-passenger-ticket-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.intercity-passenger-ticket-row > span {
+  flex: 1 1 180px;
+}
+
 .intercity-seat-modal {
   display: grid;
   gap: 16px;
@@ -405,6 +433,108 @@
 .intercity-seat-aisle {
   width: 20px;
   flex: 0 0 20px;
+}
+
+.intercity-passenger-form {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border-light);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.intercity-passenger-form h3,
+.intercity-passenger-form p {
+  margin: 0;
+}
+
+.intercity-passenger-form h3 {
+  font-size: 15px;
+}
+
+.intercity-passenger-form p {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.intercity-passenger-form label,
+.intercity-seat-assignments label,
+.intercity-passenger-fields fieldset {
+  display: grid;
+  gap: 5px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.intercity-passenger-form input:not([type="checkbox"]),
+.intercity-passenger-form select {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+}
+
+.intercity-passenger-form input:focus,
+.intercity-passenger-form select:focus {
+  border-color: var(--primary);
+  outline: 2px solid var(--primary-200);
+}
+
+.intercity-passenger-count {
+  grid-template-columns: minmax(0, 1fr) minmax(90px, 0.35fr);
+  align-items: center;
+}
+
+.intercity-booker-toggle {
+  display: flex !important;
+  align-items: center;
+  gap: 8px !important;
+  color: var(--text);
+}
+
+.intercity-booker-toggle input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+}
+
+.intercity-seat-assignments {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  gap: 8px;
+}
+
+.intercity-passenger-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.intercity-passenger-fields fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.intercity-passenger-fields legend {
+  padding: 0 4px;
+  color: var(--text);
+  font-weight: 700;
+}
+
+.intercity-passenger-fields fieldset > span {
+  color: var(--text-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
 }
 
 .intercity-hold-panel {

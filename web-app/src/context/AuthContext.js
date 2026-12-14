@@ -5,6 +5,19 @@ import soundService from '../services/soundService';
 
 const AuthContext = createContext(null);
 
+const SOS_TYPES = ['sos_response', 'sos_resolved'];
+
+const toSosUpdate = (notification) => ({
+  notificationId: notification?._id,
+  alertId: notification?.data?.alertId,
+  status: notification?.data?.status,
+  action: notification?.data?.action,
+  notes: notification?.data?.notes || notification?.message,
+  title: notification?.title,
+  message: notification?.message,
+  type: notification?.type
+});
+
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [driverProfile, setDriverProfile] = useState(null);
@@ -20,6 +33,7 @@ export const AuthProvider = ({ children }) => {
   const [tripStatusUpdate, setTripStatusUpdate] = useState(null);
   const [routeDeviationUpdate, setRouteDeviationUpdate] = useState(null);
   const [sosAlert, setSosAlert] = useState(null);
+  const [sosUpdate, setSosUpdate] = useState(null);
   const [chatUnread, setChatUnread] = useState({});
   const [accountBanned, setAccountBanned] = useState(null);
 
@@ -41,6 +55,8 @@ export const AuthProvider = ({ children }) => {
       const data = res.data || {};
       if (Array.isArray(data.notifications)) {
         setNotifications(data.notifications.map((n, i) => ({ ...n, _key: n._id || i })));
+        const latestSosUpdate = data.notifications.find(n => !n.isRead && SOS_TYPES.includes(n.type));
+        if (latestSosUpdate) setSosUpdate(toSosUpdate(latestSosUpdate));
       }
       if (typeof data.unreadCount === 'number') setUnreadCount(data.unreadCount);
     }).catch(() => {});
@@ -148,6 +164,10 @@ export const AuthProvider = ({ children }) => {
     newSocket.on('sos_alert', (data) => {
       soundService.play('sos-alert');
       setSosAlert(data);
+    });
+
+    newSocket.on('sos_status_update', (data) => {
+      if (data?.notification) setSosUpdate(toSosUpdate(data.notification));
     });
 
     const handleIncomingMessage = (msg) => {
@@ -271,6 +291,19 @@ export const AuthProvider = ({ children }) => {
   const clearRideAccepted = () => setRideAccepted(null);
   const clearSosAlert = () => setSosAlert(null);
 
+  const dismissSosUpdate = useCallback(async () => {
+    const notificationId = sosUpdate?.notificationId;
+    setSosUpdate(null);
+    if (!notificationId) return;
+    try {
+      await notificationsAPI.markRead(notificationId);
+      setNotifications(prev => prev.map(n => n._id === notificationId ? { ...n, isRead: true } : n));
+      setUnreadCount(prev => Math.max(0, prev - 1));
+    } catch (error) {
+      console.error('Failed to mark SOS update as read:', error);
+    }
+  }, [sosUpdate]);
+
   const emitLocationUpdate = useCallback((coordinates, tripId = null, speed = null, heading = null, accuracy = null) => {
     if (socket?.connected) {
       socket.emit('driver_location_update', { coordinates, tripId, speed, heading, accuracy });
@@ -296,6 +329,7 @@ export const AuthProvider = ({ children }) => {
     newPassengerJoined, setNewPassengerJoined,
     driverLocation, tripStatusUpdate, routeDeviationUpdate,
     sosAlert, clearSosAlert,
+    sosUpdate, dismissSosUpdate,
     emitLocationUpdate,
     chatUnread, markTripRead,
     accountBanned, setAccountBanned,
@@ -303,7 +337,7 @@ export const AuthProvider = ({ children }) => {
     user, driverProfile, loading, serverWaking, socket,
     notifications, unreadCount, loadNotifications,
     newRideRequest, rideAccepted, newPassengerJoined,
-    driverLocation, tripStatusUpdate, routeDeviationUpdate, sosAlert,
+    driverLocation, tripStatusUpdate, routeDeviationUpdate, sosAlert, sosUpdate, dismissSosUpdate,
     chatUnread, accountBanned,
   ]);
 
