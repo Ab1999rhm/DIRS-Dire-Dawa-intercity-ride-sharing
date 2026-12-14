@@ -38,6 +38,16 @@ const getRatingStatsByRatee = async (rateeIds) => {
   return new Map(aggregates.map(result => [result._id.toString(), result]));
 };
 
+const countPlaceBookings = async (place) => {
+  const placeIds = [place._id.toString(), place.key].filter(Boolean);
+  return RideRequest.countDocuments({
+    $or: [
+      { 'pickupLocation.placeId': { $in: placeIds } },
+      { 'dropoffLocation.placeId': { $in: placeIds } }
+    ]
+  });
+};
+
 const getDriverRating = (driverProfile, driverUser, ratingsByRatee) => {
   const ratings = [
     ratingsByRatee.get(driverUser?._id?.toString()),
@@ -7018,14 +7028,8 @@ exports.getPlaces = asyncHandler(async (req, res) => {
 
   const places = await Place.find(query).sort({ sortOrder: 1, name: 1 });
   const usageCounts = await Promise.all(places.map(async place => {
-    const placeId = place._id.toString();
-    const bookingCount = await RideRequest.countDocuments({
-      $or: [
-        { 'pickupLocation.placeId': placeId },
-        { 'dropoffLocation.placeId': placeId }
-      ]
-    });
-    return [placeId, bookingCount];
+    const bookingCount = await countPlaceBookings(place);
+    return [place._id.toString(), bookingCount];
   }));
   const bookingCounts = new Map(usageCounts);
   const placesWithUsage = places.map(place => ({
@@ -7081,13 +7085,7 @@ exports.updatePlace = asyncHandler(async (req, res) => {
 exports.deletePlace = asyncHandler(async (req, res) => {
   const place = await Place.findById(req.params.id);
   if (!place) return res.status(404).json({ error: 'Place not found' });
-  const placeId = place._id.toString();
-  const bookingCount = await RideRequest.countDocuments({
-    $or: [
-      { 'pickupLocation.placeId': placeId },
-      { 'dropoffLocation.placeId': placeId }
-    ]
-  });
+  const bookingCount = await countPlaceBookings(place);
   if (bookingCount > 0) {
     return res.status(409).json({
       error: 'This place cannot be deleted because passenger bookings reference it.',

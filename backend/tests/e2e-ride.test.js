@@ -213,7 +213,7 @@ describe('Admin place deletion protection', () => {
       pickupLocation: {
         address: 'Booked Test Place',
         coordinates: { type: 'Point', coordinates: [41.8508, 9.6009] },
-        placeId: place._id.toString()
+        placeId: place.key
       },
       dropoffLocation: {
         address: 'Other location',
@@ -235,11 +235,17 @@ describe('Admin place deletion protection', () => {
     expect(deleteResponse.statusCode).toBe(409);
     expect(deleteResponse.body.bookingCount).toBe(1);
 
-    await RideRequest.deleteMany({ 'pickupLocation.placeId': place._id.toString() });
+    await RideRequest.deleteMany({ 'pickupLocation.placeId': place.key });
     const allowedDeleteResponse = await request(app)
       .delete(`/api/admin/config/places/${place._id}`)
       .set('Authorization', `Bearer ${adminToken}`);
     expect(allowedDeleteResponse.statusCode).toBe(200);
+
+    const publicPlacesResponse = await request(app)
+      .get('/api/rides/places')
+      .query({ type: 'intra_city' });
+    expect(publicPlacesResponse.statusCode).toBe(200);
+    expect(publicPlacesResponse.body.places.some(item => item._id === place._id.toString())).toBe(false);
   });
 });
 

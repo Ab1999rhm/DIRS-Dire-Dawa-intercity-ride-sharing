@@ -702,84 +702,98 @@ const DriverDashboard = () => {
   const selectedRequest = rideRequests.length > 0 ? rideRequests[0] : null;
 
   return (
-    <div className="driver-page">
-      <div className="driver-logo-bar">
-        <img src="/logo.svg?v=2" alt="DIRS - Dire Dawa Ride Sharing" className="driver-logo" />
-      </div>
-      {error && <div className="error-banner" onClick={() => setError(null)}>{error}</div>}
-
-      <div className="driver-header-row">
-        <div>
-          <h1 className="driver-greeting">{getGreeting()} {user?.firstName || 'Driver'}</h1>
-          <p className="driver-location"><FaMapMarkerAlt /> Dire Dawa, Ethiopia</p>
+    <div className="driver-page driver-dashboard-page">
+      <section className="driver-dashboard-hero">
+        <div className="driver-logo-bar">
+          <img src="/logo.svg?v=2" alt="DIRS - Dire Dawa Ride Sharing" className="driver-logo" />
+          <span className="driver-dashboard-brand-note">Dire Dawa Ride Sharing</span>
         </div>
-        <button className="driver-bell-btn" onClick={() => { const next = !showNotifDropdown; setShowNotifDropdown(next); if (next) loadNotifications(); }}>
-          <FaBell />
-          {(rideRequests.length + notifications.filter(n => !n.isRead).length) > 0 && (
-            <span className="bell-badge">{rideRequests.length + notifications.filter(n => !n.isRead).length}</span>
-          )}
-        </button>
-        {showNotifDropdown && (
-          <div className="driver-notif-dropdown" ref={notifRef}>
-            <div className="driver-notif-header">
-              <span>Notifications</span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                {notifications.filter(n => !n.isRead).length > 0 && (
-                  <span className="driver-notif-unread" style={{ cursor: 'pointer' }} onClick={async () => {
-                    try {
-                      await notificationsAPI.markAllRead();
-                      setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
-                    } catch (_) {}
-                  }}>Mark all read</span>
-                )}
-              </div>
-            </div>
-            <div className="driver-notif-list">
-              {rideRequests.length > 0 && (
-                <div className="driver-notif-item driver-notif-item-unread" onClick={() => { setShowNotifDropdown(false); }}>
-                  <span className="driver-notif-icon" style={{ background: 'rgba(16,185,129,0.12)', color: '#10b981' }}><FaCar /></span>
-                  <div className="driver-notif-item-body">
-                    <div className="driver-notif-item-title driver-notif-item-title-unread">New Ride Request</div>
-                    <div className="driver-notif-item-msg">{rideRequests.length} ride request{rideRequests.length !== 1 ? 's' : ''} waiting</div>
-                  </div>
+        <div className="driver-header-row">
+          <div>
+            <span className="driver-dashboard-kicker">Driver workspace</span>
+            <h1 className="driver-greeting">{getGreeting()} {user?.firstName || 'Driver'}</h1>
+            <p className="driver-dashboard-description">
+              Manage availability, review incoming requests, and keep your route moving.
+            </p>
+            <p className="driver-location"><FaMapMarkerAlt /> Dire Dawa, Ethiopia</p>
+          </div>
+          <button
+            className="driver-bell-btn"
+            aria-label="View notifications"
+            onClick={() => {
+              const next = !showNotifDropdown;
+              setShowNotifDropdown(next);
+              if (next) loadNotifications();
+            }}
+          >
+            <FaBell />
+            {(rideRequests.length + notifications.filter(n => !n.isRead).length) > 0 && (
+              <span className="bell-badge">{rideRequests.length + notifications.filter(n => !n.isRead).length}</span>
+            )}
+          </button>
+          {showNotifDropdown && (
+            <div className="driver-notif-dropdown" ref={notifRef}>
+              <div className="driver-notif-header">
+                <span>Notifications</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {notifications.filter(n => !n.isRead).length > 0 && (
+                    <span className="driver-notif-unread" style={{ cursor: 'pointer' }} onClick={async () => {
+                      try {
+                        await notificationsAPI.markAllRead();
+                        setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
+                      } catch (_) {}
+                    }}>Mark all read</span>
+                  )}
                 </div>
-              )}
-              {notifications.length === 0 && rideRequests.length === 0 ? (
-                <div className="driver-notif-empty">No notifications</div>
-              ) : (
-                notifications.slice(0, 15).map(n => (
-                  <div key={n._id || Math.random()} className={`driver-notif-item${n.isRead ? '' : ' driver-notif-item-unread'}`} onClick={() => handleNotificationClick(n)} style={{ cursor: 'pointer' }}>
-                    <span className={`driver-notif-icon${n.isRead ? '' : ' driver-notif-icon-unread'}`}>
-                      {(() => {
-                        const type = (n.type || '').toLowerCase();
-                        if (type.includes('sos') || type.includes('emergency')) return <FaExclamationTriangle />;
-                        if (type.includes('payment') || type.includes('wallet') || type.includes('withdrawal') || type.includes('earnings')) return <FaMoneyBillWave />;
-                        if (type.includes('ride') || type.includes('trip') || type.includes('driver') || type.includes('booking')) return <FaCar />;
-                        if (type.includes('message') || type.includes('chat')) return <FaComment />;
-                        if (type.includes('rating')) return <FaStar />;
-                        if (type.includes('incident') || type.includes('issue')) return <FaShieldAlt />;
-                        return <FaBell />;
-                      })()}
-                    </span>
+              </div>
+              <div className="driver-notif-list">
+                {rideRequests.length > 0 && (
+                  <div className="driver-notif-item driver-notif-item-unread" onClick={() => { setShowNotifDropdown(false); }}>
+                    <span className="driver-notif-icon" style={{ background: 'rgba(16,185,129,0.12)', color: '#10b981' }}><FaCar /></span>
                     <div className="driver-notif-item-body">
-                      <div className={`driver-notif-item-title${n.isRead ? '' : ' driver-notif-item-title-unread'}`}>
-                        {(n.type || 'notification').replace(/_/g, ' ')}
-                      </div>
-                      <div className="driver-notif-item-msg">{n.message || n.title || ''}</div>
-                      {n.createdAt && (
-                        <div className="driver-notif-item-time">{new Date(n.createdAt).toLocaleString()}</div>
-                      )}
+                      <div className="driver-notif-item-title driver-notif-item-title-unread">New Ride Request</div>
+                      <div className="driver-notif-item-msg">{rideRequests.length} ride request{rideRequests.length !== 1 ? 's' : ''} waiting</div>
                     </div>
                   </div>
-                ))
-              )}
+                )}
+                {notifications.length === 0 && rideRequests.length === 0 ? (
+                  <div className="driver-notif-empty">No notifications</div>
+                ) : (
+                  notifications.slice(0, 15).map(n => (
+                    <div key={n._id || Math.random()} className={`driver-notif-item${n.isRead ? '' : ' driver-notif-item-unread'}`} onClick={() => handleNotificationClick(n)} style={{ cursor: 'pointer' }}>
+                      <span className={`driver-notif-icon${n.isRead ? '' : ' driver-notif-icon-unread'}`}>
+                        {(() => {
+                          const type = (n.type || '').toLowerCase();
+                          if (type.includes('sos') || type.includes('emergency')) return <FaExclamationTriangle />;
+                          if (type.includes('payment') || type.includes('wallet') || type.includes('withdrawal') || type.includes('earnings')) return <FaMoneyBillWave />;
+                          if (type.includes('ride') || type.includes('trip') || type.includes('driver') || type.includes('booking')) return <FaCar />;
+                          if (type.includes('message') || type.includes('chat')) return <FaComment />;
+                          if (type.includes('rating')) return <FaStar />;
+                          if (type.includes('incident') || type.includes('issue')) return <FaShieldAlt />;
+                          return <FaBell />;
+                        })()}
+                      </span>
+                      <div className="driver-notif-item-body">
+                        <div className={`driver-notif-item-title${n.isRead ? '' : ' driver-notif-item-title-unread'}`}>
+                          {(n.type || 'notification').replace(/_/g, ' ')}
+                        </div>
+                        <div className="driver-notif-item-msg">{n.message || n.title || ''}</div>
+                        {n.createdAt && (
+                          <div className="driver-notif-item-time">{new Date(n.createdAt).toLocaleString()}</div>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+              <div className="driver-notif-footer" onClick={() => { setShowNotifDropdown(false); }}>
+                Dismiss
+              </div>
             </div>
-            <div className="driver-notif-footer" onClick={() => { setShowNotifDropdown(false); }}>
-              Dismiss
-            </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      </section>
+      {error && <div className="error-banner" onClick={() => setError(null)}>{error}</div>}
       <DashboardContent role={user?.role} userId={user?._id || user?.id} />
 
       <div className="driver-online-row">

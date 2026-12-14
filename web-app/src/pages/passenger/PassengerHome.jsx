@@ -489,13 +489,22 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
         const inter = (interRes.data.places || []).map(p => ({
           label: p.label || p.name, lat: p.coordinates.lat, lon: p.coordinates.lon, key: p.key
         }));
-        if (intra.length > 0) setIntraCityPlaces(intra);
-        if (inter.length > 0) setIntercityPlaces(inter);
+        setIntraCityPlaces(intra);
+        setIntercityPlaces(inter);
       } catch (_) {
         // Fallback to hardcoded lists
       }
     };
     fetchPlaces();
+    const refreshInterval = setInterval(fetchPlaces, 30000);
+    const refreshOnFocus = () => fetchPlaces();
+    window.addEventListener('focus', refreshOnFocus);
+    document.addEventListener('visibilitychange', refreshOnFocus);
+    return () => {
+      clearInterval(refreshInterval);
+      window.removeEventListener('focus', refreshOnFocus);
+      document.removeEventListener('visibilitychange', refreshOnFocus);
+    };
   }, []);
 
   useEffect(() => {
@@ -2216,7 +2225,7 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
 
   // ─── STATE: IDLE (BOOKING FORM) ─────────────────────────────────────
   return (
-    <div className="passenger-page">
+    <div className="passenger-page passenger-dashboard-page">
       {!isOnline && (
         <div style={{ background: '#ef4444', color: 'white', padding: '10px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderRadius: '8px', marginBottom: '12px', fontSize: '13px', fontWeight: 'bold' }}>
           <span><FaWifi /> Offline Mode — Network Disconnected</span>
@@ -2224,24 +2233,30 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
         </div>
       )}
 
-      <div className="passenger-logo-bar">
-        <img src="/logo.svg?v=2" alt="DIRS - Dire Dawa Ride Sharing" className="passenger-logo" />
-      </div>
-
-      <div className="passenger-header-row">
-        <div>
-          <h1 className="passenger-greeting">{getGreetingText()} {userName}</h1>
-          <p className="passenger-location">
-            <FaMapMarkerAlt /> {t('passenger.currentLocation') || 'Your current location'}
-          </p>
+      <section className="passenger-dashboard-hero">
+        <div className="passenger-logo-bar">
+          <img src="/logo.svg?v=2" alt="DIRS - Dire Dawa Ride Sharing" className="passenger-logo" />
+          <span className="passenger-dashboard-brand-note">Dire Dawa Ride Sharing</span>
         </div>
-        <button className="passenger-bell-btn" onClick={handleBellClick}>
-          <FaBell />
-        </button>
-      </div>
+        <div className="passenger-header-row">
+          <div>
+            <span className="passenger-dashboard-kicker">Passenger dashboard</span>
+            <h1 className="passenger-greeting">{getGreetingText()} {userName}</h1>
+            <p className="passenger-dashboard-description">
+              Choose your route, compare available vehicles, and request a ride in one place.
+            </p>
+            <p className="passenger-location">
+              <FaMapMarkerAlt /> {t('passenger.currentLocation') || 'Your current location'}
+            </p>
+          </div>
+          <button className="passenger-bell-btn" onClick={handleBellClick} aria-label="View notifications">
+            <FaBell />
+          </button>
+        </div>
+      </section>
       <DashboardContent role={user?.role} userId={user?._id || user?.id} />
 
-      <div className="passenger-map-container">
+      <div className="passenger-map-container passenger-dashboard-map">
         <FlexibleMap
           center={mapCenter}
           zoom={13}
@@ -2257,7 +2272,7 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
         />
       </div>
 
-      <div className="passenger-booking-card">
+      <div className="passenger-booking-card passenger-dashboard-booking">
         {/* STEP 1: Location Inputs — always shown */}
         <div className="booking-step">
           <div className="booking-step-header">
@@ -2763,7 +2778,7 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
       </div>
 
       {recentTrips.length > 0 && (
-        <div className="passenger-recent">
+        <div className="passenger-recent passenger-dashboard-recent">
           <div className="passenger-section-header">
             <h2 className="passenger-section-title">
               <FaHistory /> {t('passenger.historyLabel') || 'Recent Trips'}
@@ -2793,6 +2808,9 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
       )}
 
       <div className="passenger-quick-actions">
+        <h2 className="passenger-section-title">
+          <FaUserShield /> Manage your account
+        </h2>
         <div className="passenger-actions-grid">
           <div className="passenger-action-card" onClick={() => navigate('/passenger/history')}>
             <div className="action-icon">

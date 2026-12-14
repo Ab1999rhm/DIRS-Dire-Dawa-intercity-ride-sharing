@@ -1110,6 +1110,226 @@
 [data-theme="dark"] .trip-fare-live { background: var(--card); }
 [data-theme="dark"] .confirm-route { background: #1e293b; border-color: #334155; }
 [data-theme="dark"] .confirm-route:hover { border-color: #60a5fa; }
+
+/* Passenger dashboard — restrained, practical product design */
+.passenger-dashboard-page {
+max-width: 680px;
+padding: 24px 20px 112px;
+background:
+  radial-gradient(circle at 100% 0, rgba(15, 118, 110, 0.07), transparent 34%),
+  var(--bg);
+}
+
+.passenger-dashboard-page::before,
+.passenger-dashboard-page::after {
+display: none;
+}
+
+.passenger-dashboard-hero {
+position: relative;
+overflow: hidden;
+margin-bottom: 18px;
+padding: 22px;
+border: 1px solid rgba(21, 50, 75, 0.16);
+border-radius: 18px;
+background: #15324b;
+box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12);
+color: #fff;
+}
+
+.passenger-dashboard-hero::after {
+position: absolute;
+right: -86px;
+bottom: -128px;
+width: 260px;
+height: 260px;
+border: 1px solid rgba(255, 255, 255, 0.14);
+border-radius: 50%;
+content: '';
+pointer-events: none;
+}
+
+.passenger-dashboard-hero .passenger-logo-bar {
+display: flex;
+align-items: center;
+gap: 12px;
+margin-bottom: 18px;
+}
+
+.passenger-dashboard-hero .passenger-logo {
+width: 78px;
+max-height: 30px;
+object-fit: contain;
+filter: none;
+}
+
+.passenger-dashboard-brand-note {
+color: rgba(255, 255, 255, 0.68);
+font-size: 11px;
+font-weight: 700;
+letter-spacing: 0.35px;
+text-transform: uppercase;
+}
+
+.passenger-dashboard-hero .passenger-header-row {
+position: relative;
+z-index: 1;
+align-items: center;
+margin-bottom: 0;
+}
+
+.passenger-dashboard-kicker {
+display: block;
+margin-bottom: 7px;
+color: #86d5cd;
+font-size: 11px;
+font-weight: 800;
+letter-spacing: 1.2px;
+text-transform: uppercase;
+}
+
+.passenger-dashboard-hero .passenger-greeting {
+color: #fff;
+font-size: clamp(24px, 5vw, 30px);
+letter-spacing: -0.45px;
+}
+
+.passenger-dashboard-description {
+max-width: 470px;
+margin: 8px 0 12px;
+color: rgba(255, 255, 255, 0.74);
+font-size: 13px;
+line-height: 1.55;
+}
+
+.passenger-dashboard-hero .passenger-location {
+color: rgba(255, 255, 255, 0.72);
+font-size: 12px;
+}
+
+.passenger-dashboard-hero .passenger-location svg {
+color: #86d5cd;
+}
+
+.passenger-dashboard-hero .passenger-bell-btn {
+flex-shrink: 0;
+border-color: rgba(255, 255, 255, 0.18);
+background: rgba(255, 255, 255, 0.1);
+color: #fff;
+border-radius: 12px;
+}
+
+.passenger-dashboard-hero .passenger-bell-btn:hover {
+background: rgba(255, 255, 255, 0.18);
+color: #fff;
+}
+
+.passenger-dashboard-map {
+border-radius: 16px;
+box-shadow: 0 8px 22px rgba(15, 23, 42, 0.06);
+}
+
+.passenger-dashboard-booking {
+border-radius: 18px;
+box-shadow: 0 8px 24px rgba(15, 23, 42, 0.055);
+}
+
+.passenger-dashboard-booking .booking-step-number {
+background: #0f766e;
+}
+
+.passenger-dashboard-booking .booking-continue-btn,
+.passenger-dashboard-booking .passenger-primary-btn {
+background: #15324b;
+border-radius: 10px;
+}
+
+.passenger-dashboard-booking .booking-continue-btn:hover,
+.passenger-dashboard-booking .passenger-primary-btn:hover {
+background: #0f766e;
+}
+
+.passenger-dashboard-recent,
+.passenger-dashboard-page .passenger-quick-actions {
+margin-top: 22px;
+}
+
+.passenger-dashboard-recent .passenger-trip-item {
+border-radius: 14px;
+box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+}
+
+.passenger-dashboard-page .passenger-actions-grid {
+gap: 12px;
+}
+
+.passenger-dashboard-page .passenger-action-card {
+border-radius: 14px;
+box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+}
+
+.passenger-dashboard-page .passenger-action-card:hover {
+transform: none;
+border-color: rgba(15, 118, 110, 0.38);
+box-shadow: 0 8px 18px rgba(15, 23, 42, 0.08);
+}
+
+.passenger-dashboard-page .action-icon {
+border-radius: 11px;
+background: rgba(15, 118, 110, 0.1);
+color: #0f766e;
+}
+
+.passenger-dashboard-page .action-icon.danger {
+background: rgba(180, 35, 24, 0.1);
+color: #b42318;
+}
+
+[data-theme="dark"] .passenger-dashboard-page {
+background: #151a26;
+}
+
+[data-theme="dark"] .passenger-dashboard-hero {
+border-color: #2a3a4d;
+background: #15324b;
+}
+
+[data-theme="dark"] .passenger-dashboard-booking,
+[data-theme="dark"] .passenger-dashboard-recent .passenger-trip-item,
+[data-theme="dark"] .passenger-dashboard-page .passenger-action-card {
+border-color: #2a2a4a;
+background: #16213e;
+}
+
+@media (max-width: 480px) {
+.passenger-dashboard-page {
+  padding: 16px 12px 104px;
+}
+
+.passenger-dashboard-hero {
+  padding: 18px;
+  border-radius: 16px;
+}
+
+.passenger-dashboard-hero .passenger-logo-bar {
+  margin-bottom: 16px;
+}
+
+.passenger-dashboard-hero .passenger-header-row {
+  align-items: flex-start;
+}
+
+.passenger-dashboard-hero .passenger-greeting {
+  font-size: 22px;
+}
+
+.passenger-dashboard-description {
+  font-size: 12px;
+}
+
+.passenger-dashboard-page .passenger-actions-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+} }
 [data-theme="dark"] .confirm-details { border-color: #334155; }
 [data-theme="dark"] .confirm-detail-row { border-color: #334155; }
 [data-theme="dark"] .confirm-detail-row.total { background: rgba(59, 130, 246, 0.1); }

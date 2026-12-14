@@ -2584,6 +2584,252 @@
   .earnings-wallet-footer p {
     text-align: left;
   }
+}
+
+/* Driver pages — coherent operational design system */
+.driver-page {
+  max-width: 680px;
+  padding: 24px 20px 112px;
+  background:
+    radial-gradient(circle at 100% 0, rgba(15, 118, 110, 0.07), transparent 34%),
+    var(--bg);
+}
+
+.driver-page::before,
+.driver-page::after {
+  display: none;
+}
+
+.driver-dashboard-page {
+  max-width: 680px;
+}
+
+.driver-dashboard-hero {
+  position: relative;
+  overflow: hidden;
+  margin-bottom: 18px;
+  padding: 22px;
+  border: 1px solid rgba(21, 50, 75, 0.16);
+  border-radius: 18px;
+  background: #15324b;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12);
+  color: #fff;
+}
+
+.driver-dashboard-hero::after {
+  position: absolute;
+  right: -86px;
+  bottom: -128px;
+  width: 260px;
+  height: 260px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 50%;
+  content: '';
+  pointer-events: none;
+}
+
+.driver-dashboard-hero .driver-logo-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.driver-dashboard-hero .driver-logo {
+  width: 78px;
+  max-height: 30px;
+  object-fit: contain;
+  filter: none;
+}
+
+.driver-dashboard-brand-note {
+  color: rgba(255, 255, 255, 0.68);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.35px;
+  text-transform: uppercase;
+}
+
+.driver-dashboard-hero .driver-header-row {
+  position: relative;
+  z-index: 1;
+  align-items: center;
+  margin-bottom: 0;
+}
+
+.driver-dashboard-kicker {
+  display: block;
+  margin-bottom: 7px;
+  color: #86d5cd;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+
+.driver-dashboard-hero .driver-greeting {
+  color: #fff;
+  font-size: clamp(24px, 5vw, 30px);
+  letter-spacing: -0.45px;
+}
+
+.driver-dashboard-description {
+  max-width: 470px;
+  margin: 8px 0 12px;
+  color: rgba(255, 255, 255, 0.74);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.driver-dashboard-hero .driver-location {
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
+}
+
+.driver-dashboard-hero .driver-location svg {
+  color: #86d5cd;
+}
+
+.driver-dashboard-hero .driver-bell-btn {
+  flex-shrink: 0;
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  border-radius: 12px;
+}
+
+.driver-dashboard-hero .driver-bell-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+}
+
+.driver-page .page-title {
+  margin-bottom: 18px;
+  letter-spacing: -0.35px;
+}
+
+.driver-page .card {
+  border: 1px solid var(--border-light);
+  border-radius: 16px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.055);
+}
+
+.driver-page .tabs {
+  border: 1px solid var(--border-light);
+  border-radius: 14px;
+  background: var(--card);
+}
+
+.driver-page .tab {
+  border-radius: 10px;
+}
+
+.driver-page .tab.active {
+  background: #0f766e;
+  color: #fff;
+  box-shadow: none;
+}
+
+.driver-page .btn-primary,
+.driver-page .passenger-primary-btn {
+  background: #15324b;
+  border-color: #15324b;
+  box-shadow: none;
+}
+
+.driver-page .btn-primary:hover,
+.driver-page .passenger-primary-btn:hover {
+  background: #0f766e;
+  border-color: #0f766e;
+}
+
+.driver-online-row,
+.driver-service-type-picker,
+.driver-destination-picker,
+.driver-scanner-launcher,
+.earnings-withdraw-card,
+.earnings-stat-cards .earnings-card,
+.driver-trip-item {
+  border-radius: 16px;
+}
+
+.driver-online-row {
+  border: 1px solid var(--border-light);
+  background: var(--card);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.045);
+}
+
+.driver-online-toggle {
+  border-radius: 10px;
+}
+
+.driver-online-toggle.online {
+  background: #0f766e;
+}
+
+.driver-service-type-picker,
+.driver-destination-picker {
+  border: 1px solid var(--border-light);
+  background: var(--card);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.045);
+}
+
+.driver-trip-item:hover {
+  transform: none;
+  border-color: rgba(15, 118, 110, 0.36);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
+}
+
+.driver-page .earnings-wallet-card {
+  background: #15324b;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+}
+
+[data-theme="dark"] .driver-page {
+  background: #151a26;
+}
+
+[data-theme="dark"] .driver-dashboard-hero,
+[data-theme="dark"] .driver-page .earnings-wallet-card {
+  border-color: #2a3a4d;
+  background: #15324b;
+}
+
+[data-theme="dark"] .driver-page .card,
+[data-theme="dark"] .driver-online-row,
+[data-theme="dark"] .driver-service-type-picker,
+[data-theme="dark"] .driver-destination-picker,
+[data-theme="dark"] .driver-page .tabs {
+  border-color: #2a2a4a;
+  background: #16213e;
+}
+
+@media (max-width: 480px) {
+  .driver-page {
+    padding: 16px 12px 104px;
+  }
+
+  .driver-dashboard-hero {
+    padding: 18px;
+    border-radius: 16px;
+  }
+
+  .driver-dashboard-hero .driver-logo-bar {
+    margin-bottom: 16px;
+  }
+
+  .driver-dashboard-hero .driver-header-row {
+    align-items: flex-start;
+  }
+
+  .driver-dashboard-hero .driver-greeting {
+    font-size: 22px;
+  }
+
+  .driver-dashboard-description {
+    font-size: 12px;
+  }
   .earnings-stat-cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
