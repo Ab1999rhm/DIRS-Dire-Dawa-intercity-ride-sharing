@@ -544,6 +544,7 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
           )}
           {trips.map(trip => {
             const vehiclePhotoSources = getVehiclePhotoSources(trip.vehicle, trip.vehiclePhoto);
+            const latestReview = trip.driver?.recentReviews?.[0];
             const vehicleDetails = [
               trip.vehicle?.make,
               trip.vehicle?.model,
@@ -618,14 +619,12 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
                       </div>
                     </div>
                   )}
-                  {!!trip.driver?.recentReviews?.length && (
-                    <div className="intercity-driver-reviews" aria-label="Recent passenger reviews">
-                      {trip.driver.recentReviews.map((review, index) => (
-                        <div className="intercity-driver-review" key={`${trip._id}-${review.createdAt}-${index}`}>
-                          <span><FaStar /> {Number(review.rating).toFixed(1)} / 5</span>
-                          <p>{review.comment}</p>
-                        </div>
-                      ))}
+                  {latestReview && (
+                    <div className="intercity-driver-reviews" aria-label="Latest passenger review">
+                      <div className="intercity-driver-review">
+                        <span><FaStar /> {Number(latestReview.rating).toFixed(1)} / 5</span>
+                        <p>{latestReview.comment}</p>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -939,7 +938,12 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
         )}
       </Modal>
 
-      <Modal isOpen={!!ticket} onClose={() => setTicket(null)} title="DIRS Intercity Electronic Ticket">
+      <Modal
+        isOpen={!!ticket}
+        onClose={() => setTicket(null)}
+        title="DIRS Intercity Electronic Ticket"
+        className="intercity-ticket-modal"
+      >
         {ticket && (
           <div className="digital-ticket">
             <div className="digital-ticket-hero">

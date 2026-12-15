@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { FaTimes } from 'react-icons/fa';
 import './Modal.css';
 
-const Modal = ({ isOpen, onClose, title, children, size = 'md', showClose = true }) => {
+const Modal = ({ isOpen, onClose, title, children, size = 'md', showClose = true, className = '' }) => {
   useEffect(() => {
     if (isOpen) {
       document.body.style.overflow = 'hidden';
@@ -16,7 +16,7 @@ const Modal = ({ isOpen, onClose, title, children, size = 'md', showClose = true
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className={`modal-content modal-${size}`} onClick={(e) => e.stopPropagation()}>
+      <div className={`modal-content modal-${size} ${className}`.trim()} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h3>{title}</h3>
           {showClose && (

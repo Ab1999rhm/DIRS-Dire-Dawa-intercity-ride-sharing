@@ -67,6 +67,7 @@ const PassengerHistory = () => {
         ? responseData
         : (responseData?.trips || []);
       const intercityBookings = responseData?.intercityBookings || [];
+      const intercityBookingIds = new Set(intercityBookings.map(booking => String(booking._id)));
       const normalizedIntercityBookings = intercityBookings.map(booking => {
         const vehicleTrip = booking.vehicleTrip || {};
         const status = ['cancelled', 'expired'].includes(booking.bookingStatus)
@@ -90,7 +91,12 @@ const PassengerHistory = () => {
             : null
         };
       });
-      const tripsData = [...standardTrips, ...normalizedIntercityBookings]
+      const standardTripsWithoutDuplicates = standardTrips.filter(trip => {
+        const rideRequestId = trip.rideRequest?._id || trip.rideRequest;
+        return !rideRequestId || !intercityBookingIds.has(String(rideRequestId));
+      });
+      const duplicateCount = standardTrips.length - standardTripsWithoutDuplicates.length;
+      const tripsData = [...standardTripsWithoutDuplicates, ...normalizedIntercityBookings]
         .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
       setTrips(tripsData);
       const totalPagesFromApi = Number(responseData?.pages);
@@ -103,7 +109,11 @@ const PassengerHistory = () => {
       const avgRating = ratedTrips.length > 0
         ? (ratedTrips.reduce((sum, rating) => sum + rating, 0) / ratedTrips.length).toFixed(1)
         : '—';
-      setStats({ totalTrips: totalFromApi || tripsData.length, totalSpent, avgRating });
+      setStats({
+        totalTrips: Math.max(0, (totalFromApi || tripsData.length) - duplicateCount),
+        totalSpent,
+        avgRating
+      });
     } catch (err) {
       toast.error('Failed to load history');
     } finally {

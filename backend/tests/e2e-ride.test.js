@@ -15,6 +15,7 @@ const SOSAlert = require('../src/models/SOSAlert');
 const Place = require('../src/models/Place');
 const RideRequest = require('../src/models/RideRequest');
 const VehicleTrip = require('../src/models/VehicleTrip');
+const Trip = require('../src/models/Trip');
 
 jest.setTimeout(30000);
 let mongod;
@@ -337,6 +338,23 @@ describe('Passenger history', () => {
       paymentStatus: 'completed'
     });
 
+    await Trip.create({
+      rideRequest: booking._id,
+      passenger: otherPassengerUser._id,
+      driver: new mongoose.Types.ObjectId(),
+      vehicle: new mongoose.Types.ObjectId(),
+      rideType: 'intercity',
+      status: 'completed',
+      pickupLocation: {
+        address: 'Dire Dawa',
+        coordinates: [41.8508, 9.6009]
+      },
+      dropoffLocation: {
+        address: 'Harar',
+        coordinates: [42.1189, 9.3099]
+      }
+    });
+
     const history = await request(app)
       .get('/api/rides/passenger/trips')
       .query({ includeIntercity: 'true' })
@@ -344,6 +362,7 @@ describe('Passenger history', () => {
 
     expect(history.statusCode).toBe(200);
     expect(history.body.intercityBookings.some(item => String(item._id) === String(booking._id))).toBe(true);
+    expect(history.body.trips.some(item => String(item.rideRequest) === String(booking._id))).toBe(false);
 
     const home = await request(app)
       .get('/api/rides/passenger/trips')

@@ -1416,6 +1416,23 @@ exports.getPassengerTrips = asyncHandler(async (req, res) => {
     query.status = status;
   }
 
+  let intercityBookings = [];
+  if (includeIntercity === 'true') {
+    intercityBookings = await RideRequest.find({
+      passenger: req.user._id,
+      rideType: 'intercity',
+      vehicleTrip: { $ne: null },
+      passengerHistoryHiddenAt: null
+    })
+      .populate('vehicleTrip', 'departureCity destinationCity departureTime estimatedArrivalTime status vehicleType')
+      .sort({ createdAt: -1 })
+      .limit(500);
+  }
+
+  if (intercityBookings.length > 0) {
+    query.rideRequest = { $nin: intercityBookings.map(booking => booking._id) };
+  }
+
   const trips = await Trip.find(query)
     .populate('driver', 'user')
     .populate({
@@ -1430,19 +1447,6 @@ exports.getPassengerTrips = asyncHandler(async (req, res) => {
     .limit(parseInt(limit));
 
   const total = await Trip.countDocuments(query);
-
-  let intercityBookings = [];
-  if (includeIntercity === 'true') {
-    intercityBookings = await RideRequest.find({
-      passenger: req.user._id,
-      rideType: 'intercity',
-      vehicleTrip: { $ne: null },
-      passengerHistoryHiddenAt: null
-    })
-      .populate('vehicleTrip', 'departureCity destinationCity departureTime estimatedArrivalTime status vehicleType')
-      .sort({ createdAt: -1 })
-      .limit(500);
-  }
 
   const combinedTotal = total + intercityBookings.length;
   res.json({

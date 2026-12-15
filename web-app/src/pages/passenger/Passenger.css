@@ -1602,7 +1602,11 @@ background: #16213e;
   }
 
   .passenger-trip-detail-page .trip-detail-actions {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .passenger-trip-detail-page .trip-detail-actions .passenger-action-btn.danger {
+    grid-column: 1 / -1;
   }
 
   .passenger-trip-detail-page .trip-detail-driver-card .driver-card {
@@ -1610,38 +1614,34 @@ background: #16213e;
   }
 
   .trip-status-timeline {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 10px;
-    padding: 0;
+    display: flex;
+    gap: 0;
+    padding: 0 2px;
   }
 
   .trip-status-track {
     top: 16px;
-    bottom: 16px;
     left: 16px;
-    right: auto;
-    width: 3px;
-    height: auto;
+    right: 16px;
+    width: auto;
+    height: 3px;
   }
 
   .trip-status-progress {
-    width: 100%;
-    height: var(--trip-progress, 0%);
-    transition: height 0.5s ease;
+    width: var(--trip-progress, 0%);
+    height: 100%;
   }
 
   .trip-status-step {
-    flex-direction: row;
-    align-items: center;
-    gap: 10px;
-    min-height: 32px;
+    flex-direction: column;
+    gap: 0;
+    min-height: unset;
   }
 
   .trip-status-label {
-    margin-top: 0;
-    font-size: 11px;
-    text-align: left;
+    margin-top: 5px;
+    font-size: 8px;
+    text-align: center;
   }
 }
 
@@ -2267,22 +2267,34 @@ background: #16213e;
   }
 
   .passenger-history-page .history-stats {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
   }
 
   .passenger-history-page .history-stat {
     min-height: unset;
-    flex-direction: row;
-    justify-content: flex-start;
-    text-align: left;
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+    padding: 10px 5px;
   }
 
   .history-stat-copy {
-    align-items: flex-start;
+    align-items: center;
   }
 
   .passenger-history-page .history-stat-value {
-    font-size: 22px;
+    font-size: 16px;
+  }
+
+  .passenger-history-page .history-stat-label {
+    font-size: 9px;
+  }
+
+  .passenger-history-page .history-stat-icon {
+    width: 34px;
+    height: 34px;
+    font-size: 15px;
   }
 
   .passenger-history-page .history-status-tabs {
