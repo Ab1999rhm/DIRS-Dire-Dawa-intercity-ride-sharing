@@ -6,7 +6,7 @@ import {
   FaUserShield, FaShieldAlt, FaUsers, FaMobileAlt, FaBell, FaMotorcycle,
   FaShuttleVan, FaBus, FaBolt, FaShareAlt, FaTimes, FaCheck, FaChevronRight,
   FaLocationArrow, FaSpinner, FaTimesCircle, FaSmile, FaThumbsUp, FaTag, FaChair, FaComments, FaQrcode, FaWifi, FaSms, FaCalculator, FaArrowRight,
-  FaHome, FaBuilding, FaSchool, FaBriefcase, FaQuestionCircle
+  FaHome, FaBuilding, FaSchool, FaBriefcase
 } from 'react-icons/fa';
 import { MapContainer, TileLayer, Marker, Popup, Polyline } from 'react-leaflet';
 import L from 'leaflet';
@@ -2835,12 +2835,6 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
               <FaUserShield />
             </div>
             <span>{t('passenger.settings') || 'Profile'}</span>
-          </div>
-          <div className="passenger-action-card" onClick={() => navigate('/passenger/history')}>
-            <div className="action-icon">
-              <FaQuestionCircle />
-            </div>
-            <span>{t('passenger.getHelp') || 'Get Help'}</span>
           </div>
         </div>
       </div>

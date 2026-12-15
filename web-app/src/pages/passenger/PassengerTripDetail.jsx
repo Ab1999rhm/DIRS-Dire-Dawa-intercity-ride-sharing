@@ -790,35 +790,20 @@ Driver rating: ${driverRating ? `${driverRating.toFixed(1)}/5` : 'No ratings yet
       {/* Status Timeline */}
       <div className="passenger-booking-card trip-detail-status-card" style={{ marginTop: 12 }}>
         <h3 className="passenger-subsection" style={{ marginTop: 0 }}>{t('passenger.tripStatus')}</h3>
-        <div style={{ display: 'flex', justifyContent: 'space-between', position: 'relative', padding: '0 8px' }}>
+        <div className="trip-status-timeline">
           {/* Progress line */}
-          <div style={{
-            position: 'absolute', top: 16, left: 20, right: 20, height: 3,
-            background: 'var(--border)', borderRadius: 2,
-          }}>
-            <div style={{
-              width: `${(currentStep / (STATUS_STEPS.length - 1)) * 100}%`,
-              height: '100%', background: 'var(--primary)', borderRadius: 2,
-              transition: 'width 0.5s ease',
-            }} />
+          <div className="trip-status-track">
+            <div
+              className="trip-status-progress"
+              style={{ '--trip-progress': `${(currentStep / (STATUS_STEPS.length - 1)) * 100}%` }}
+            />
           </div>
           {STATUS_STEPS.map((step, idx) => (
-            <div key={step.key} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', zIndex: 1, flex: 1 }}>
-              <div style={{
-                width: 32, height: 32, borderRadius: '50%',
-                background: idx <= currentStep ? 'var(--primary)' : 'var(--bg-secondary)',
-                color: idx <= currentStep ? 'white' : 'var(--text-muted)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontSize: 12, border: idx <= currentStep ? 'none' : '2px solid var(--border)',
-                transition: 'all 0.3s ease',
-              }}>
+            <div key={step.key} className="trip-status-step">
+              <div className={`trip-status-node ${idx <= currentStep ? 'active' : ''}`}>
                 {step.icon}
               </div>
-              <span style={{
-                fontSize: 9, marginTop: 6, fontWeight: idx === currentStep ? 700 : 500,
-                color: idx === currentStep ? 'var(--primary)' : 'var(--text-muted)',
-                textAlign: 'center', lineHeight: 1.2,
-              }}>{t(step.labelKey)}</span>
+              <span className={`trip-status-label ${idx === currentStep ? 'active' : ''}`}>{t(step.labelKey)}</span>
             </div>
           ))}
         </div>

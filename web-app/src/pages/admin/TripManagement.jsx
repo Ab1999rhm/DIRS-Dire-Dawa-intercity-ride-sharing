@@ -97,41 +97,42 @@ const TripManagement = () => {
       disputeReason: trip.disputeIssue || trip.disputeReason || null,
     };
 
-    const normalizeIntercityBooking = (booking) => {
-      const passenger = booking.passenger || {};
-      const vehicleTrip = booking.vehicleTrip || {};
-      const statusMap = {
-        reserved: 'pending',
-        confirmed: 'pending',
-        checked_in: vehicleTrip.status === 'completed' ? 'completed' : 'in_progress',
-        cancelled: 'cancelled',
-        expired: 'cancelled',
-        refunded: 'completed'
-      };
-      return {
-        ...booking,
-        id: booking._id,
-        _id: booking._id,
-        rideType: 'intercity',
-        passengerName: `${passenger.firstName || ''} ${passenger.lastName || ''}`.trim() || 'Unknown Passenger',
-        driverName: 'Scheduled intercity driver',
-        from: booking.pickupLocation?.address || vehicleTrip.departureCity || 'Dire Dawa',
-        to: booking.dropoffLocation?.address || vehicleTrip.destinationCity || 'Destination',
-        fare: booking.finalFare || booking.estimatedFare || 0,
-        status: statusMap[booking.bookingStatus] || booking.status || 'pending',
-        duration: vehicleTrip.departureTime
-          ? new Date(vehicleTrip.departureTime).toLocaleString()
-          : 'Scheduled',
-        distance: 0,
-        vehicleType: vehicleTrip.vehicleType || 'Intercity',
-        vehicleName: booking.selectedSeats?.length
-          ? `Seats ${booking.selectedSeats.join(', ')}`
-          : 'Intercity vehicle',
-        refundStatus: booking.refundStatus || 'none',
-        refundAmount: booking.refundAmount || 0,
-        bookingCode: booking.bookingCode || '',
-        driverRating: null
-      };
+  };
+
+  const normalizeIntercityBooking = (booking) => {
+    const passenger = booking.passenger || {};
+    const vehicleTrip = booking.vehicleTrip || {};
+    const statusMap = {
+      reserved: 'pending',
+      confirmed: 'pending',
+      checked_in: vehicleTrip.status === 'completed' ? 'completed' : 'in_progress',
+      cancelled: 'cancelled',
+      expired: 'cancelled',
+      refunded: 'completed'
+    };
+    return {
+      ...booking,
+      id: booking._id,
+      _id: booking._id,
+      rideType: 'intercity',
+      passengerName: `${passenger.firstName || ''} ${passenger.lastName || ''}`.trim() || 'Unknown Passenger',
+      driverName: 'Scheduled intercity driver',
+      from: booking.pickupLocation?.address || vehicleTrip.departureCity || 'Dire Dawa',
+      to: booking.dropoffLocation?.address || vehicleTrip.destinationCity || 'Destination',
+      fare: booking.finalFare || booking.estimatedFare || 0,
+      status: statusMap[booking.bookingStatus] || booking.status || 'pending',
+      duration: vehicleTrip.departureTime
+        ? new Date(vehicleTrip.departureTime).toLocaleString()
+        : 'Scheduled',
+      distance: 0,
+      vehicleType: vehicleTrip.vehicleType || 'Intercity',
+      vehicleName: booking.selectedSeats?.length
+        ? `Seats ${booking.selectedSeats.join(', ')}`
+        : 'Intercity vehicle',
+      refundStatus: booking.refundStatus || 'none',
+      refundAmount: booking.refundAmount || 0,
+      bookingCode: booking.bookingCode || '',
+      driverRating: null
     };
   };
 

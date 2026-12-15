@@ -153,27 +153,36 @@ const PassengerHistory = () => {
   });
 
   return (
-    <div className="passenger-page">
-      <div className="page-header">
-        <h1 className="page-title"><FaHistory /> {t('passenger.history') || 'Trip History'}</h1>
-        <span className="total-count">{stats.totalTrips} {t('passenger.totalTrips')}</span>
+    <div className="passenger-page passenger-history-page">
+      <div className="history-page-header">
+        <div>
+          <span className="history-page-kicker">Passenger activity</span>
+          <h1 className="page-title"><FaHistory /> {t('passenger.history') || 'Trip History'}</h1>
+          <p>Review completed, active, and cancelled trips in one place.</p>
+        </div>
       </div>
 
       <div className="history-stats">
         <Card className="history-stat stat-trips" hover>
           <div className="history-stat-icon"><FaCar /></div>
-          <span className="history-stat-value">{stats.totalTrips}</span>
-          <span className="history-stat-label">{t('passenger.totalTrips')}</span>
+          <div className="history-stat-copy">
+            <span className="history-stat-value">{stats.totalTrips}</span>
+            <span className="history-stat-label">{t('passenger.totalTrips')}</span>
+          </div>
         </Card>
         <Card className="history-stat stat-spent" hover>
           <div className="history-stat-icon"><FaWallet /></div>
-          <span className="history-stat-value">ETB {stats.totalSpent.toLocaleString()}</span>
-          <span className="history-stat-label">{t('passenger.totalSpent')}</span>
+          <div className="history-stat-copy">
+            <span className="history-stat-value">ETB {stats.totalSpent.toLocaleString()}</span>
+            <span className="history-stat-label">{t('passenger.totalSpent')}</span>
+          </div>
         </Card>
         <Card className="history-stat stat-rating" hover>
           <div className="history-stat-icon"><FaStar /></div>
-          <span className="history-stat-value">{stats.avgRating}</span>
-          <span className="history-stat-label">{t('passenger.avgRating')}</span>
+          <div className="history-stat-copy">
+            <span className="history-stat-value">{stats.avgRating}</span>
+            <span className="history-stat-label">{t('passenger.avgRating')}</span>
+          </div>
         </Card>
       </div>
 
@@ -276,8 +285,11 @@ const PassengerHistory = () => {
 
               <div className="trip-item-footer">
                 <div className="trip-item-meta">
-                   <span><FaCar size={12} /> {trip.vehicleType || 'Car'}</span>
-                  <span><FaClock size={12} /> {trip.actualDuration || trip.duration || '—'} min</span>
+                  <span><FaCar size={12} /> {trip.vehicleType || 'Car'}</span>
+                  <span className="history-trip-type">{trip.rideType === 'intercity' ? 'Intercity' : 'Intra-City'}</span>
+                  <span><FaClock size={12} /> {trip.actualDuration || trip.duration
+                    ? `${trip.actualDuration || trip.duration} min`
+                    : 'Duration pending'}</span>
                   {(trip.passengerRating?.rating || trip.rating) && (
                    <span><FaStar size={12} style={{ color: 'var(--accent)' }} /> {trip.passengerRating?.rating || trip.rating}</span>
                   )}

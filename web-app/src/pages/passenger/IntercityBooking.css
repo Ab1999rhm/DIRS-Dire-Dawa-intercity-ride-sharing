@@ -585,18 +585,270 @@
 .digital-ticket {
   display: grid;
   justify-items: center;
-  gap: 8px;
-  padding: 18px;
-  border-radius: 12px;
-  background: var(--card);
+  gap: 14px;
+  padding: 0;
+  border: 1px solid rgba(21, 50, 75, 0.16);
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 100% 0, rgba(15, 118, 110, 0.08), transparent 34%),
+    var(--card);
   color: var(--text);
   text-align: center;
   overflow-wrap: anywhere;
+  overflow: hidden;
 }
 
-.digital-ticket p,
-.digital-ticket h3 {
-  margin: 4px 0;
+.digital-ticket-hero {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  box-sizing: border-box;
+  background: linear-gradient(135deg, #15324b, #1d4ed8);
+  color: #fff;
+}
+
+.digital-ticket-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+}
+
+.digital-ticket-brand-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.11);
+  color: #86d5cd;
+  font-size: 18px;
+}
+
+.digital-ticket-brand div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.digital-ticket-brand span {
+  color: #86d5cd;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+}
+
+.digital-ticket-brand strong {
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.digital-ticket-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.digital-ticket-qr-panel {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  width: calc(100% - 28px);
+  padding: 14px;
+  border: 1px solid var(--border-light);
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(15, 118, 110, 0.06), transparent 55%), var(--bg-secondary);
+  box-sizing: border-box;
+}
+
+.digital-ticket-qr-frame {
+  padding: 8px;
+  border: 1px solid var(--border-light);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 5px 14px rgba(15, 23, 42, 0.08);
+}
+
+.digital-ticket-qr-frame canvas {
+  display: block;
+  width: 100% !important;
+  height: auto !important;
+}
+
+.digital-ticket-qr-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+  text-align: left;
+}
+
+.digital-ticket-qr-copy span,
+.digital-ticket-passenger div span,
+.digital-ticket-route-point div > span,
+.digital-ticket-details div > span {
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.digital-ticket-qr-copy strong {
+  color: #15324b;
+  font-family: monospace;
+  font-size: 15px;
+  letter-spacing: 1px;
+  overflow-wrap: anywhere;
+}
+
+.digital-ticket-qr-copy small {
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.digital-ticket-passenger {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  width: calc(100% - 28px);
+  padding: 12px;
+  border: 1px solid var(--border-light);
+  border-radius: 14px;
+  background: var(--card);
+  box-sizing: border-box;
+  text-align: left;
+}
+
+.digital-ticket-passenger-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border-radius: 12px;
+  background: #0f766e;
+  color: #fff;
+}
+
+.digital-ticket-passenger div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.digital-ticket-passenger strong {
+  color: var(--text);
+  font-size: 14px;
+}
+
+.digital-ticket-route {
+  display: grid;
+  width: calc(100% - 28px);
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--border-light);
+  border-radius: 14px;
+  background: var(--card);
+  box-sizing: border-box;
+  text-align: left;
+}
+
+.digital-ticket-route-point {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+}
+
+.digital-ticket-route-point div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.digital-ticket-route-point strong {
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.digital-ticket-route-point small {
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.digital-ticket-route-dot {
+  width: 12px;
+  height: 12px;
+  margin-top: 3px;
+  border-radius: 50%;
+}
+
+.digital-ticket-route-dot.pickup {
+  background: #0f766e;
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
+}
+
+.digital-ticket-route-dot.dropoff {
+  background: #b42318;
+  box-shadow: 0 0 0 3px rgba(180, 35, 24, 0.14);
+}
+
+.digital-ticket-route-line {
+  width: 2px;
+  height: 14px;
+  margin-left: 5px;
+  background: var(--border);
+}
+
+.digital-ticket-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  width: calc(100% - 28px);
+}
+
+.digital-ticket-details div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px;
+  border: 1px solid var(--border-light);
+  border-radius: 12px;
+  background: var(--card);
+  box-sizing: border-box;
+  text-align: left;
+}
+
+.digital-ticket-details div > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.digital-ticket-details strong {
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .digital-ticket-actions {
@@ -604,6 +856,18 @@
   justify-content: center;
   flex-wrap: wrap;
   gap: 8px;
+  width: 100%;
+  padding: 14px;
+  border-top: 1px solid var(--border-light);
+  background: var(--bg-secondary);
+  box-sizing: border-box;
+}
+
+.digital-ticket-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
 }
 
 @media (max-width: 560px) {
@@ -672,6 +936,33 @@
 
   .intercity-booking-actions .btn {
     flex: 1 1 100%;
+  }
+
+  .digital-ticket-qr-panel {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+
+  .digital-ticket-qr-frame {
+    width: min(100%, 180px);
+  }
+
+  .digital-ticket-qr-copy {
+    align-items: center;
+    text-align: center;
+  }
+
+  .digital-ticket-details {
+    grid-template-columns: 1fr;
+  }
+
+  .digital-ticket-actions {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .digital-ticket-actions .btn {
+    width: 100%;
   }
 }
 

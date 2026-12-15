@@ -449,8 +449,8 @@ const PassengerProfile = () => {
               icon={<FaPhone />}
               helperText="Contact support to change phone number"
             />
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <div style={{ flex: 1 }}>
+            <div className="profile-email-row">
+              <div className="profile-email-field">
                 <Input
                   label={t('passenger.email')}
                   type="email"
@@ -459,23 +459,6 @@ const PassengerProfile = () => {
                   icon={<FaEnvelope />}
                 />
               </div>
-              <Input
-                label="Fayda ID (16 digits)"
-                value={faydaId}
-                onChange={e => setFaydaId(e.target.value.replace(/\D/g, '').slice(0, 16))}
-                icon={<FaShieldAlt />}
-                helperText="Required for every profile change. An admin will verify it before your information is updated."
-              />
-              {user?.pendingProfileUpdate?.status === 'pending' && (
-                <div style={{ padding: 12, borderRadius: 10, background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e', fontSize: 13 }}>
-                  Your profile change is waiting for admin review. Official profile values remain unchanged until approval.
-                </div>
-              )}
-              {user?.pendingProfileUpdate?.status === 'rejected' && (
-                <div style={{ padding: 12, borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: 13 }}>
-                  Profile change rejected.{user.pendingProfileUpdate.rejectionReason ? ` ${user.pendingProfileUpdate.rejectionReason}` : ''}
-                </div>
-              )}
               {user?.isVerified ? (
                 <span className="verification-badge verified">
                   <FaCheckCircle size={12} /> {t('passenger.verified')}
@@ -489,6 +472,42 @@ const PassengerProfile = () => {
                   <FaExclamationTriangle size={12} />
                   {sendingVerifyOtp ? t('passenger.sending') : t('passenger.unverified')}
                 </span>
+              )}
+            </div>
+            <div className="profile-review-section">
+              <div className="profile-review-heading">
+                <span className="profile-review-icon"><FaShieldAlt /></span>
+                <div>
+                  <strong>Identity verification for profile changes</strong>
+                  <p>Enter your Fayda ID to submit name or email changes for admin review.</p>
+                </div>
+              </div>
+              <Input
+                label="Fayda ID (16 digits)"
+                value={faydaId}
+                onChange={e => setFaydaId(e.target.value.replace(/\D/g, '').slice(0, 16))}
+                icon={<FaShieldAlt />}
+                helperText="The ID is required for every profile change and is checked by an admin before your information is updated."
+                inputMode="numeric"
+                autoComplete="off"
+              />
+              {user?.pendingProfileUpdate?.status === 'pending' && (
+                <div className="profile-review-alert pending">
+                  <FaExclamationTriangle />
+                  <div>
+                    <strong>Waiting for admin review</strong>
+                    <p>Your official profile remains unchanged until the request is approved.</p>
+                  </div>
+                </div>
+              )}
+              {user?.pendingProfileUpdate?.status === 'rejected' && (
+                <div className="profile-review-alert rejected">
+                  <FaExclamationTriangle />
+                  <div>
+                    <strong>Profile change rejected</strong>
+                    <p>{user.pendingProfileUpdate.rejectionReason || 'The submitted details could not be verified.'}</p>
+                  </div>
+                </div>
               )}
             </div>
             {showEmailOtp && (

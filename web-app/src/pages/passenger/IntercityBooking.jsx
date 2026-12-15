@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QRCodeCanvas } from 'qrcode.react';
-import { FaBus, FaCalendarAlt, FaChair, FaMapMarkerAlt, FaStar, FaTicketAlt, FaTimes, FaTrashAlt } from 'react-icons/fa';
+import {
+  FaBus, FaCalendarAlt, FaChair, FaCheckCircle, FaDownload, FaMapMarkerAlt,
+  FaPrint, FaReceipt, FaShareAlt, FaStar, FaTicketAlt, FaTimes, FaTrashAlt, FaUser
+} from 'react-icons/fa';
 import { jsPDF } from 'jspdf';
 import { ridesAPI } from '../../services/api';
 import Modal from '../../components/common/Modal';
@@ -936,24 +939,90 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
         )}
       </Modal>
 
-      <Modal isOpen={!!ticket} onClose={() => setTicket(null)} title="Electronic Ticket">
+      <Modal isOpen={!!ticket} onClose={() => setTicket(null)} title="DIRS Intercity Electronic Ticket">
         {ticket && (
           <div className="digital-ticket">
-            <FaTicketAlt size={32} />
-            <h3>{ticket.bookingId}</h3>
-            <QRCodeCanvas value={getTicketShareUrl(ticket) || ticket.qrCode} size={320} includeMargin style={{ maxWidth: '100%', height: 'auto' }} />
-            <p>{ticket.passengerName}</p>
-            <p>{ticket.from} → {ticket.to}</p>
-            {ticket.departureTerminal && <p>Departure terminal: {ticket.departureTerminal}</p>}
-            {ticket.destinationTerminal && <p>Arrival terminal: {ticket.destinationTerminal}</p>}
-            <p><FaCalendarAlt /> {new Date(ticket.departureTime).toLocaleString()}</p>
-            <p><FaChair /> {ticket.seatNumbers.join(', ')}</p>
-            <p>Status: {ticket.status || 'confirmed'}</p>
+            <div className="digital-ticket-hero">
+              <div className="digital-ticket-brand">
+                <span className="digital-ticket-brand-icon"><FaBus /></span>
+                <div>
+                  <span>DIRS</span>
+                  <strong>Intercity Electronic Ticket</strong>
+                </div>
+              </div>
+              <span className="digital-ticket-status">
+                <FaCheckCircle /> {ticket.status || 'Confirmed'}
+              </span>
+            </div>
+
+            <div className="digital-ticket-qr-panel">
+              <div className="digital-ticket-qr-frame">
+                <QRCodeCanvas
+                  value={getTicketShareUrl(ticket) || ticket.qrCode}
+                  size={320}
+                  includeMargin
+                  style={{ maxWidth: '100%', height: 'auto' }}
+                />
+              </div>
+              <div className="digital-ticket-qr-copy">
+                <span>Booking ID</span>
+                <strong>{ticket.bookingId}</strong>
+                <small>Scan this code at the bus terminal</small>
+              </div>
+            </div>
+
+            <div className="digital-ticket-passenger">
+              <span className="digital-ticket-passenger-icon"><FaUser /></span>
+              <div>
+                <span>Passenger</span>
+                <strong>{ticket.passengerName || 'Passenger'}</strong>
+              </div>
+            </div>
+
+            <div className="digital-ticket-route">
+              <div className="digital-ticket-route-point">
+                <span className="digital-ticket-route-dot pickup" />
+                <div>
+                  <span>Departure</span>
+                  <strong>{ticket.from}</strong>
+                  {ticket.departureTerminal && <small>{ticket.departureTerminal}</small>}
+                </div>
+              </div>
+              <div className="digital-ticket-route-line" />
+              <div className="digital-ticket-route-point">
+                <span className="digital-ticket-route-dot dropoff" />
+                <div>
+                  <span>Arrival</span>
+                  <strong>{ticket.to}</strong>
+                  {ticket.destinationTerminal && <small>{ticket.destinationTerminal}</small>}
+                </div>
+              </div>
+            </div>
+
+            <div className="digital-ticket-details">
+              <div>
+                <span><FaCalendarAlt /> Departure</span>
+                <strong>{new Date(ticket.departureTime).toLocaleString()}</strong>
+              </div>
+              <div>
+                <span><FaChair /> Seat(s)</span>
+                <strong>{(ticket.seatNumbers || []).join(', ') || 'Not assigned'}</strong>
+              </div>
+              <div>
+                <span><FaTicketAlt /> Ticket type</span>
+                <strong>Intercity Passenger Ticket</strong>
+              </div>
+              <div>
+                <span><FaReceipt /> Payment</span>
+                <strong>Paid / Confirmed</strong>
+              </div>
+            </div>
+
             <div className="digital-ticket-actions">
-              <button className="btn btn-ghost" onClick={downloadTicketQr}>Download QR</button>
-              <button className="btn btn-primary" onClick={downloadTicketPdf}>Download PDF</button>
-              {getTicketShareUrl(ticket) && <button className="btn btn-ghost" onClick={() => shareTicket(ticket)}>Share Ticket</button>}
-              <button className="btn btn-ghost" onClick={printTicket}>Print Ticket</button>
+              <button className="btn btn-ghost" onClick={downloadTicketQr}><FaDownload /> Download QR</button>
+              <button className="btn btn-primary" onClick={downloadTicketPdf}><FaDownload /> Download PDF</button>
+              {getTicketShareUrl(ticket) && <button className="btn btn-ghost" onClick={() => shareTicket(ticket)}><FaShareAlt /> Share Ticket</button>}
+              <button className="btn btn-ghost" onClick={printTicket}><FaPrint /> Print Ticket</button>
             </div>
           </div>
         )}
