@@ -1637,3 +1637,112 @@ describe('Intercity seat reservations', () => {
     expect(adminTrips.body.trips.some(item => String(item._id) === String(trip._id))).toBe(true);
   });
 });
+
+describe('Intercity chat access', () => {
+  it('allows assigned drivers and booked passengers to read and send VehicleTrip chat messages', async () => {
+    const vehicleTrip = await VehicleTrip.create({
+      vehicle: new mongoose.Types.ObjectId(),
+      driver: driverUser._id,
+      rideType: 'intercity',
+      vehicleType: 'bus',
+      departureCity: 'Dire Dawa',
+      destinationCity: 'Harar',
+      departureTime: new Date(Date.now() + 60 * 60 * 1000),
+      capacity: 4,
+      seats: [{ seatId: '1A', status: 'booked', passenger: otherPassengerUser._id }]
+    });
+    await RideRequest.create({
+      passenger: otherPassengerUser._id,
+      rideType: 'intercity',
+      pickupLocation: {
+        address: 'Dire Dawa',
+        coordinates: { type: 'Point', coordinates: [41.8508, 9.6009] }
+      },
+      dropoffLocation: {
+        address: 'Harar',
+        coordinates: { type: 'Point', coordinates: [42.1189, 9.3099] }
+      },
+      estimatedFare: 300,
+      vehicleTrip: vehicleTrip._id,
+      bookingStatus: 'confirmed',
+      paymentStatus: 'completed'
+    });
+
+    const driverMessages = await request(app)
+      .get(`/api/chat/${vehicleTrip._id}/messages`)
+      .set('Authorization', `Bearer ${driverToken}`);
+    expect(driverMessages.statusCode).toBe(200);
+
+    const driverRead = await request(app)
+      .post(`/api/chat/${vehicleTrip._id}/read`)
+      .set('Authorization', `Bearer ${driverToken}`);
+    expect(driverRead.statusCode).toBe(200);
+
+    const send = await request(app)
+      .post(`/api/chat/${vehicleTrip._id}/messages`)
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({ text: 'Please arrive at the terminal.' });
+    expect(send.statusCode).toBe(201);
+
+    const passengerMessages = await request(app)
+      .get(`/api/chat/${vehicleTrip._id}/messages`)
+      .set('Authorization', `Bearer ${otherPassengerToken}`);
+    expect(passengerMessages.statusCode).toBe(200);
+    expect(passengerMessages.body.messages.map(message => message.text)).toContain('Please arrive at the terminal.');
+
+    const passengerRead = await request(app)
+      .post(`/api/chat/${vehicleTrip._id}/read`)
+      .set('Authorization', `Bearer ${otherPassengerToken}`);
+    expect(passengerRead.statusCode).toBe(200);
+
+    const unauthorized = await request(app)
+      .get(`/api/chat/${vehicleTrip._id}/messages`)
+      .set('Authorization', `Bearer ${passengerToken}`);
+    expect(unauthorized.statusCode).toBe(403);
+  });
+});
+
+describe('Overdue intercity trips', () => {
+  it('rejects starting a boarding trip after its scheduled day has passed', async () => {
+    const overdueDriverUser = await User.create({
+      firstName: 'Overdue',
+      lastName: 'Driver',
+      phoneNumber: '+251922000088',
+      email: 'overdue.driver@example.com',
+      password: 'password123',
+      role: 'driver',
+      isVerified: true
+    });
+    await Driver.create({
+      user: overdueDriverUser._id,
+      licenseNumber: 'DL-OVERDUE-001',
+      licenseExpiry: new Date('2028-12-31'),
+      licensePhoto: 'https://example.com/license.jpg',
+      nationalId: 'NID-OVERDUE-001',
+      nationalIdPhoto: 'https://example.com/nid.jpg',
+      verificationStatus: 'approved',
+      isAvailable: true
+    });
+    const overdueToken = generateTokens(overdueDriverUser._id).accessToken;
+    const trip = await VehicleTrip.create({
+      vehicle: new mongoose.Types.ObjectId(),
+      driver: overdueDriverUser._id,
+      rideType: 'intercity',
+      vehicleType: 'bus',
+      departureCity: 'Dire Dawa',
+      destinationCity: 'Harar',
+      departureTime: new Date(Date.now() - 36 * 60 * 60 * 1000),
+      status: 'boarding',
+      capacity: 4,
+      seats: [{ seatId: '1A', status: 'booked' }]
+    });
+
+    const response = await request(app)
+      .post(`/api/rides/intercity/trips/${trip._id}/start`)
+      .set('Authorization', `Bearer ${overdueToken}`);
+
+    expect(response.statusCode).toBe(409);
+    expect(response.body.error).toContain('scheduled departure day has passed');
+    expect((await VehicleTrip.findById(trip._id)).status).toBe('boarding');
+  });
+});

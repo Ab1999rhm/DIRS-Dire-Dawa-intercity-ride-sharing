@@ -49,7 +49,7 @@ const STATUS_LABELS = {
   cancelled: 'Trip cancelled'
 };
 
-const InAppChat = ({ isOpen, onClose, tripId, driverName, socket, role = 'passenger', tripStatus, route }) => {
+const InAppChat = ({ isOpen, onClose, tripId, driverName, socket, role = 'passenger', tripStatus, route, isVehicleTrip = false }) => {
   const { markTripRead } = useAuth();
   const chatBodyRef = useRef(null);
   const [messages, setMessages] = useState([]);
@@ -129,7 +129,7 @@ const InAppChat = ({ isOpen, onClose, tripId, driverName, socket, role = 'passen
     setSending(true);
     setSendError('');
     try {
-      if (socket?.connected) {
+      if (socket?.connected && !isVehicleTrip) {
         const message = await new Promise((resolve, reject) => {
           const timeout = setTimeout(() => reject(new Error('Message confirmation timed out')), 10000);
           socket.emit('send_chat', { tripId, message: text.trim() }, result => {

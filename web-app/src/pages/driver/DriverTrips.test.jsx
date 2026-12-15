@@ -5,13 +5,13 @@ import { ridesAPI } from '../../services/api';
 
 const mockScannerState = {};
 
-const createIntercityTrip = (status = 'scheduled') => ({
+const createIntercityTrip = (status = 'scheduled', departureTime = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString()) => ({
   _id: 'trip-id',
   rideType: 'intercity',
   status,
   departureCity: 'Dire Dawa',
   destinationCity: 'Harar',
-  departureTime: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+  departureTime,
   seats: [],
   passengers: []
 });
@@ -285,6 +285,23 @@ describe('DriverTrips ticket scanner', () => {
 
     expect(startButton).toBeFalsy();
     expect(container.textContent).toContain('Starting opens 30 minutes before departure');
+    expect(ridesAPI.startIntercityTrip).not.toHaveBeenCalled();
+
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  test('marks a boarding trip overdue and removes Start Trip after its scheduled day', async () => {
+    const yesterday = new Date(Date.now() - 36 * 60 * 60 * 1000).toISOString();
+    ridesAPI.driverTrips.mockResolvedValue({
+      data: { trips: [], vehicleTrips: [createIntercityTrip('boarding', yesterday)] }
+    });
+
+    const { container, root } = await renderDriverTrips();
+
+    expect(container.textContent).toContain('Overdue');
+    expect(container.textContent).toContain('await passenger refund requests and admin review');
+    expect([...container.querySelectorAll('button')].some(button => button.textContent.includes('Start Trip'))).toBe(false);
     expect(ridesAPI.startIntercityTrip).not.toHaveBeenCalled();
 
     act(() => root.unmount());

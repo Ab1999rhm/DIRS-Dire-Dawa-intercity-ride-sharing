@@ -40,6 +40,20 @@ const formatFare = (value) => {
 
 const ACTIVE_STATUSES = ['driver_arriving', 'driver_arrived', 'in_progress'];
 
+const getAddisAbabaDateKey = (date) => {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Africa/Addis_Ababa',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(date);
+  const values = parts.reduce((result, { type, value }) => {
+    result[type] = value;
+    return result;
+  }, {});
+  return `${values.year}-${values.month}-${values.day}`;
+};
+
 const getNextStep = (status) => {
   if (status === 'driver_arriving') return 'Next: Confirm arrival at pickup';
   if (status === 'driver_arrived') return 'Next: Start the trip';
@@ -174,13 +188,17 @@ const DriverTrips = () => {
     return () => navigator.geolocation.clearWatch(watchId);
   }, [activeTripId, emitLocationUpdate]);
 
-  const hasBoardingTrip = trips.some(trip => trip.isVehicleTrip && trip.status === 'boarding');
+  const hasScheduledIntercityTrip = trips.some(trip => (
+    trip.isVehicleTrip
+    && trip.rideType === 'intercity'
+    && ['scheduled', 'boarding'].includes(trip.status)
+  ));
 
   useEffect(() => {
-    if (activeTrip?.status !== 'in_progress' && !hasBoardingTrip) return undefined;
+    if (activeTrip?.status !== 'in_progress' && !hasScheduledIntercityTrip) return undefined;
     const timerId = setInterval(() => setClockNow(Date.now()), 1000);
     return () => clearInterval(timerId);
-  }, [activeTrip?._id, activeTrip?.status, hasBoardingTrip]);
+  }, [activeTrip?._id, activeTrip?.status, hasScheduledIntercityTrip]);
 
   const activeTarget = activeTrip
     ? getLocationCoordinates(activeTrip.status === 'in_progress' ? activeTrip.dropoffLocation : activeTrip.pickupLocation)
@@ -443,7 +461,13 @@ const DriverTrips = () => {
           {pagedTrips.map(trip => {
             const departureTime = new Date(trip.vehicleTrip?.departureTime).getTime();
             const startWindowOpensAt = departureTime - tripStartWindowMinutes * 60 * 1000;
-            const canStartTrip = Number.isFinite(departureTime) && clockNow >= startWindowOpensAt;
+            const isIntercitySchedule = trip.isVehicleTrip && trip.rideType === 'intercity';
+            const isPastScheduledDay = isIntercitySchedule
+              && Number.isFinite(departureTime)
+              && getAddisAbabaDateKey(new Date(departureTime)) < getAddisAbabaDateKey(new Date(clockNow));
+            const canStartTrip = Number.isFinite(departureTime)
+              && clockNow >= startWindowOpensAt
+              && !isPastScheduledDay;
             const minutesUntilStart = Number.isFinite(departureTime)
               ? Math.max(0, Math.ceil((startWindowOpensAt - clockNow) / 60000))
               : null;
@@ -480,6 +504,9 @@ const DriverTrips = () => {
                 <span className={`status-badge ${trip.status}`}>
                   {formatTripStatus(trip.status)}
                 </span>
+                {isPastScheduledDay && ['scheduled', 'boarding'].includes(trip.status) && (
+                  <span className="status-badge overdue">Overdue</span>
+                )}
                 <div className="driver-trip-actions">
                   <button
                     className="driver-chat-btn"
@@ -510,20 +537,23 @@ const DriverTrips = () => {
                   </button>
                 </div>
               </div>
-              {trip.isVehicleTrip && trip.rideType === 'intercity' && trip.status === 'scheduled' && (
+              {isPastScheduledDay && ['scheduled', 'boarding'].includes(trip.status) ? (
+                <p className="driver-intercity-trip-guidance driver-intercity-trip-guidance--overdue" role="status">
+                  The scheduled departure day has passed. This trip is overdue and cannot be started; await passenger refund requests and admin review.
+                </p>
+              ) : trip.isVehicleTrip && trip.rideType === 'intercity' && trip.status === 'scheduled' ? (
                 <p className="driver-intercity-trip-guidance">
                   Scan and check in a passenger ticket to open boarding. The trip can start{' '}
                   {tripStartWindowMinutes === 0
                     ? 'at or after departure.'
                     : `within ${tripStartWindowMinutes} minutes of departure.`}
                 </p>
-              )}
-              {trip.isVehicleTrip && trip.rideType === 'intercity' && trip.status === 'boarding' && !canStartTrip && (
+              ) : trip.isVehicleTrip && trip.rideType === 'intercity' && trip.status === 'boarding' && !canStartTrip ? (
                 <p className="driver-intercity-trip-guidance">
                   Starting opens {tripStartWindowMinutes === 0 ? 'at departure' : `${tripStartWindowMinutes} minutes before departure`}
                   {minutesUntilStart !== null ? ` (about ${minutesUntilStart} min from now)` : '.'}.
                 </p>
-              )}
+              ) : null}
               {ACTIVE_STATUSES.includes(trip.status) && (
                 <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 10, background: 'var(--bg-secondary)', color: 'var(--text-secondary)', fontSize: 13 }}>
                   <strong style={{ color: 'var(--primary)' }}>{getNextStep(trip.status)}</strong>
@@ -585,6 +615,7 @@ const DriverTrips = () => {
           driverName={`${chatTrip.passenger?.firstName || ''} ${chatTrip.passenger?.lastName || ''}`.trim() || 'Passenger'}
           socket={socket}
           role="driver"
+          isVehicleTrip={Boolean(chatTrip.isVehicleTrip)}
           tripStatus={chatTrip.status}
           route={
             (chatTrip.pickup?.address || chatTrip.pickupLocation?.address) &&

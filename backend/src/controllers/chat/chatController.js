@@ -1,17 +1,41 @@
 const Trip = require('../../models/Trip');
+const VehicleTrip = require('../../models/VehicleTrip');
+const RideRequest = require('../../models/RideRequest');
 const ChatMessage = require('../../models/ChatMessage');
 const ChatRead = require('../../models/ChatRead');
 const { asyncHandler } = require('../../middleware/errorHandler');
 
 const findParticipantTrip = async (tripId, userId) => {
   const trip = await Trip.findById(tripId).populate('driver', 'user').lean();
-  if (!trip) return null;
+  if (trip) {
+    const driverUserId = trip.driver?.user?.toString();
+    const isPassenger = trip.passenger?.toString() === userId;
+    const isDriver = driverUserId === userId;
+    return isPassenger || isDriver
+      ? { ...trip, chatParticipantUserIds: [trip.passenger?.toString(), driverUserId].filter(Boolean) }
+      : null;
+  }
 
-  const driverUserId = trip.driver?.user?.toString();
-  const isPassenger = trip.passenger?.toString() === userId;
+  const vehicleTrip = await VehicleTrip.findOne({ _id: tripId, rideType: 'intercity' }).lean();
+  if (!vehicleTrip) return null;
+
+  const driverUserId = vehicleTrip.driver?.toString();
   const isDriver = driverUserId === userId;
+  const passengerBooking = await RideRequest.exists({
+    vehicleTrip: vehicleTrip._id,
+    passenger: userId,
+    bookingStatus: { $in: ['reserved', 'confirmed', 'checked_in'] }
+  });
+  if (!isDriver && !passengerBooking) return null;
 
-  return isPassenger || isDriver ? trip : null;
+  const passengerBookings = await RideRequest.find({
+    vehicleTrip: vehicleTrip._id,
+    bookingStatus: { $in: ['reserved', 'confirmed', 'checked_in'] }
+  }).distinct('passenger');
+  return {
+    ...vehicleTrip,
+    chatParticipantUserIds: [...new Set([driverUserId, ...passengerBookings.map(String)].filter(Boolean))]
+  };
 };
 
 exports.getMessages = asyncHandler(async (req, res) => {
@@ -44,7 +68,7 @@ exports.getMessages = asyncHandler(async (req, res) => {
 
 const emitChatUpdate = async (event, message) => {
   try {
-    const trip = await Trip.findById(message.trip).populate('driver', 'user').lean();
+    const trip = await findParticipantTrip(message.trip.toString(), message.sender.toString());
     if (!trip) return;
     const { getIO } = require('../../sockets/socketManager');
     const io = getIO();
@@ -58,10 +82,7 @@ const emitChatUpdate = async (event, message) => {
       deleted: Boolean(message.deleted),
       timestamp: message.createdAt
     };
-    const driverUserId = trip.driver?.user?.toString();
-    const passengerUserId = trip.passenger?.toString();
-    if (driverUserId) io.to(`user_${driverUserId}`).emit(event, payload);
-    if (passengerUserId) io.to(`user_${passengerUserId}`).emit(event, payload);
+    trip.chatParticipantUserIds.forEach(userId => io.to(`user_${userId}`).emit(event, payload));
   } catch (socketError) {
     // Socket layer is optional; polling will pick up the change.
   }
@@ -164,17 +185,13 @@ exports.sendMessage = asyncHandler(async (req, res) => {
     timestamp: message.createdAt ? new Date(message.createdAt).toISOString() : new Date().toISOString()
   };
 
-  const driverUserId = trip.driver?.user?.toString();
-  const passengerUserId = trip.passenger?.toString();
-  const fromId = req.user._id.toString();
-  const toDriver = driverUserId && driverUserId !== fromId;
-  const toPassenger = passengerUserId && passengerUserId !== fromId;
-
   try {
     const { getIO } = require('../../sockets/socketManager');
     const io = getIO();
-    if (toDriver) io.to(`user_${driverUserId}`).emit('trip_message', payload);
-    if (toPassenger) io.to(`user_${passengerUserId}`).emit('chat_message', payload);
+    const event = req.user.role === 'driver' ? 'trip_message' : 'chat_message';
+    trip.chatParticipantUserIds
+      .filter(userId => userId !== req.user._id.toString())
+      .forEach(userId => io.to(`user_${userId}`).emit(event, payload));
   } catch (socketError) {
     // Socket layer is optional; the message is already persisted for REST polling.
   }

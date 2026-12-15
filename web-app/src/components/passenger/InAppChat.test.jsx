@@ -67,4 +67,47 @@ describe('InAppChat message alignment', () => {
 
     view.cleanup();
   });
+
+  test('uses the REST chat API for scheduled vehicle trips even when the socket is connected', async () => {
+    const socket = { connected: true, on: jest.fn(), off: jest.fn(), emit: jest.fn() };
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    chatAPI.getMessages.mockResolvedValue({ data: { messages: [] } });
+    chatAPI.sendMessage.mockResolvedValue({
+      data: { message: { id: 'new-message', senderRole: 'driver', text: 'At the terminal' } }
+    });
+
+    await act(async () => {
+      root.render(
+        <InAppChat
+          isOpen
+          tripId="vehicle-trip-id"
+          driverName="Passenger"
+          socket={socket}
+          role="driver"
+          isVehicleTrip
+        />
+      );
+      await Promise.resolve();
+    });
+
+    const input = container.querySelector('.chat-input-row input');
+    await act(async () => {
+      const valueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      valueSetter.call(input, 'At the terminal');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    await act(async () => {
+      container.querySelector('.send-btn').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+    });
+
+    expect(chatAPI.sendMessage).toHaveBeenCalledWith('vehicle-trip-id', 'At the terminal');
+    expect(socket.emit).not.toHaveBeenCalled();
+
+    act(() => root.unmount());
+    container.remove();
+  });
 });

@@ -86,6 +86,20 @@ function getEthiopianDateRange(date) {
   };
 }
 
+function getAddisAbabaDateKey(date) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Africa/Addis_Ababa',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(date);
+  const values = parts.reduce((result, { type, value }) => {
+    result[type] = value;
+    return result;
+  }, {});
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
 const getEligibleIntercityVehicle = async (vehicleId) => {
   if (!mongoose.isValidObjectId(vehicleId)) {
     throw Object.assign(new Error('Select a valid registered vehicle'), { statusCode: 400 });
@@ -1391,6 +1405,11 @@ exports.startScheduledTrip = asyncHandler(async (req, res) => {
       error: trip.status === 'scheduled'
         ? 'Scan and check in a passenger ticket before starting this trip'
         : `Trip cannot start while its status is ${trip.status}`
+    });
+  }
+  if (getAddisAbabaDateKey(trip.departureTime) < getAddisAbabaDateKey(new Date())) {
+    return res.status(409).json({
+      error: 'The scheduled departure day has passed; this trip is overdue and cannot be started'
     });
   }
   const settings = await PlatformSettings.findOne({ isActive: true })

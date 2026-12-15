@@ -1069,6 +1069,10 @@
   background: #fef2f2;
   color: #dc2626;
 }
+.status-badge.overdue {
+  background: #fff7ed;
+  color: #c2410c;
+}
 .status-badge.in_progress,
 .status-badge.ongoing {
   background: #dbeafe;
@@ -1102,6 +1106,12 @@
   color: var(--text-secondary);
   font-size: 13px;
   line-height: 1.5;
+}
+
+.driver-intercity-trip-guidance--overdue {
+  border-color: #fed7aa;
+  background: #fff7ed;
+  color: #9a3412;
 }
 
 .driver-trip-meta .driver-chat-btn:disabled {
