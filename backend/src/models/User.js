@@ -235,6 +235,25 @@ const userSchema = new mongoose.Schema({
     trim: true,
     default: null
   },
+  pendingProfileUpdate: {
+    firstName: String,
+    lastName: String,
+    email: String,
+    nationalId: String,
+    status: {
+      type: String,
+      enum: ['pending', 'approved', 'rejected'],
+      default: 'pending'
+    },
+    requestedAt: Date,
+    reviewedAt: Date,
+    reviewedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null
+    },
+    rejectionReason: String
+  },
   refreshToken: {
     type: String,
     select: false

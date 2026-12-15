@@ -9,6 +9,7 @@ router.get('/users', protect, authorize('admin'), adminController.getAllUsers);
 router.put('/users/:userId/suspend', protect, authorize('admin'), adminController.suspendUser);
 router.put('/users/:userId/reactivate', protect, authorize('admin'), adminController.reactivateUser);
 router.put('/users/:userId/verify', protect, authorize('admin'), adminController.verifyUser);
+router.put('/users/:userId/profile-review', protect, authorize('admin'), adminController.reviewPassengerProfile);
 router.delete('/users/:userId', protect, authorize('admin'), adminController.deleteUser);
 router.post('/users/delete-unverified', protect, authorize('admin'), adminController.deleteUnverifiedUsers);
 router.get('/drivers', protect, authorize('admin'), adminController.getAllDrivers);

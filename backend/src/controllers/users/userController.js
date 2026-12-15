@@ -28,6 +28,39 @@ exports.updateProfile = asyncHandler(async (req, res) => {
   res.json({ user });
 });
 
+exports.updateFavoriteLocations = asyncHandler(async (req, res) => {
+  const { favoriteLocations } = req.body;
+  if (!Array.isArray(favoriteLocations)) {
+    return res.status(400).json({ error: 'favoriteLocations must be an array' });
+  }
+
+  const sanitizedLocations = favoriteLocations.map(location => {
+    const coordinates = location?.location?.coordinates;
+    const validCoordinates = Array.isArray(coordinates)
+      && coordinates.length === 2
+      && coordinates.every(Number.isFinite);
+
+    return {
+      name: String(location?.name || '').trim(),
+      address: String(location?.address || location?.name || '').trim(),
+      type: ['home', 'work', 'school', 'other'].includes(location?.type)
+        ? location.type
+        : 'other',
+      location: validCoordinates
+        ? { type: 'Point', coordinates }
+        : undefined
+    };
+  }).filter(location => location.name);
+
+  const user = await User.findByIdAndUpdate(
+    req.user._id,
+    { favoriteLocations: sanitizedLocations },
+    { new: true, runValidators: true }
+  );
+
+  res.json({ favoriteLocations: user.favoriteLocations });
+});
+
 exports.updateLocation = asyncHandler(async (req, res) => {
   const { coordinates } = req.body;
 

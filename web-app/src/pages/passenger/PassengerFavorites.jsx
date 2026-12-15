@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { FaStar, FaMapMarkerAlt, FaPlus, FaTrash, FaHome, FaBuilding, FaSchool, FaEdit, FaSave, FaTimes, FaSearch } from 'react-icons/fa';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
-import { authAPI, placesAPI } from '../../services/api';
+import { authAPI, placesAPI, savedPlacesAPI } from '../../services/api';
 import { Card, Button, Input } from '../../components/common';
 import { EmptyStateIllustration } from '../../components/common/Backgrounds';
 import { useToast } from '../../components/common/Toast';
@@ -99,7 +99,7 @@ const PassengerFavorites = () => {
       };
       const updated = [...favorites, place];
       setFavorites(updated);
-      await authAPI.updateProfile({ favoriteLocations: updated });
+      await savedPlacesAPI.update(updated);
       setNewName('');
       setNewAddress('');
       setNewIcon('other');
@@ -119,7 +119,7 @@ const PassengerFavorites = () => {
     try {
       const updated = favorites.filter(f => f._id !== id);
       setFavorites(updated);
-      await authAPI.updateProfile({ favoriteLocations: updated });
+      await savedPlacesAPI.update(updated);
       toast.success('Favorite removed');
     } catch (err) {
       toast.error('Failed to remove favorite');
@@ -141,7 +141,7 @@ const PassengerFavorites = () => {
     try {
       const updated = favorites.map(f => f._id === editingId ? { ...f, name: editName, address: editAddress || editName } : f);
       setFavorites(updated);
-      await authAPI.updateProfile({ favoriteLocations: updated });
+      await savedPlacesAPI.update(updated);
       setEditingId(null);
       toast.success('Favorite updated');
     } catch (err) {

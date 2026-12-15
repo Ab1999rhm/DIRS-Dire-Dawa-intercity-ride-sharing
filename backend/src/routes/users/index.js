@@ -6,6 +6,7 @@ const { protect } = require('../../middleware/auth');
 
 router.get('/:id', protect, userController.getUserById);
 router.put('/profile', protect, userController.updateProfile);
+router.put('/favorite-locations', protect, userController.updateFavoriteLocations);
 router.put('/location', protect, userController.updateLocation);
 router.post('/emergency-contacts', protect, userController.addEmergencyContact);
 router.delete('/emergency-contacts/:contactId', protect, userController.removeEmergencyContact);

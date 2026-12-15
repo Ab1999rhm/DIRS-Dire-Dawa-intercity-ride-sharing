@@ -1261,6 +1261,7 @@ box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
 
 .passenger-dashboard-page .passenger-actions-grid {
 gap: 12px;
+grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .passenger-dashboard-page .passenger-action-card {
@@ -1299,6 +1300,120 @@ background: #15324b;
 [data-theme="dark"] .passenger-dashboard-page .passenger-action-card {
 border-color: #2a2a4a;
 background: #16213e;
+}
+
+/* Passenger trip detail — operational, readable trip workspace */
+.passenger-trip-detail-page {
+  max-width: 680px;
+  padding: 24px 20px 112px;
+  background:
+    radial-gradient(circle at 100% 0, rgba(15, 118, 110, 0.07), transparent 34%),
+    var(--bg);
+}
+
+.passenger-trip-detail-page::before,
+.passenger-trip-detail-page::after {
+  display: none;
+}
+
+.passenger-trip-detail-page .passenger-header-row {
+  margin-bottom: 16px;
+}
+
+.passenger-trip-detail-page .passenger-booking-card {
+  border-radius: 16px;
+  border-color: var(--border-light);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.055);
+}
+
+.passenger-trip-detail-page .trip-detail-route-card {
+  padding: 16px !important;
+  border-left: 4px solid #0f766e;
+}
+
+.passenger-trip-detail-page .trip-detail-map-card {
+  border: 1px solid var(--border-light);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.07);
+}
+
+.passenger-trip-detail-page .trip-detail-status-card {
+  background:
+    linear-gradient(135deg, rgba(15, 118, 110, 0.045), transparent 55%),
+    var(--card);
+}
+
+.passenger-trip-detail-page .trip-detail-driver-card {
+  border-top: 3px solid #0f766e;
+}
+
+.passenger-trip-detail-page .trip-detail-driver-card .driver-card {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.passenger-trip-detail-page .trip-detail-driver-card .driver-info h4 {
+  margin: 0 0 4px;
+  color: var(--text);
+  font-size: 15px;
+}
+
+.passenger-trip-detail-page .trip-detail-fare-card {
+  border-top: 3px solid #15324b;
+}
+
+.passenger-trip-detail-page .trip-detail-fare-card .fare-total {
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-light);
+}
+
+.passenger-trip-detail-page .trip-detail-payment-card {
+  border-left: 4px solid #0f766e;
+}
+
+.passenger-trip-detail-page .trip-detail-actions {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.passenger-trip-detail-page .trip-detail-actions .passenger-action-btn {
+  width: 100%;
+  min-height: 46px;
+  border: 1px solid var(--border-light);
+  border-radius: 11px;
+  box-shadow: none;
+  font-weight: 700;
+}
+
+.passenger-trip-detail-page .trip-detail-actions .passenger-action-btn:hover {
+  transform: none;
+  filter: brightness(0.97);
+}
+
+[data-theme="dark"] .passenger-trip-detail-page {
+  background: #151a26;
+}
+
+[data-theme="dark"] .passenger-trip-detail-page .passenger-booking-card {
+  border-color: #2a2a4a;
+  background: #16213e;
+}
+
+@media (max-width: 480px) {
+  .passenger-trip-detail-page {
+    padding: 16px 12px 104px;
+  }
+
+  .passenger-trip-detail-page .trip-detail-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .passenger-trip-detail-page .trip-detail-driver-card .driver-card {
+    grid-template-columns: 52px minmax(0, 1fr) auto;
+  }
 }
 
 @media (max-width: 480px) {

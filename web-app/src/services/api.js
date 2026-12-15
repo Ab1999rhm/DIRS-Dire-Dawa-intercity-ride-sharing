@@ -294,6 +294,7 @@ export const adminAPI = {
   suspendUser: (id, reason) => api.put(`/admin/users/${id}/suspend`, { reason }),
   reactivateUser: (id) => api.put(`/admin/users/${id}/reactivate`),
   verifyUser: (id) => api.put(`/admin/users/${id}/verify`),
+  reviewPassengerProfile: (id, decision, reason) => api.put(`/admin/users/${id}/profile-review`, { decision, reason }),
   deleteUser: (id) => api.delete(`/admin/users/${id}`),
   deleteUnverifiedUsers: (data) => api.post('/admin/users/delete-unverified', data),
   drivers: (params) => api.get('/admin/drivers', { params }),
@@ -716,8 +717,16 @@ export const publicSupportAPI = {
 
 // Saved places API (authenticated, uses favoriteLocations in User model)
 export const savedPlacesAPI = {
-  getAll: () => api.get('/auth/profile'),
-  update: (places) => api.put('/auth/profile', { favoriteLocations: places }),
+  getAll: () => api.get('/auth/me'),
+  update: async (places) => {
+    try {
+      return await api.put('/users/favorite-locations', { favoriteLocations: places });
+    } catch (error) {
+      if (error.response?.status !== 503) throw error;
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      return api.put('/users/favorite-locations', { favoriteLocations: places });
+    }
+  },
 };
 
 // Network status helper

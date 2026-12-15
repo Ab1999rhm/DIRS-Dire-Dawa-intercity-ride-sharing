@@ -1321,6 +1321,21 @@ exports.cancelBooking = asyncHandler(async (req, res) => {
     await session.endSession();
   }
   emitIntercitySeatUpdate(await VehicleTrip.findById(trip._id));
+  if (cancelledBooking.refundStatus === 'pending') {
+    const admins = await User.find({ role: 'admin' }).select('_id');
+    await Promise.all(admins.map(admin => createNotification(
+      admin._id,
+      'refund_pending',
+      'Intercity refund pending',
+      `A paid intercity booking was cancelled. Refund of ${refundAmount.toFixed(2)} ETB requires admin processing.`,
+      {
+        rideRequestId: cancelledBooking._id,
+        vehicleTripId: trip._id,
+        passengerId: req.user._id,
+        refundAmount
+      }
+    )));
+  }
   res.json({ bookingStatus: 'cancelled', refundAmount, refundPercent, refundStatus: cancelledBooking.refundStatus });
 });
 

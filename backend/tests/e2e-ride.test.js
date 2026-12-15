@@ -14,6 +14,7 @@ const Payment = require('../src/models/Payment');
 const SOSAlert = require('../src/models/SOSAlert');
 const Place = require('../src/models/Place');
 const RideRequest = require('../src/models/RideRequest');
+const VehicleTrip = require('../src/models/VehicleTrip');
 
 jest.setTimeout(30000);
 let mongod;
@@ -246,6 +247,108 @@ describe('Admin place deletion protection', () => {
       .query({ type: 'intra_city' });
     expect(publicPlacesResponse.statusCode).toBe(200);
     expect(publicPlacesResponse.body.places.some(item => item._id === place._id.toString())).toBe(false);
+  });
+});
+
+describe('Passenger saved places', () => {
+  it('updates favorite locations through the dedicated route without synthetic IDs', async () => {
+    const response = await request(app)
+      .put('/api/users/favorite-locations')
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({
+        favoriteLocations: [{
+          _id: '1234567890',
+          name: 'Office',
+          address: 'Dire Dawa University',
+          type: 'work',
+          location: {
+            type: 'Point',
+            coordinates: [41.8508, 9.6009]
+          }
+        }]
+      });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.favoriteLocations).toHaveLength(1);
+    expect(response.body.favoriteLocations[0].name).toBe('Office');
+    expect(response.body.favoriteLocations[0].location.coordinates).toEqual([41.8508, 9.6009]);
+  });
+});
+
+describe('Passenger profile change approval', () => {
+  it('stores a Fayda-verified change for admin review and applies it only after approval', async () => {
+    const submit = await request(app)
+      .put('/api/auth/profile')
+      .set('Authorization', `Bearer ${otherPassengerToken}`)
+      .send({
+        firstName: 'Reviewed',
+        lastName: 'Passenger',
+        email: 'reviewed@example.com',
+        faydaId: '1234567890123456'
+      });
+
+    expect(submit.statusCode).toBe(200);
+    expect(submit.body.user.firstName).toBe('Other');
+    expect(submit.body.user.pendingProfileUpdate.status).toBe('pending');
+    expect(submit.body.user.pendingProfileUpdate.nationalId).toBe('1234567890123456');
+
+    const approve = await request(app)
+      .put(`/api/admin/users/${otherPassengerUser._id}/profile-review`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ decision: 'approve' });
+
+    expect(approve.statusCode).toBe(200);
+    expect(approve.body.user.firstName).toBe('Reviewed');
+    expect(approve.body.user.email).toBe('reviewed@example.com');
+    expect(approve.body.user.nationalId).toBe('1234567890123456');
+    expect(approve.body.user.pendingProfileUpdate.status).toBe('approved');
+  });
+});
+
+describe('Passenger history', () => {
+  it('includes intercity bookings only when history explicitly requests them', async () => {
+    const vehicleTrip = await VehicleTrip.create({
+      vehicle: new mongoose.Types.ObjectId(),
+      driver: new mongoose.Types.ObjectId(),
+      rideType: 'intercity',
+      vehicleType: 'bus',
+      departureCity: 'Dire Dawa',
+      destinationCity: 'Harar',
+      departureTime: new Date(Date.now() + 2 * 60 * 60 * 1000),
+      capacity: 20,
+      farePerSeat: 300,
+      seats: [{ seatId: '1A', status: 'available' }]
+    });
+
+    const booking = await RideRequest.create({
+      passenger: otherPassengerUser._id,
+      rideType: 'intercity',
+      pickupLocation: {
+        address: 'Dire Dawa',
+        coordinates: { type: 'Point', coordinates: [41.8508, 9.6009] }
+      },
+      dropoffLocation: {
+        address: 'Harar',
+        coordinates: { type: 'Point', coordinates: [42.1189, 9.3099] }
+      },
+      estimatedFare: 300,
+      vehicleTrip: vehicleTrip._id,
+      bookingStatus: 'confirmed',
+      paymentStatus: 'completed'
+    });
+
+    const history = await request(app)
+      .get('/api/rides/passenger/trips')
+      .query({ includeIntercity: 'true' })
+      .set('Authorization', `Bearer ${otherPassengerToken}`);
+
+    expect(history.statusCode).toBe(200);
+    expect(history.body.intercityBookings.some(item => String(item._id) === String(booking._id))).toBe(true);
+
+    const home = await request(app)
+      .get('/api/rides/passenger/trips')
+      .set('Authorization', `Bearer ${otherPassengerToken}`);
+    expect(home.body.intercityBookings).toEqual([]);
   });
 });
 

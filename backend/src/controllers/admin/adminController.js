@@ -313,6 +313,51 @@ exports.getAllUsers = asyncHandler(async (req, res) => {
   res.json({ users, total, page: parseInt(page), pages: Math.ceil(total / limit) });
 });
 
+exports.reviewPassengerProfile = asyncHandler(async (req, res) => {
+  const { userId } = req.params;
+  const { decision, reason } = req.body;
+
+  if (!['approve', 'reject'].includes(decision)) {
+    return res.status(400).json({ error: 'Decision must be approve or reject' });
+  }
+
+  const user = await User.findById(userId);
+  if (!user || user.role !== 'passenger') {
+    return res.status(404).json({ error: 'Passenger not found' });
+  }
+  if (user.pendingProfileUpdate?.status !== 'pending') {
+    return res.status(409).json({ error: 'No pending profile change is available' });
+  }
+
+  const pending = user.pendingProfileUpdate;
+  if (decision === 'approve') {
+    user.firstName = pending.firstName;
+    user.lastName = pending.lastName;
+    user.email = pending.email;
+    user.nationalId = pending.nationalId;
+  }
+
+  user.pendingProfileUpdate.status = decision === 'approve' ? 'approved' : 'rejected';
+  user.pendingProfileUpdate.reviewedAt = new Date();
+  user.pendingProfileUpdate.reviewedBy = req.user._id;
+  user.pendingProfileUpdate.rejectionReason = decision === 'reject'
+    ? String(reason || '').trim()
+    : undefined;
+  await user.save();
+
+  await createNotification(
+    user._id,
+    'profile_change_review',
+    decision === 'approve' ? 'Profile change approved' : 'Profile change rejected',
+    decision === 'approve'
+      ? 'Your profile change was approved and is now visible on your account.'
+      : `Your profile change was rejected.${reason ? ` Reason: ${reason}` : ''}`,
+    { status: user.pendingProfileUpdate.status }
+  );
+
+  res.json({ message: `Profile change ${decision}d`, user });
+});
+
 exports.suspendUser = asyncHandler(async (req, res) => {
   const { userId } = req.params;
   const { reason } = req.body;

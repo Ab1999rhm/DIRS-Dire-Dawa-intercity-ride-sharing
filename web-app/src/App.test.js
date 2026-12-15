@@ -20,6 +20,7 @@ describe('Web App Smoke Tests', () => {
       dropoffLocation: { address: 'Harar' },
       vehicle: { plateNumber: 'DIR-3-A9999' },
       fare: { totalFare: 250 },
+      rideType: 'intra_city',
     };
     const passenger = { firstName: 'Abebe', lastName: 'Kebede' };
 
@@ -33,6 +34,8 @@ describe('Web App Smoke Tests', () => {
     expect(container.textContent).toContain('DIRS-883921');
     expect(container.textContent).toContain('Abebe Kebede');
     expect(container.textContent).toContain('250 ETB');
+    expect(container.textContent).toContain('Intra-City Digital Ticket');
+    expect(container.textContent).not.toContain('Intercity Boarding Ticket');
     expect(container.querySelector('svg.qr-code-svg')).not.toBeNull();
 
     act(() => {

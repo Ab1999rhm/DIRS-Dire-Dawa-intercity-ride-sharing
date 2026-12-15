@@ -7,7 +7,7 @@
   gap: 8px;
   min-height: 52px;
   padding: 6px 16px;
-  background: var(--bg, #f8fafc);
+  background: rgba(248, 250, 252, 0.92);
   border-bottom: 1px solid var(--border-light, #e2e8f0);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -21,18 +21,20 @@
   min-width: 40px;
   min-height: 40px;
   padding: 0 10px;
-  border: 1px solid var(--border, #e2e8f0);
-  border-radius: 12px;
-  background: var(--card, #fff);
-  color: var(--text, #0f172a);
+  border: 1px solid rgba(21, 50, 75, 0.14);
+  border-radius: 11px;
+  background: #fff;
+  color: #15324b;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.05);
   font: inherit;
   cursor: pointer;
 }
 
 .global-preferences__button:hover,
 .global-preferences__button:focus-visible {
-  border-color: var(--primary, #2563eb);
-  color: var(--primary, #2563eb);
+  border-color: #0f766e;
+  background: #f0fdfa;
+  color: #0f766e;
   outline: none;
 }
 
@@ -47,6 +49,16 @@
   white-space: nowrap;
 }
 
+.global-preferences__language-trigger {
+  min-width: 112px;
+  justify-content: flex-start;
+  padding: 0 12px;
+}
+
+.global-preferences__language-trigger svg {
+  color: #0f766e;
+}
+
 .global-preferences__menu {
   position: absolute;
   top: calc(100% + 8px);
@@ -54,8 +66,8 @@
   z-index: 45;
   min-width: 190px;
   padding: 6px;
-  border: 1px solid var(--border, #e2e8f0);
-  border-radius: 12px;
+  border: 1px solid rgba(21, 50, 75, 0.16);
+  border-radius: 14px;
   background: var(--card, #fff);
   box-shadow: var(--shadow-lg, 0 12px 30px rgba(15, 23, 42, 0.16));
 }
@@ -79,8 +91,31 @@
 
 .global-preferences__option:hover,
 .global-preferences__option.active {
-  background: var(--primary-50, #eff6ff);
-  color: var(--primary, #2563eb);
+  background: #f0fdfa;
+  color: #0f766e;
+}
+
+[data-theme="dark"] .global-preferences {
+  background: rgba(21, 26, 38, 0.94);
+  border-color: #2a2a4a;
+}
+
+[data-theme="dark"] .global-preferences__button {
+  border-color: #2a3a4d;
+  background: #16213e;
+  color: #e2e8f0;
+  box-shadow: none;
+}
+
+[data-theme="dark"] .global-preferences__menu {
+  border-color: #2a3a4d;
+  background: #16213e;
+}
+
+[data-theme="dark"] .global-preferences__option:hover,
+[data-theme="dark"] .global-preferences__option.active {
+  background: rgba(15, 118, 110, 0.18);
+  color: #86d5cd;
 }
 
 @media (max-width: 480px) {

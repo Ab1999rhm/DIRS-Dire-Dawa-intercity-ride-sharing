@@ -96,32 +96,80 @@ const TripManagement = () => {
       driverRating,
       disputeReason: trip.disputeIssue || trip.disputeReason || null,
     };
+
+    const normalizeIntercityBooking = (booking) => {
+      const passenger = booking.passenger || {};
+      const vehicleTrip = booking.vehicleTrip || {};
+      const statusMap = {
+        reserved: 'pending',
+        confirmed: 'pending',
+        checked_in: vehicleTrip.status === 'completed' ? 'completed' : 'in_progress',
+        cancelled: 'cancelled',
+        expired: 'cancelled',
+        refunded: 'completed'
+      };
+      return {
+        ...booking,
+        id: booking._id,
+        _id: booking._id,
+        rideType: 'intercity',
+        passengerName: `${passenger.firstName || ''} ${passenger.lastName || ''}`.trim() || 'Unknown Passenger',
+        driverName: 'Scheduled intercity driver',
+        from: booking.pickupLocation?.address || vehicleTrip.departureCity || 'Dire Dawa',
+        to: booking.dropoffLocation?.address || vehicleTrip.destinationCity || 'Destination',
+        fare: booking.finalFare || booking.estimatedFare || 0,
+        status: statusMap[booking.bookingStatus] || booking.status || 'pending',
+        duration: vehicleTrip.departureTime
+          ? new Date(vehicleTrip.departureTime).toLocaleString()
+          : 'Scheduled',
+        distance: 0,
+        vehicleType: vehicleTrip.vehicleType || 'Intercity',
+        vehicleName: booking.selectedSeats?.length
+          ? `Seats ${booking.selectedSeats.join(', ')}`
+          : 'Intercity vehicle',
+        refundStatus: booking.refundStatus || 'none',
+        refundAmount: booking.refundAmount || 0,
+        bookingCode: booking.bookingCode || '',
+        driverRating: null
+      };
+    };
   };
 
   const fetchTrips = async () => {
     try {
-      const res = await adminAPI.trips();
-      const data = res.data;
-      const raw = Array.isArray(data) ? data : (data?.trips || data?.data || []);
-      setTrips(raw.map(normalizeTrip));
-      setLoading(false);
-    } catch (err) {
-      console.error('Failed to fetch trips:', err);
+      const [tripsRes, intercityRes] = await Promise.allSettled([
+        adminAPI.trips(),
+        adminAPI.intercityBookings()
+      ]);
+      const data = tripsRes.status === 'fulfilled' ? tripsRes.value.data : {};
+      const rawTrips = Array.isArray(data) ? data : (data?.trips || data?.data || []);
+      const intercityBookings = intercityRes.status === 'fulfilled'
+        ? (intercityRes.value.data?.bookings || [])
+        : [];
       setTrips([
-        { id: 1, driverName: 'Ahmed Ali', passengerName: 'Sara Tesfaye', from: 'Bole', to: 'Megenagna', distance: 8.5, duration: '25 min', fare: 150, status: 'completed', vehicleType: 'Toyota Corolla', driverRating: 4.8 },
-        { id: 2, driverName: 'Mohammed Hussein', passengerName: 'Bekele Alemu', from: 'Kazanchis', to: 'Piassa', distance: 5.2, duration: '18 min', fare: 120, status: 'in_progress', vehicleType: 'Hyundai Accent', driverRating: 4.5 },
-        { id: 3, driverName: 'Kedir Jemal', passengerName: 'Helen Mengistu', from: 'Megenagna', to: 'Bole', distance: 8.5, duration: '22 min', fare: 145, status: 'disputed', vehicleType: 'Nissan Sunny', driverRating: 4.9, disputeReason: 'Route deviation' },
-        { id: 4, driverName: 'Dawit Abate', passengerName: 'Dawit Kebede', from: 'Piassa', to: 'Kazanchis', distance: 5.2, duration: '15 min', fare: 115, status: 'completed', vehicleType: 'Toyota Vitz', driverRating: 4.6 },
-        { id: 5, driverName: 'Yohannes Tesfaye', passengerName: 'Kalkidan Zewde', from: 'Bole', to: 'Airport', distance: 12.0, duration: '35 min', fare: 220, status: 'cancelled', vehicleType: 'Hyundai i20', driverRating: 4.7 },
-        { id: 6, driverName: 'Ahmed Ali', passengerName: 'Yosef Tadesse', from: 'Megenagna', to: 'Bole', distance: 8.5, duration: '20 min', fare: 150, status: 'in_progress', vehicleType: 'Toyota Corolla', driverRating: 4.8 },
+        ...rawTrips.map(normalizeTrip),
+        ...intercityBookings.map(normalizeIntercityBooking)
       ]);
       setLoading(false);
+      if (tripsRes.status === 'rejected' || intercityRes.status === 'rejected') {
+        toast.error('Some trip data could not be loaded. Refresh to retry.');
+      }
+    } catch (err) {
+      console.error('Failed to fetch trips:', err);
+      setTrips([]);
+      setLoading(false);
+      toast.error('Failed to load trip management data');
     }
   };
 
-  const handleViewTripDetails = async (tripId) => {
+  const handleViewTripDetails = async (tripOrId) => {
+    if (typeof tripOrId === 'object') {
+      setSelectedTrip(tripOrId);
+      setShowTripDetailModal(true);
+      return;
+    }
     try {
-      const res = await adminAPI.getTripDetails(tripId);
+      const res = await adminAPI.getTripDetails(tripOrId);
       setSelectedTrip(normalizeTrip(res.data?.trip || res.data));
       setShowTripDetailModal(true);
     } catch (err) {
@@ -225,6 +273,23 @@ const TripManagement = () => {
   };
 
   const handleProcessRefund = async () => {
+    if (selectedTrip.rideType === 'intercity') {
+      if (!refundReason.trim()) {
+        toast.error('Enter a refund reason');
+        return;
+      }
+      try {
+        const response = await adminAPI.processIntercityRefund(selectedTrip.id, { reason: refundReason.trim() });
+        toast.success(response.data?.message || 'Intercity refund processed');
+        setShowRefundModal(false);
+        setRefundReason('');
+        fetchTrips();
+      } catch (err) {
+        toast.error(err.response?.data?.error || err.response?.data?.message || 'Failed to process intercity refund');
+      }
+      return;
+    }
+
     const parsedAmount = Number(refundAmount);
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || !refundReason.trim()) {
       toast.error('Enter a positive refund amount and a reason');
@@ -427,14 +492,20 @@ const TripManagement = () => {
               <span><FaCar style={{ color: '#3b82f6', marginRight: 4 }} />{trip.vehicleType}</span>
               <span>{trip.distance} km</span>
               <span style={{ fontWeight: 700, color: '#10b981' }}>ETB {trip.fare?.totalFare || trip.fare || 0}</span>
+              {trip.refundStatus === 'pending' && (
+                <span style={{ color: '#b45309', fontWeight: 700 }}>
+                  <FaHandHoldingUsd style={{ marginRight: 4 }} />Refund pending: ETB {trip.refundAmount || 0}
+                </span>
+              )}
               {trip.disputeReason && <span style={{ color: '#ef4444' }}><FaExclamationTriangle style={{ marginRight: 4 }} />{trip.disputeReason}</span>}
             </div>
 
             {/* Bottom row: Action Buttons */}
             <div className="trip-action-btns" style={{ gap: 6, flexWrap: 'wrap' }} onClick={e => e.stopPropagation()}>
-              <button className="driver-action-btn driver-btn-view" onClick={() => handleViewTripDetails(trip._id || trip.id)} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#3b82f6', color: 'white', fontWeight: 600 }}><FaEye style={{ fontSize: 10 }} /> View</button>
+              <button className="driver-action-btn driver-btn-view" onClick={() => handleViewTripDetails(trip)} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#3b82f6', color: 'white', fontWeight: 600 }}><FaEye style={{ fontSize: 10 }} /> View</button>
               {['driver_arriving', 'driver_arrived'].includes(trip.status) && <button className="driver-action-btn driver-btn-view" onClick={() => { setSelectedTrip(trip); setShowFareAdjustmentModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#8b5cf6', color: 'white', fontWeight: 600 }}><FaEdit style={{ fontSize: 10 }} /> Fare</button>}
               {trip.status === 'completed' && <button className="driver-action-btn driver-btn-reactivate" onClick={() => { setSelectedTrip(trip); setShowRefundModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#10b981', color: 'white', fontWeight: 600 }}><FaHandHoldingUsd style={{ fontSize: 10 }} /> Refund</button>}
+              {trip.refundStatus === 'pending' && <button className="driver-action-btn driver-btn-reactivate" onClick={() => { setSelectedTrip(trip); setRefundAmount(String(trip.refundAmount || '')); setShowRefundModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#d97706', color: 'white', fontWeight: 600 }}><FaHandHoldingUsd style={{ fontSize: 10 }} /> Process Refund</button>}
               {trip.status === 'in_progress' && <button className="driver-action-btn driver-btn-reactivate" onClick={handleCompleteTrip} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#10b981', color: 'white', fontWeight: 600 }}><FaCheckCircle style={{ fontSize: 10 }} /> Complete</button>}
               {trip.status === 'in_progress' && <button className="driver-action-btn driver-btn-ban" onClick={() => { setSelectedTrip(trip); setShowCancelModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#ef4444', color: 'white', fontWeight: 600 }}><FaBan style={{ fontSize: 10 }} /> Cancel</button>}
               {trip.status === 'in_progress' && <button className="driver-action-btn driver-btn-view" onClick={() => { setSelectedTrip(trip); setShowReassignModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#8b5cf6', color: 'white', fontWeight: 600 }}><FaExchangeAlt style={{ fontSize: 10 }} /> Reassign</button>}
@@ -492,6 +563,14 @@ const TripManagement = () => {
                 <span className="detail-key">{t('admin.status')}</span>
                 <span className="detail-val">{selectedTrip.status}</span>
               </div>
+              {selectedTrip.refundStatus === 'pending' && (
+                <div className="detail-row">
+                  <span className="detail-key">Refund status</span>
+                  <span className="detail-val" style={{ color: '#b45309', fontWeight: 700 }}>
+                    Pending admin processing — ETB {selectedTrip.refundAmount || 0}
+                  </span>
+                </div>
+              )}
               <div className="detail-row">
                 <span className="detail-key">{t('admin.vehicleType')}</span>
                 <span className="detail-val">{selectedTrip.vehicleType}</span>
@@ -777,6 +856,12 @@ const TripManagement = () => {
                 <span className="detail-key">{t('admin.originalFare')}</span>
                 <span className="detail-val">ETB {selectedTrip.fare || selectedTrip.fare?.totalFare || 0}</span>
               </div>
+              {selectedTrip.rideType === 'intercity' && (
+                <div className="detail-row">
+                  <span className="detail-key">Refund amount</span>
+                  <span className="detail-val">ETB {selectedTrip.refundAmount || 0}</span>
+                </div>
+              )}
               <p>This credits the passenger's DIRS wallet. It does not reverse a payment through the original provider.</p>
               <div style={{ marginTop: 16 }}>
                 <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 8, display: 'block' }}>

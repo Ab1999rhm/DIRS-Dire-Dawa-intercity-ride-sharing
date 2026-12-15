@@ -60,13 +60,38 @@ const PassengerHistory = () => {
   const fetchHistory = async () => {
     setLoading(true);
     try {
-      const params = { limit, page };
-      if (statusFilter !== 'all') params.status = statusFilter;
+      const params = { limit, page, includeIntercity: 'true' };
       const res = await ridesAPI.passengerTrips(params);
       const responseData = res.data;
-      const tripsData = Array.isArray(responseData)
+      const standardTrips = Array.isArray(responseData)
         ? responseData
         : (responseData?.trips || []);
+      const intercityBookings = responseData?.intercityBookings || [];
+      const normalizedIntercityBookings = intercityBookings.map(booking => {
+        const vehicleTrip = booking.vehicleTrip || {};
+        const status = ['cancelled', 'expired'].includes(booking.bookingStatus)
+          ? 'cancelled'
+          : vehicleTrip.status === 'completed'
+            ? 'completed'
+            : ['reserved', 'confirmed', 'checked_in'].includes(booking.bookingStatus)
+              ? 'active'
+              : 'pending';
+        return {
+          ...booking,
+          _id: booking._id,
+          rideType: 'intercity',
+          status,
+          pickupLocation: booking.pickupLocation || { address: vehicleTrip.departureCity || 'Dire Dawa' },
+          dropoffLocation: booking.dropoffLocation || { address: vehicleTrip.destinationCity || 'Destination' },
+          fare: { totalFare: booking.finalFare || booking.estimatedFare || 0 },
+          vehicleType: vehicleTrip.vehicleType || 'Intercity',
+          actualDuration: booking.checkedInAt && vehicleTrip.estimatedArrivalTime
+            ? Math.max(0, Math.round((new Date(vehicleTrip.estimatedArrivalTime) - new Date(booking.checkedInAt)) / 60000))
+            : null
+        };
+      });
+      const tripsData = [...standardTrips, ...normalizedIntercityBookings]
+        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
       setTrips(tripsData);
       const totalPagesFromApi = Number(responseData?.pages);
       const totalFromApi = Number(responseData?.total);
@@ -92,6 +117,13 @@ const PassengerHistory = () => {
       trip.dropoffLocation?.address?.toLowerCase().includes(searchQuery.toLowerCase());
 
     if (!matchesSearch) return false;
+
+    if (statusFilter !== 'all') {
+      const matchesStatus = statusFilter === 'active'
+        ? trip.status === 'active' || ['driver_arriving', 'driver_arrived', 'in_progress'].includes(trip.status)
+        : trip.status === statusFilter;
+      if (!matchesStatus) return false;
+    }
 
     const tripDate = new Date(trip.createdAt);
     if (fromDate) {

@@ -1297,6 +1297,13 @@ describe('intercity booking settlement', () => {
     expect(cancellation.body.refundStatus).toBe('pending');
     expect((await VehicleTrip.findById(tripId)).escrowAmount).toBe(800);
 
+    const adminNotification = await Notification.findOne({
+      recipient: admin._id,
+      type: 'refund_pending'
+    });
+    expect(adminNotification).toBeTruthy();
+    expect(adminNotification.data.rideRequestId.toString()).toBe(bookingId.toString());
+
     const refund = await request(app)
       .post(`/api/admin/intercity/bookings/${bookingId}/refund`)
       .set('Authorization', `Bearer ${adminToken}`)

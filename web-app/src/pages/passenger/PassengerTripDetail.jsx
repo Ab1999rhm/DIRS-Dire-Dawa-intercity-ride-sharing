@@ -675,7 +675,7 @@ Driver rating: ${driverRating ? `${driverRating.toFixed(1)}/5` : 'No ratings yet
   const mapCenter = liveDriverCoords || pickupCoords || dropoffCoords || [9.6009, 41.8508];
 
   return (
-    <div className="passenger-page">
+    <div className="passenger-page passenger-trip-detail-page">
       {/* Header */}
       <div className="passenger-header-row">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -692,7 +692,7 @@ Driver rating: ${driverRating ? `${driverRating.toFixed(1)}/5` : 'No ratings yet
       </div>
 
       {/* Pickup/Dropoff Header Card */}
-      <div className="passenger-booking-card" style={{ padding: '12px 14px' }}>
+      <div className="passenger-booking-card trip-detail-route-card" style={{ padding: '12px 14px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
           <div style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--secondary)', flexShrink: 0 }}></div>
           <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)' }}>{pickup}</span>
@@ -705,7 +705,7 @@ Driver rating: ${driverRating ? `${driverRating.toFixed(1)}/5` : 'No ratings yet
       </div>
 
       {/* Map Area with FlexibleMap */}
-      <div className="passenger-booking-card" style={{ padding: 0, overflow: 'hidden', height: 320, borderRadius: 16 }}>
+      <div className="passenger-booking-card trip-detail-map-card" style={{ padding: 0, overflow: 'hidden', height: 320, borderRadius: 16 }}>
         <FlexibleMap
           center={mapCenter}
           zoom={14}
@@ -788,7 +788,7 @@ Driver rating: ${driverRating ? `${driverRating.toFixed(1)}/5` : 'No ratings yet
       )}
 
       {/* Status Timeline */}
-      <div className="passenger-booking-card" style={{ marginTop: 12 }}>
+      <div className="passenger-booking-card trip-detail-status-card" style={{ marginTop: 12 }}>
         <h3 className="passenger-subsection" style={{ marginTop: 0 }}>{t('passenger.tripStatus')}</h3>
         <div style={{ display: 'flex', justifyContent: 'space-between', position: 'relative', padding: '0 8px' }}>
           {/* Progress line */}
@@ -826,7 +826,7 @@ Driver rating: ${driverRating ? `${driverRating.toFixed(1)}/5` : 'No ratings yet
 
       {/* Driver Info Card */}
       {driver._id && (
-        <div className="passenger-booking-card" style={{ marginTop: 12 }}>
+        <div className="passenger-booking-card trip-detail-driver-card" style={{ marginTop: 12 }}>
           <h3 className="passenger-subsection" style={{ marginTop: 0 }}>{t('passenger.driverInfo')}</h3>
           <div className="driver-card" style={{ border: 'none', padding: 0, margin: 0, background: 'transparent' }}>
             {driver.profilePhoto ? (
@@ -853,7 +853,7 @@ Driver rating: ${driverRating ? `${driverRating.toFixed(1)}/5` : 'No ratings yet
       )}
 
       {/* Fare Breakdown */}
-      <div className="passenger-booking-card" style={{ marginTop: 12 }}>
+      <div className="passenger-booking-card trip-detail-fare-card" style={{ marginTop: 12 }}>
         <h3 className="passenger-subsection" style={{ marginTop: 0 }}>{t('passenger.fareBreakdown')}</h3>
         <div className="fare-summary" style={{ background: 'transparent', padding: 0 }}>
           {fare.baseFare !== undefined && (
@@ -879,7 +879,7 @@ Driver rating: ${driverRating ? `${driverRating.toFixed(1)}/5` : 'No ratings yet
       </div>
 
       {trip.status === 'completed' && (
-        <div className="passenger-booking-card" style={{
+        <div className="passenger-booking-card trip-detail-payment-card" style={{
           marginTop: 12,
           border: `1px solid ${paymentIsComplete ? '#86efac' : 'var(--border-light)'}`,
           color: paymentIsComplete ? '#15803d' : 'var(--text-secondary)'
@@ -1071,7 +1071,7 @@ Driver rating: ${driverRating ? `${driverRating.toFixed(1)}/5` : 'No ratings yet
       )}
 
       {/* Action Buttons */}
-      <div style={{ display: 'flex', gap: 10, marginTop: 16, flexWrap: 'wrap' }}>
+      <div className="trip-detail-actions" style={{ display: 'flex', gap: 10, marginTop: 16, flexWrap: 'wrap' }}>
         <button type="button" className="passenger-action-btn" onClick={() => setShowChat(true)} style={{ flex: 1, background: '#2563eb', color: 'white' }}>
           <FaComments /> Chat with Driver
         </button>

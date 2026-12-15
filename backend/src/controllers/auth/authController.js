@@ -6,6 +6,7 @@ const { generateTokens, verifyRefreshToken } = require('../../services/tokenServ
 const { generateOTP, sendOTP: sendOTPSms, sendEmailOTP } = require('../../services/smsService');
 const logger = require('../../config/logger');
 const { asyncHandler } = require('../../middleware/errorHandler');
+const { createNotification } = require('../../services/notificationService');
 
 const MAX_OTP_ATTEMPTS = 5;
 
@@ -450,7 +451,41 @@ exports.getMe = asyncHandler(async (req, res) => {
 exports.updateProfile = asyncHandler(async (req, res) => {
   const { firstName, lastName, email, preferredLanguage, emergencyContacts, favoriteLocations, favorites, preferences, paymentMethod, withdrawalAccount, withdrawalAccounts, settings } = req.body;
 
-  const updateData = { firstName, lastName, email, preferredLanguage, emergencyContacts, favoriteLocations, favorites };
+  const updateData = { preferredLanguage, emergencyContacts, favoriteLocations, favorites };
+  const profileFieldsProvided = ['firstName', 'lastName', 'email']
+    .some(field => Object.prototype.hasOwnProperty.call(req.body, field));
+
+  if (req.user.role === 'passenger' && profileFieldsProvided) {
+    const faydaId = String(req.body.faydaId || '').trim();
+    if (!/^\d{16}$/.test(faydaId)) {
+      return res.status(400).json({ error: 'A valid 16-digit Fayda ID is required to change profile information.' });
+    }
+
+    const currentUser = await User.findById(req.user._id);
+    if (!currentUser) return res.status(404).json({ error: 'User not found' });
+
+    updateData.pendingProfileUpdate = {
+      firstName: firstName ?? currentUser.firstName,
+      lastName: lastName ?? currentUser.lastName,
+      email: email ?? currentUser.email,
+      nationalId: faydaId,
+      status: 'pending',
+      requestedAt: new Date()
+    };
+
+    const admins = await User.find({ role: 'admin' }).select('_id');
+    await Promise.all(admins.map(admin => createNotification(
+      admin._id,
+      'profile_change_review',
+      'Passenger profile change pending',
+      `${currentUser.firstName} ${currentUser.lastName} submitted a profile change for review.`,
+      { passengerId: currentUser._id, faydaId }
+    )));
+  } else {
+    updateData.firstName = firstName;
+    updateData.lastName = lastName;
+    updateData.email = email;
+  }
   if (preferences) updateData.preferences = preferences;
   if (paymentMethod) updateData.paymentMethod = paymentMethod;
   if (withdrawalAccounts) {

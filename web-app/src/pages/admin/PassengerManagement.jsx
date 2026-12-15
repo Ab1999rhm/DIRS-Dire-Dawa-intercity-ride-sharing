@@ -132,6 +132,21 @@ const PassengerManagement = () => {
     }
   };
 
+  const handleReviewProfile = async (passenger, decision) => {
+    let reason = '';
+    if (decision === 'reject') {
+      reason = window.prompt('Reason for rejecting this profile change:', 'Fayda ID or profile details could not be verified');
+      if (reason === null) return;
+    }
+    try {
+      await adminAPI.reviewPassengerProfile(passenger._id || passenger.id, decision, reason);
+      toast.success(decision === 'approve' ? 'Profile change approved' : 'Profile change rejected');
+      fetchPassengers();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to review profile change');
+    }
+  };
+
 
   const handleProcessRefund = async () => {
     const amount = Number(refundAmount);
@@ -321,6 +336,7 @@ const PassengerManagement = () => {
           { key: 'active', label: t('admin.active') || 'Active', count: passengers.filter(p => getStatus(p) === 'active').length },
           { key: 'suspended', label: t('admin.suspended') || 'Suspended', count: passengers.filter(p => getStatus(p) === 'suspended' || getStatus(p) === 'banned' || getStatus(p) === 'inactive').length },
           { key: 'behavior', label: t('admin.behavior') || 'Behavior', icon: <FaExclamationTriangle /> },
+          { key: 'profile-review', label: 'Profile Review', count: passengers.filter(p => p.pendingProfileUpdate?.status === 'pending').length, icon: <FaIdCard /> },
           { key: 'wallet', label: 'Wallet', icon: <FaWallet /> },
           { key: 'analytics', label: t('admin.analytics') || 'Analytics', icon: <FaChartBar /> },
         ].map(tab => (
@@ -402,6 +418,41 @@ const PassengerManagement = () => {
         ))}
       </div>
       </>)}
+
+      {activeTab === 'profile-review' && (
+        <div className="admin-animate-in-delay-3">
+          <div className="admin-section-title"><FaIdCard /> Pending Passenger Profile Changes</div>
+          {passengers.filter(p => p.pendingProfileUpdate?.status === 'pending').length === 0 ? (
+            <div style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
+              No passenger profile changes are waiting for review.
+            </div>
+          ) : passengers.filter(p => p.pendingProfileUpdate?.status === 'pending').map(passenger => {
+            const pending = passenger.pendingProfileUpdate;
+            return (
+              <div key={passenger._id || passenger.id} style={{ padding: 16, marginBottom: 12, border: '1px solid var(--border-light)', borderRadius: 14, background: 'var(--card)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
+                  <div>
+                    <strong>{passenger.firstName} {passenger.lastName}</strong>
+                    <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>{passenger.phoneNumber}</div>
+                  </div>
+                  <span style={{ padding: '4px 10px', borderRadius: 12, background: '#fffbeb', color: '#92400e', fontSize: 11, fontWeight: 700 }}>Pending review</span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginBottom: 14 }}>
+                  <div className="detail-row"><span className="detail-key">Current name</span><span className="detail-val">{passenger.firstName} {passenger.lastName}</span></div>
+                  <div className="detail-row"><span className="detail-key">Requested name</span><span className="detail-val">{pending.firstName} {pending.lastName}</span></div>
+                  <div className="detail-row"><span className="detail-key">Current email</span><span className="detail-val">{passenger.email || 'Not provided'}</span></div>
+                  <div className="detail-row"><span className="detail-key">Requested email</span><span className="detail-val">{pending.email || 'Not provided'}</span></div>
+                  <div className="detail-row"><span className="detail-key">Fayda ID</span><span className="detail-val">{pending.nationalId}</span></div>
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button className="admin-management-action is-success" onClick={() => handleReviewProfile(passenger, 'approve')}><FaCheck /> Approve Change</button>
+                  <button className="admin-management-action is-danger" onClick={() => handleReviewProfile(passenger, 'reject')}><FaTimes /> Reject Change</button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Behavior Tab */}
       {activeTab === 'behavior' && (

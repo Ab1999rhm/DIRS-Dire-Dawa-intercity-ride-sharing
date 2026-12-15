@@ -32,13 +32,10 @@ const PassengerProfile = () => {
   const [lastName, setLastName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
+  const [faydaId, setFaydaId] = useState('');
   const [saving, setSaving] = useState(false);
   const [notifications, setNotifications] = useState(true);
 
-  const [emergencyContacts, setEmergencyContacts] = useState([]);
-  const [showContactForm, setShowContactForm] = useState(false);
-  const [contactName, setContactName] = useState('');
-  const [contactPhone, setContactPhone] = useState('');
   const [profilePhoto, setProfilePhoto] = useState(user?.profilePhoto || '');
   const [photoUploading, setPhotoUploading] = useState(false);
   const fileInputRef = useRef(null);
@@ -121,7 +118,6 @@ const PassengerProfile = () => {
       setLastName(user.lastName || '');
       setPhone(user.phoneNumber || '');
       setEmail(user.email || '');
-      setEmergencyContacts(user.emergencyContacts || []);
       setProfilePhoto(user.profilePhoto || '');
       setFavoriteLocations(user.favoriteLocations || []);
       const wa = user.withdrawalAccount || {};
@@ -217,44 +213,26 @@ const PassengerProfile = () => {
   };
 
   const handleSaveProfile = async () => {
+    if (!/^\d{16}$/.test(faydaId.trim())) {
+      toast.error('Enter your 16-digit Fayda ID before submitting profile changes.');
+      return;
+    }
     setSaving(true);
     try {
-      const res = await authAPI.updateProfile({ firstName, lastName, email });
-      setUser(res.data.user || { ...user, firstName, lastName, email });
-      toast.success(t('common.save') + '!');
+      const res = await authAPI.updateProfile({
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        email: email.trim(),
+        faydaId: faydaId.trim()
+      });
+      setUser(res.data.user || user);
+      setFaydaId('');
+      toast.info('Profile changes submitted for admin review.');
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to update profile');
     } finally {
       setSaving(false);
     }
-  };
-
-  const handleAddContact = async () => {
-    if (!contactName.trim() || !contactPhone.trim()) {
-      toast.error('Please fill in all fields');
-      return;
-    }
-    const newContact = { name: contactName, phoneNumber: contactPhone };
-    const updated = [...emergencyContacts, newContact];
-    setEmergencyContacts(updated);
-    const res = await authAPI.updateProfile({ emergencyContacts: updated });
-    if (res.data.user?.emergencyContacts) {
-      setEmergencyContacts(res.data.user.emergencyContacts);
-    }
-    setContactName('');
-    setContactPhone('');
-    setShowContactForm(false);
-    toast.success('Contact added');
-  };
-
-  const handleDeleteContact = async (id) => {
-    const updated = emergencyContacts.filter(c => c._id !== id);
-    setEmergencyContacts(updated);
-    const res = await authAPI.updateProfile({ emergencyContacts: updated });
-    if (res.data.user?.emergencyContacts) {
-      setEmergencyContacts(res.data.user.emergencyContacts);
-    }
-    toast.success('Contact removed');
   };
 
   // Saved Places handlers
@@ -346,7 +324,6 @@ const PassengerProfile = () => {
 
   const tabs = [
     { id: 'personal', label: t('passenger.personalInfo'), icon: <FaUser /> },
-    { id: 'emergency', label: t('passenger.emergencyContacts'), icon: <FaShieldAlt /> },
     { id: 'places', label: t('passenger.savedPlaces'), icon: <FaMapMarkerAlt /> },
     { id: 'payment', label: t('passenger.paymentMethods'), icon: <FaCreditCard /> },
     { id: 'settings', label: t('passenger.settings'), icon: <FaGlobe /> },
@@ -482,6 +459,23 @@ const PassengerProfile = () => {
                   icon={<FaEnvelope />}
                 />
               </div>
+              <Input
+                label="Fayda ID (16 digits)"
+                value={faydaId}
+                onChange={e => setFaydaId(e.target.value.replace(/\D/g, '').slice(0, 16))}
+                icon={<FaShieldAlt />}
+                helperText="Required for every profile change. An admin will verify it before your information is updated."
+              />
+              {user?.pendingProfileUpdate?.status === 'pending' && (
+                <div style={{ padding: 12, borderRadius: 10, background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e', fontSize: 13 }}>
+                  Your profile change is waiting for admin review. Official profile values remain unchanged until approval.
+                </div>
+              )}
+              {user?.pendingProfileUpdate?.status === 'rejected' && (
+                <div style={{ padding: 12, borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: 13 }}>
+                  Profile change rejected.{user.pendingProfileUpdate.rejectionReason ? ` ${user.pendingProfileUpdate.rejectionReason}` : ''}
+                </div>
+              )}
               {user?.isVerified ? (
                 <span className="verification-badge verified">
                   <FaCheckCircle size={12} /> {t('passenger.verified')}
@@ -521,63 +515,6 @@ const PassengerProfile = () => {
               </Button>
             </div>
           </div>
-        </Card>
-      )}
-
-      {/* EMERGENCY TAB */}
-      {activeTab === 'emergency' && (
-        <Card className="profile-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-            <h3 style={{ fontWeight: 700 }}>{t('passenger.emergencyContacts')}</h3>
-            <Button variant="outline" size="sm" icon={<FaPlus />} onClick={() => setShowContactForm(!showContactForm)}>
-              {t('passenger.addContact')}
-            </Button>
-          </div>
-
-          {showContactForm && (
-            <div style={{ marginBottom: 16, padding: 16, background: 'var(--bg)', borderRadius: 'var(--radius-md)' }}>
-              <div className="form-row" style={{ marginBottom: 12 }}>
-                <Input
-                  label={t('passenger.contactName')}
-                  value={contactName}
-                  onChange={e => setContactName(e.target.value)}
-                  placeholder="John Doe"
-                />
-                <Input
-                  label={t('passenger.contactPhone')}
-                  value={contactPhone}
-                  onChange={e => setContactPhone(e.target.value)}
-                  placeholder="+251 9XX XXX XXX"
-                />
-              </div>
-              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                <Button variant="ghost" size="sm" onClick={() => setShowContactForm(false)}>{t('common.cancel')}</Button>
-                <Button variant="primary" size="sm" onClick={handleAddContact}>{t('passenger.save')}</Button>
-              </div>
-            </div>
-          )}
-
-          {emergencyContacts.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--text-muted)' }}>
-              <FaShieldAlt size={32} style={{ marginBottom: 12, opacity: 0.4 }} />
-              <p>{t('passenger.noEmergencyContacts')}</p>
-            </div>
-          ) : (
-            emergencyContacts.map(contact => (
-              <div key={contact._id} className="contact-item">
-                <div className="contact-info">
-                  <div className="contact-avatar">{contact.name?.[0] || '?'}</div>
-                  <div>
-                    <h4>{contact.name}</h4>
-                    <p>{contact.phoneNumber}</p>
-                  </div>
-                </div>
-                <button className="contact-delete" onClick={() => handleDeleteContact(contact._id)}>
-                  <FaTrash size={14} />
-                </button>
-              </div>
-            ))
-          )}
         </Card>
       )}
 
