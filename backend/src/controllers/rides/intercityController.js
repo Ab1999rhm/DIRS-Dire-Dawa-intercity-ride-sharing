@@ -11,6 +11,7 @@ const mongoose = require('mongoose');
 const { asyncHandler } = require('../../middleware/errorHandler');
 const logger = require('../../config/logger');
 const { confirmPaidBooking } = require('../../services/intercityBookingService');
+const { cancelIntercityVehicleTrip } = require('../../services/intercityCancellationService');
 const { emitIntercitySeatUpdate, releaseExpiredHolds } = require('../../services/intercitySeatService');
 const { calculateScheduledIntercityFare } = require('../../services/scheduledIntercityPricingService');
 const { getPlatformCommissionRate } = require('../../services/pricingService');
@@ -338,18 +339,26 @@ exports.listScheduledTrips = asyncHandler(async (req, res) => {
 });
 
 exports.listMyBookings = asyncHandler(async (req, res) => {
-  const bookings = await RideRequest.find({
-    passenger: req.user._id,
-    rideType: 'intercity',
-    vehicleTrip: { $ne: null },
-    passengerHistoryHiddenAt: null
-  })
-    .populate('vehicleTrip', 'departureCity destinationCity departureTerminal destinationTerminal departureTime estimatedArrivalTime vehicleType farePerSeat status capacity seats holdDurationMinutes')
-    .populate('passenger', 'firstName lastName nationalId')
-    .sort({ createdAt: -1 })
-    .limit(100);
+  const [bookings, settings] = await Promise.all([
+    RideRequest.find({
+      passenger: req.user._id,
+      rideType: 'intercity',
+      vehicleTrip: { $ne: null },
+      passengerHistoryHiddenAt: null
+    })
+      .populate('vehicleTrip', 'departureCity destinationCity departureTerminal destinationTerminal departureTime estimatedArrivalTime vehicleType farePerSeat status delayStatus capacity seats holdDurationMinutes')
+      .populate('passenger', 'firstName lastName nationalId')
+      .sort({ createdAt: -1 })
+      .limit(100),
+    PlatformSettings.findOne({ isActive: true }).select('intercity.departureGraceMinutes').lean()
+  ]);
+  const configuredGrace = settings?.intercity?.departureGraceMinutes;
+  const departureGraceMinutes = Number.isInteger(configuredGrace) && configuredGrace >= 0 && configuredGrace <= 240
+    ? configuredGrace
+    : 30;
   const now = new Date();
   res.json({
+    departureGraceMinutes,
     bookings: bookings.map(booking => {
       const trip = booking.vehicleTrip?.toObject();
       if (trip) {
@@ -381,6 +390,7 @@ exports.listMyBookings = asyncHandler(async (req, res) => {
         estimatedFare: booking.estimatedFare,
         passenger: booking.passenger,
         holdExpiresAt: booking.holdExpiresAt,
+        departureGraceMinutes,
         trip,
         createdAt: booking.createdAt
       };
@@ -564,8 +574,8 @@ exports.deleteScheduledTrip = asyncHandler(async (req, res) => {
         rideType: 'intercity'
       }).session(session);
       if (!trip) throw Object.assign(new Error('Intercity trip not found'), { statusCode: 404 });
-      if (trip.status !== 'scheduled' || trip.departureTime <= new Date()) {
-        throw Object.assign(new Error('Only future scheduled trips can be deleted'), { statusCode: 409 });
+      if (trip.status !== 'scheduled') {
+        throw Object.assign(new Error('Only unstarted scheduled trips can be deleted'), { statusCode: 409 });
       }
 
       const hasUnavailableSeats = trip.seats.some(seat => seat.status !== 'available');
@@ -583,7 +593,6 @@ exports.deleteScheduledTrip = asyncHandler(async (req, res) => {
         _id: trip._id,
         rideType: 'intercity',
         status: 'scheduled',
-        departureTime: { $gt: new Date() },
         passengers: { $size: 0 },
         seats: { $not: { $elemMatch: { status: { $ne: 'available' } } } }
       }).session(session);
@@ -1020,7 +1029,16 @@ async function loadIntercityTicketContext(req) {
   if (req.user.role === 'driver' && !driverProfile) {
     throw Object.assign(new Error('Only approved active drivers can check in passengers'), { statusCode: 403 });
   }
-  if (new Date(trip.departureTime).getTime() + 2 * 60 * 60 * 1000 < Date.now()) {
+  const settings = await PlatformSettings.findOne({ isActive: true })
+    .select('intercity.boardingWindowAfterMinutes')
+    .lean();
+  const configuredBoardingAfter = settings?.intercity?.boardingWindowAfterMinutes;
+  const boardingWindowAfterMinutes = Number.isInteger(configuredBoardingAfter)
+    && configuredBoardingAfter >= 0
+    && configuredBoardingAfter <= 720
+    ? configuredBoardingAfter
+    : 120;
+  if (new Date(trip.departureTime).getTime() + boardingWindowAfterMinutes * 60 * 1000 < Date.now()) {
     throw Object.assign(new Error('Ticket boarding window has expired'), { statusCode: 410 });
   }
 
@@ -1179,11 +1197,17 @@ exports.cancelBooking = asyncHandler(async (req, res) => {
   }
   const trip = await VehicleTrip.findById(rideRequest.vehicleTrip);
   if (!trip) return res.status(404).json({ error: 'Trip not found' });
-  if (new Date(trip.departureTime) <= new Date()) {
+  const settings = await PlatformSettings.findOne({ isActive: true }).lean();
+  const configuredGrace = settings?.intercity?.departureGraceMinutes;
+  const departureGraceMinutes = Number.isInteger(configuredGrace) && configuredGrace >= 0 && configuredGrace <= 240
+    ? configuredGrace
+    : 30;
+  const graceCutoff = new Date(new Date(trip.departureTime).getTime() + departureGraceMinutes * 60 * 1000);
+  const isDriverOverdue = new Date() >= graceCutoff && ['scheduled', 'boarding'].includes(trip.status);
+  if (new Date(trip.departureTime) <= new Date() && !isDriverOverdue) {
     return res.status(409).json({ error: 'Cancellation is not allowed after departure' });
   }
   let refundPercent = 0;
-  const settings = await PlatformSettings.findOne({ isActive: true }).lean();
   const refundPolicy = settings?.refundPolicy;
   const payment = await Payment.findOne({
     rideRequest: rideRequest._id,
@@ -1208,12 +1232,19 @@ exports.cancelBooking = asyncHandler(async (req, res) => {
     }
   }
   const paymentCompleted = payment?.status === 'completed';
-  if (paymentCompleted && refundPolicy?.enabled !== false) {
-    const hoursRemaining = (new Date(trip.departureTime).getTime() - Date.now()) / 3600000;
-    refundPercent = hoursRemaining > 24
-      ? Number(refundPolicy?.over24HoursPercent ?? 100)
-      : Number(refundPolicy?.within24HoursPercent ?? 90);
+  if (paymentCompleted && (isDriverOverdue || refundPolicy?.enabled !== false)) {
+    if (isDriverOverdue) {
+      refundPercent = 100;
+    } else {
+      const hoursRemaining = (new Date(trip.departureTime).getTime() - Date.now()) / 3600000;
+      refundPercent = hoursRemaining > 24
+        ? Number(refundPolicy?.over24HoursPercent ?? 100)
+        : Number(refundPolicy?.within24HoursPercent ?? 90);
+    }
   }
+  const cancellationReason = typeof req.body.reason === 'string' && req.body.reason.trim()
+    ? req.body.reason.trim()
+    : isDriverOverdue ? 'Driver did not depart within grace window' : 'Passenger cancellation';
   const alreadyRefunded = Number(payment?.refundedAmount || 0);
   const remainingPaid = Math.max(0, Number(payment?.amount || 0) - alreadyRefunded);
   const refundAmount = Math.round(Math.min(remainingPaid, remainingPaid * refundPercent / 100) * 100) / 100;
@@ -1233,6 +1264,7 @@ exports.cancelBooking = asyncHandler(async (req, res) => {
             paymentStatus: payment?.status === 'pending'
               ? 'failed'
               : refundAmount > 0 ? 'refund_pending' : rideRequest.paymentStatus,
+            cancellationReason,
             cancelledBy: 'passenger',
             cancelledAt: new Date()
           }
@@ -1379,7 +1411,7 @@ exports.startScheduledTrip = asyncHandler(async (req, res) => {
   }
   const updated = await VehicleTrip.findOneAndUpdate(
     { _id: trip._id, status: 'boarding', departureTime: { $lte: startCutoff } },
-    { $set: { status: 'in_progress' } },
+    { $set: { status: 'in_progress', delayStatus: 'on_time' } },
     { new: true }
   );
   if (!updated) return res.status(409).json({ error: 'Trip status changed. Refresh the trip and try again.' });
@@ -1449,6 +1481,11 @@ exports.completeTripAndPayout = asyncHandler(async (req, res) => {
         { new: true, session }
       );
       if (!updatedTrip) throw Object.assign(new Error('Trip status changed while completing'), { statusCode: 409 });
+      await RideRequest.updateMany(
+        { vehicleTrip: trip._id, bookingStatus: { $in: ['confirmed', 'checked_in'] } },
+        { $set: { status: 'completed' } },
+        { session }
+      );
       driver.totalEarnings = Number(driver.totalEarnings || 0) + driverAmount;
       driver.availableBalance = Number(driver.availableBalance || 0) + driverAmount;
       driver.commissionPaid = Number(driver.commissionPaid || 0) + commissionAmount;
@@ -1500,176 +1537,120 @@ exports.completeTripAndPayout = asyncHandler(async (req, res) => {
 });
 
 exports.cancelScheduledTrip = asyncHandler(async (req, res) => {
-  if (!mongoose.isValidObjectId(req.params.tripId)) return res.status(400).json({ error: 'Invalid trip ID' });
-  const reason = typeof req.body.reason === 'string' && req.body.reason.trim()
-    ? req.body.reason.trim()
-    : 'Trip cancelled by administrator';
+  const result = await cancelIntercityVehicleTrip({
+    tripId: req.params.tripId,
+    reason: req.body.reason,
+    cancelledBy: 'admin',
+    actorUserId: req.user._id,
+    markDriverNoShow: Boolean(req.body.markDriverNoShow)
+  });
+  res.json(result);
+});
+
+exports.reassignScheduledTripDriver = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.tripId)) {
+    return res.status(400).json({ error: 'Invalid trip ID' });
+  }
+  const { driverId, vehicleId, markPreviousNoShow = false, reason } = req.body;
+  if (!mongoose.isValidObjectId(driverId)) {
+    return res.status(400).json({ error: 'Select a valid driver' });
+  }
+
   const trip = await VehicleTrip.findById(req.params.tripId);
   if (!trip) return res.status(404).json({ error: 'Trip not found' });
-  if (trip.status === 'cancelled') return res.json({ status: 'cancelled', alreadyCancelled: true, refundedAmount: 0 });
   if (!['scheduled', 'boarding'].includes(trip.status)) {
-    return res.status(409).json({ error: 'Only pre-departure trips can be cancelled' });
+    return res.status(409).json({ error: 'Only scheduled or boarding trips can be reassigned' });
   }
-  if (new Date(trip.departureTime) <= new Date()) {
-    return res.status(409).json({ error: 'A trip cannot be cancelled after its departure time' });
+
+  let newDriver = await Driver.findById(driverId).populate('user');
+  if (!newDriver) {
+    newDriver = await Driver.findOne({ user: driverId }).populate('user');
   }
-  if (trip.seats.some(seat => seat.status === 'occupied')) {
-    return res.status(409).json({ error: 'A trip with passengers already checked in cannot be cancelled' });
+  if (!newDriver || !newDriver.user) {
+    return res.status(404).json({ error: 'New driver not found' });
   }
+  if (newDriver.verificationStatus !== 'approved' || newDriver.isSuspended || newDriver.isBanned) {
+    return res.status(400).json({ error: 'Only approved active drivers can operate trips' });
+  }
+  if (newDriver.currentTrip) {
+    return res.status(409).json({ error: 'The selected driver is currently assigned to an active ride' });
+  }
+
+  const proposedEndTime = getProposedTripEndTime({
+    departureTime: trip.departureTime,
+    estimatedArrivalTime: trip.estimatedArrivalTime,
+    durationMinutes: trip.farePricing?.durationMinutes
+  });
+  if (proposedEndTime) {
+    const conflict = await findIntercityScheduleConflict({
+      driverUserId: newDriver.user._id,
+      startTime: trip.departureTime,
+      endTime: proposedEndTime,
+      excludeTripId: trip._id
+    });
+    if (conflict) {
+      return res.status(409).json({ error: 'The selected driver is already assigned to an overlapping trip' });
+    }
+  }
+
+  const oldDriverUserId = trip.driver;
+  if (vehicleId) {
+    const { vehicle: nextVehicle } = await getEligibleIntercityVehicle(vehicleId);
+    const takenSeats = trip.seats.filter(seat => seat.status !== 'available').length;
+    if (nextVehicle.capacity < takenSeats) {
+      return res.status(409).json({ error: 'Replacement vehicle capacity is smaller than the already reserved seats' });
+    }
+    trip.vehicle = nextVehicle._id;
+    trip.vehicleType = nextVehicle.vehicleType;
+  }
+
+  trip.driver = newDriver.user._id;
+  trip.overdueAlertSentAt = null;
+  trip.driverReminder30mSentAt = null;
+  await trip.save();
+
+  if (markPreviousNoShow && oldDriverUserId && String(oldDriverUserId) !== String(newDriver.user._id)) {
+    await Driver.updateOne(
+      { user: oldDriverUserId },
+      { $inc: { noShows: 1 } }
+    );
+  }
+
+  if (oldDriverUserId && String(oldDriverUserId) !== String(newDriver.user._id)) {
+    await createNotification(
+      oldDriverUserId,
+      markPreviousNoShow ? 'no_show' : 'trip_cancelled',
+      'Intercity Trip Reassigned',
+      `Your trip to ${trip.destinationCity} has been reassigned to another driver.${reason ? ` Reason: ${reason}` : ''}`,
+      { tripId: trip._id },
+      'in_app'
+    );
+  }
+
+  await createNotification(
+    newDriver.user._id,
+    'trip_assigned',
+    'Intercity Trip Assigned',
+    `You have been assigned to the scheduled trip ${trip.departureCity} -> ${trip.destinationCity}.`,
+    { tripId: trip._id },
+    'in_app'
+  );
 
   const activeBookings = await RideRequest.find({
     vehicleTrip: trip._id,
-    bookingStatus: { $in: ['reserved', 'confirmed'] }
-  }).select('_id paymentStatus');
-  if (activeBookings.some(booking => booking.paymentStatus === 'processing')) {
-    return res.status(409).json({ error: 'A passenger payment is still processing. Retry trip cancellation shortly.' });
-  }
-  const activePayments = activeBookings.length
-    ? await Payment.find({ rideRequest: { $in: activeBookings.map(booking => booking._id) } })
-    : [];
-  for (const payment of activePayments) {
-    if (payment.status === 'processing') {
-      return res.status(409).json({ error: 'A passenger payment is still processing. Retry trip cancellation shortly.' });
-    }
-    if (payment.status === 'pending') {
-      if (!process.env.CHAPA_SECRET_KEY) {
-        return res.status(503).json({ error: 'Chapa is not configured to cancel an active checkout' });
-      }
-      try {
-        await axios.put(
-          `https://api.chapa.co/v1/transaction/cancel/${encodeURIComponent(payment.transactionId)}`,
-          {},
-          { headers: { Authorization: `Bearer ${process.env.CHAPA_SECRET_KEY}` } }
-        );
-      } catch (error) {
-        logger.error('Failed to cancel intercity Chapa checkout', { paymentId: payment._id, message: error.message });
-        return res.status(502).json({ error: 'Unable to cancel an active passenger checkout' });
-      }
-    }
-  }
+    bookingStatus: { $in: ['reserved', 'confirmed', 'checked_in'] }
+  }).select('passenger');
 
-  const session = await mongoose.startSession();
-  let result;
-  const notifications = [];
-  try {
-    await session.withTransaction(async () => {
-      notifications.length = 0;
-      const currentTrip = await VehicleTrip.findById(trip._id).session(session);
-      if (!currentTrip || !['scheduled', 'boarding'].includes(currentTrip.status)
-        || currentTrip.departureTime <= new Date()
-        || currentTrip.seats.some(seat => seat.status === 'occupied')) {
-        throw Object.assign(new Error('Trip status changed and it can no longer be safely cancelled'), { statusCode: 409 });
-      }
-      const bookings = await RideRequest.find({
-        vehicleTrip: currentTrip._id,
-        bookingStatus: { $in: ['reserved', 'confirmed'] }
-      }).session(session);
-      let totalRefunded = 0;
-      let totalCollectedToReverse = 0;
-      let escrowToRelease = 0;
-
-      for (const booking of bookings) {
-        if (booking.paymentStatus === 'processing') {
-          throw Object.assign(new Error('A passenger payment is still processing. Retry trip cancellation shortly.'), { statusCode: 409 });
-        }
-        const payment = await Payment.findOne({ rideRequest: booking._id }).session(session);
-        if (payment?.status === 'processing') {
-          throw Object.assign(new Error('A passenger payment is still processing. Retry trip cancellation shortly.'), { statusCode: 409 });
-        }
-        let refundAmount = 0;
-        if (payment?.status === 'completed') {
-          refundAmount = Math.max(0, Number(payment.amount || 0) - Number(payment.refundedAmount || 0));
-          if (refundAmount > 0) {
-            const refundEntryId = new mongoose.Types.ObjectId();
-            const updatedPayment = await Payment.findOneAndUpdate(
-              { _id: payment._id, status: 'completed', refundedAmount: Number(payment.refundedAmount || 0) },
-              {
-                $inc: { refundedAmount: refundAmount },
-                $push: {
-                  refunds: {
-                    _id: refundEntryId,
-                    amount: refundAmount,
-                    reason,
-                    processedBy: req.user._id,
-                    createdAt: new Date(),
-                    method: 'wallet'
-                  }
-                },
-                $set: { status: 'refunded', refundReason: reason, refundedAt: new Date() }
-              },
-              { new: true, session }
-            );
-            if (!updatedPayment) throw Object.assign(new Error('Payment changed during trip cancellation'), { statusCode: 409 });
-            await User.updateOne({ _id: booking.passenger }, { $inc: { walletBalance: refundAmount } }, { session });
-            totalRefunded += refundAmount;
-            totalCollectedToReverse += refundAmount;
-            escrowToRelease += refundAmount;
-          }
-        } else if (payment?.status === 'pending') {
-          payment.status = 'failed';
-          await payment.save({ session });
-        }
-
-        booking.bookingStatus = 'cancelled';
-        booking.status = 'cancelled';
-        booking.paymentStatus = ['completed', 'refunded'].includes(payment?.status)
-          ? 'refunded'
-          : payment?.status === 'failed' ? 'failed' : booking.paymentStatus;
-        booking.refundAmount = refundAmount;
-        booking.refundStatus = refundAmount > 0 || ['completed', 'refunded'].includes(payment?.status) ? 'processed' : 'none';
-        booking.cancellationReason = reason;
-        booking.cancelledBy = 'admin';
-        booking.cancelledAt = new Date();
-        await booking.save({ session });
-        notifications.push({ passengerId: booking.passenger, bookingId: booking._id, refundAmount });
-      }
-
-      for (const seat of currentTrip.seats) {
-        if (['reserved', 'booked'].includes(seat.status)) {
-          seat.status = 'available';
-          seat.passenger = null;
-          seat.rideRequest = null;
-          seat.holdExpiresAt = null;
-          seat.bookingCode = null;
-          seat.qrCode = null;
-          seat.bookedAt = null;
-          seat.checkedInAt = null;
-        }
-      }
-      currentTrip.passengers = [];
-      currentTrip.totalCollected = Math.max(0, Number(currentTrip.totalCollected || 0) - totalCollectedToReverse);
-      currentTrip.escrowAmount = Math.max(0, Number(currentTrip.escrowAmount || 0) - escrowToRelease);
-      currentTrip.escrowStatus = currentTrip.escrowAmount > 0 ? 'held' : 'refunded';
-      currentTrip.status = 'cancelled';
-      currentTrip.payoutStatus = 'not_due';
-      currentTrip.driverPayoutAmount = 0;
-      await currentTrip.save({ session });
-      result = { status: 'cancelled', refundedAmount: Math.round(totalRefunded * 100) / 100, trip: currentTrip };
-    });
-  } finally {
-    await session.endSession();
-  }
-
-  await Promise.all(notifications.map(({ passengerId, bookingId, refundAmount }) => createNotification(
-    passengerId,
-    'trip_cancelled',
-    'Intercity trip cancelled',
-    refundAmount > 0
-      ? `Your trip was cancelled. ${refundAmount.toFixed(2)} ETB has been credited to your DIRS wallet.`
-      : 'Your intercity trip was cancelled by the administrator.',
-    { tripId: trip._id, bookingId, refundAmount },
+  await Promise.all(activeBookings.map(booking => createNotification(
+    booking.passenger,
+    'driver_reassigned',
+    'Intercity Driver Updated',
+    `A new driver (${newDriver.user.firstName} ${newDriver.user.lastName}) has been assigned to your trip to ${trip.destinationCity}.`,
+    { tripId: trip._id },
     'in_app'
   )));
-  await createNotification(
-    trip.driver,
-    'trip_cancelled',
-    'Intercity trip cancelled',
-    `Your assigned trip to ${trip.destinationCity} was cancelled by the administrator.`,
-    { tripId: trip._id, reason },
-    'in_app'
-  );
-  emitIntercitySeatUpdate(result.trip);
-  res.json(result);
+
+  res.json({ message: 'Intercity driver reassigned successfully', trip });
 });
 
 exports.getIntercityReport = asyncHandler(async (req, res) => {

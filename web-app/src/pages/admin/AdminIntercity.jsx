@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FaBus, FaEdit, FaPlus, FaTimes, FaTrash } from 'react-icons/fa';
+import { FaBus, FaEdit, FaExchangeAlt, FaPlus, FaTimes, FaTrash } from 'react-icons/fa';
 import { adminAPI, ridesAPI, vehiclesAPI } from '../../services/api';
 import Modal from '../../components/common/Modal';
 import './Admin.css';
@@ -39,6 +39,12 @@ const AdminIntercity = () => {
   const [fareQuote, setFareQuote] = useState(null);
   const [fareQuoteError, setFareQuoteError] = useState('');
   const [fareQuoteLoading, setFareQuoteLoading] = useState(false);
+  const [reassignTrip, setReassignTrip] = useState(null);
+  const [reassignDriverId, setReassignDriverId] = useState('');
+  const [reassignReason, setReassignReason] = useState('');
+  const [reassignMarkNoShow, setReassignMarkNoShow] = useState(true);
+  const [savingReassign, setSavingReassign] = useState(false);
+  const [scheduleFilter, setScheduleFilter] = useState('all');
   const selectedVehicle = vehicles.find(item => String(item._id) === String(trip.vehicle));
   const assignedVehicleDriverId = selectedVehicle?.driver?.user
     ? String(selectedVehicle.driver.user?._id || selectedVehicle.driver.user)
@@ -190,12 +196,47 @@ const AdminIntercity = () => {
   };
 
   const cancelTrip = async (item) => {
-    if (!window.confirm(`Cancel the trip to ${item.destinationCity}? Paid passengers will receive DIRS wallet refunds.`)) return;
+    const isPastDeparture = item.departureTime && new Date(item.departureTime) <= new Date();
+    const confirmMessage = isPastDeparture
+      ? `This trip to ${item.destinationCity} has passed its scheduled departure. Cancel it, mark driver no-show if applicable, and refund paid passengers to their DIRS wallets?`
+      : `Cancel the trip to ${item.destinationCity}? Paid passengers will receive DIRS wallet refunds.`;
+    if (!window.confirm(confirmMessage)) return;
     try {
-      await adminAPI.cancelIntercityTrip(item._id, { reason: 'Cancelled by administrator' });
+      await adminAPI.cancelIntercityTrip(item._id, {
+        reason: isPastDeparture ? 'Cancelled by administrator (driver did not depart on time)' : 'Cancelled by administrator',
+        markDriverNoShow: Boolean(isPastDeparture)
+      });
       await load();
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to cancel intercity trip');
+    }
+  };
+
+  const openReassignModal = (item) => {
+    setError('');
+    setReassignTrip(item);
+    setReassignDriverId('');
+    setReassignReason('Assigned driver unavailable or late');
+    setReassignMarkNoShow(Boolean(item.departureTime && new Date(item.departureTime) <= new Date()));
+  };
+
+  const submitReassignDriver = async (event) => {
+    event.preventDefault();
+    if (!reassignTrip || !reassignDriverId) return;
+    setSavingReassign(true);
+    setError('');
+    try {
+      await adminAPI.reassignIntercityDriver(reassignTrip._id, {
+        driverId: reassignDriverId,
+        reason: reassignReason,
+        markPreviousNoShow: reassignMarkNoShow
+      });
+      setReassignTrip(null);
+      await load();
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to reassign driver');
+    } finally {
+      setSavingReassign(false);
     }
   };
 
@@ -208,6 +249,35 @@ const AdminIntercity = () => {
       setError(err.response?.data?.error || 'Failed to delete intercity trip');
     }
   };
+
+  const completeStuckTrip = async (item) => {
+    if (!window.confirm(`Mark trip ${item.departureCity} → ${item.destinationCity} as completed and credit driver earnings?`)) return;
+    setError('');
+    try {
+      if (item.status === 'boarding') {
+        await ridesAPI.startIntercityTrip(item._id);
+      }
+      await ridesAPI.completeIntercityTrip(item._id);
+      await load();
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to complete intercity trip');
+    }
+  };
+
+  const nowMs = Date.now();
+  const filteredTrips = trips.filter(item => {
+    const isPast = item.departureTime && new Date(item.departureTime).getTime() <= nowMs;
+    if (scheduleFilter === 'upcoming') {
+      return ['scheduled', 'boarding', 'in_progress'].includes(item.status) && (!isPast || item.status === 'in_progress');
+    }
+    if (scheduleFilter === 'overdue') {
+      return ['scheduled', 'boarding'].includes(item.status) && isPast;
+    }
+    if (scheduleFilter === 'closed') {
+      return ['completed', 'cancelled'].includes(item.status);
+    }
+    return true;
+  });
 
   const openTripForm = () => {
     setFormError('');
@@ -283,10 +353,27 @@ const AdminIntercity = () => {
       <section className="intercity-section">
         <div className="intercity-section-heading">
           <div><span className="intercity-eyebrow">SCHEDULE</span><h2>Scheduled Trips</h2></div>
-          <span className="intercity-section-count">{trips.length} trips</span>
+          <span className="intercity-section-count">{filteredTrips.length} of {trips.length} trips</span>
+        </div>
+        <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+          {[
+            { id: 'all', label: 'All' },
+            { id: 'upcoming', label: 'Upcoming & In Progress' },
+            { id: 'overdue', label: 'Overdue' },
+            { id: 'closed', label: 'Completed & Cancelled' }
+          ].map(tab => (
+            <button
+              key={tab.id}
+              type="button"
+              className={`btn btn-sm ${scheduleFilter === tab.id ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={() => setScheduleFilter(tab.id)}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
         <div className="admin-table intercity-table">
-        {trips.map(item => (
+        {filteredTrips.map(item => (
           <div className="admin-table-row intercity-table-row intercity-trip-row" key={item._id}>
             <div><strong>{item.departureCity} → {item.destinationCity}</strong><small>{item.departureTerminal || 'Terminal not set'} → {item.destinationTerminal || 'Terminal not set'}</small></div>
             <div><span className="intercity-data-label">Departure</span>{new Date(item.departureTime).toLocaleString()}</div>
@@ -294,7 +381,13 @@ const AdminIntercity = () => {
               <span className="intercity-data-label">Vehicle · Fare</span>
               {item.vehicle?.plateNumber || '—'} · {item.farePerSeat} ETB / seat · {item.farePricing?.source === 'tariff' ? 'Tariff' : 'Manual'}
             </div>
-            <div><span className="intercity-data-label">Seats · Status</span>{item.status} · {item.seats?.filter(seat => seat.status === 'available').length}/{item.capacity} available · {item.seats?.filter(seat => ['booked', 'occupied'].includes(seat.status)).length} booked</div>
+            <div>
+              <span className="intercity-data-label">Seats · Status</span>
+              {item.status} · {item.seats?.filter(seat => seat.status === 'available').length}/{item.capacity} available · {item.seats?.filter(seat => ['booked', 'occupied'].includes(seat.status)).length} booked
+              {['scheduled', 'boarding'].includes(item.status) && item.departureTime && new Date(item.departureTime) <= new Date() && (
+                <small style={{ display: 'block', color: '#dc2626', fontWeight: 600 }}>Overdue / Not departed</small>
+              )}
+            </div>
             <div className="intercity-trip-actions">
               {item.status === 'scheduled' && item.seats?.every(seat => seat.status === 'available') && (
                 <>
@@ -303,12 +396,20 @@ const AdminIntercity = () => {
                 </>
               )}
               {['scheduled', 'boarding'].includes(item.status) && (
-                <button className="btn btn-ghost btn-sm intercity-cancel-button" onClick={() => cancelTrip(item)} title="Cancel trip and refund passengers"><FaTimes /> Cancel & refund</button>
+                <>
+                  <button className="btn btn-ghost btn-sm" onClick={() => openReassignModal(item)} title="Reassign driver"><FaExchangeAlt /> Reassign Driver</button>
+                  <button className="btn btn-ghost btn-sm intercity-cancel-button" onClick={() => cancelTrip(item)} title="Cancel trip and refund passengers"><FaTimes /> Cancel & refund</button>
+                </>
+              )}
+              {['boarding', 'in_progress'].includes(item.status) && (
+                <button className="btn btn-primary btn-sm" onClick={() => completeStuckTrip(item)} title="Complete trip and settle driver payout">
+                  Complete & settle
+                </button>
               )}
             </div>
           </div>
         ))}
-        {!trips.length && <div className="intercity-empty-state">No intercity trips scheduled.</div>}
+        {!filteredTrips.length && <div className="intercity-empty-state">No intercity trips match this filter.</div>}
         </div>
       </section>
 
@@ -458,6 +559,59 @@ const AdminIntercity = () => {
             </button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(reassignTrip)}
+        onClose={() => !savingReassign && setReassignTrip(null)}
+        title="Reassign Intercity Driver"
+      >
+        {reassignTrip && (
+          <form className="intercity-form" onSubmit={submitReassignDriver}>
+            <p className="intercity-form-intro">
+              {reassignTrip.departureCity} → {reassignTrip.destinationCity} ({new Date(reassignTrip.departureTime).toLocaleString()})
+            </p>
+            <label className="intercity-field intercity-field-full" htmlFor="intercity-reassign-driver">
+              Replacement driver
+              <select
+                id="intercity-reassign-driver"
+                required
+                value={reassignDriverId}
+                onChange={e => setReassignDriverId(e.target.value)}
+              >
+                <option value="">Select an approved driver</option>
+                {drivers.map(item => (
+                  <option key={item._id} value={item._id}>
+                    {item.user?.firstName} {item.user?.lastName} ({item.user?.phoneNumber || item.licenseNumber})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="intercity-field intercity-field-full" htmlFor="intercity-reassign-reason">
+              Reason
+              <input
+                id="intercity-reassign-reason"
+                type="text"
+                value={reassignReason}
+                onChange={e => setReassignReason(e.target.value)}
+              />
+            </label>
+            <label className="intercity-checkbox-field intercity-field-full">
+              <input
+                type="checkbox"
+                checked={reassignMarkNoShow}
+                onChange={e => setReassignMarkNoShow(e.target.checked)}
+              />
+              Mark previous driver as no-show
+            </label>
+            <div className="intercity-form-actions">
+              <button className="btn btn-ghost" type="button" onClick={() => setReassignTrip(null)} disabled={savingReassign}>Cancel</button>
+              <button className="btn btn-primary" type="submit" disabled={savingReassign || !reassignDriverId}>
+                {savingReassign ? 'Reassigning…' : 'Confirm Reassignment'}
+              </button>
+            </div>
+          </form>
+        )}
       </Modal>
     </div>
   );

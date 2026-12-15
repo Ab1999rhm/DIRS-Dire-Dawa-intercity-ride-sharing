@@ -158,6 +158,36 @@ const vehicleTripSchema = new mongoose.Schema({
     type: Date,
     default: null
   },
+  driverReminder2hSentAt: {
+    type: Date,
+    default: null
+  },
+  driverReminder30mSentAt: {
+    type: Date,
+    default: null
+  },
+  overdueAlertSentAt: {
+    type: Date,
+    default: null
+  },
+  delayStatus: {
+    type: String,
+    enum: ['on_time', 'delayed', 'overdue', null],
+    default: 'on_time'
+  },
+  cancellationReason: {
+    type: String,
+    default: null
+  },
+  cancelledBy: {
+    type: String,
+    enum: ['admin', 'system', null],
+    default: null
+  },
+  cancelledAt: {
+    type: Date,
+    default: null
+  },
   createdAt: {
     type: Date,
     default: Date.now

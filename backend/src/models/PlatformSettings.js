@@ -81,6 +81,50 @@ const platformSettingsSchema = new mongoose.Schema({
       default: 30,
       min: 0,
       max: 180
+    },
+    boardingWindowAfterMinutes: {
+      type: Number,
+      default: 120,
+      min: 0,
+      max: 720
+    },
+    driverCheckInAlertMinutesBefore: {
+      type: Number,
+      default: 15,
+      min: 0,
+      max: 120
+    },
+    departureGraceMinutes: {
+      type: Number,
+      default: 30,
+      min: 0,
+      max: 240
+    },
+    autoCancelOverdueMinutes: {
+      type: Number,
+      default: 120,
+      min: 0,
+      max: 720
+    }
+  },
+  intraCity: {
+    driverAcceptTimeoutSeconds: {
+      type: Number,
+      default: 30,
+      min: 10,
+      max: 300
+    },
+    driverArrivalGraceMinutes: {
+      type: Number,
+      default: 10,
+      min: 1,
+      max: 120
+    },
+    autoCancelDriverNoShowMinutes: {
+      type: Number,
+      default: 20,
+      min: 0,
+      max: 180
     }
   },
   wallet: {

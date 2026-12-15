@@ -1271,6 +1271,135 @@ const SystemConfiguration = () => {
                   </p>
                 </div>
                 <div className="config-field">
+                  <label htmlFor="intercity-boarding-window-after">Intercity ticket boarding window (minutes after departure)</label>
+                  <input
+                    id="intercity-boarding-window-after"
+                    type="number"
+                    min="0"
+                    max="720"
+                    step="1"
+                    value={platformSettings.intercity?.boardingWindowAfterMinutes ?? 120}
+                    onChange={(e) => setPlatformSettings({
+                      ...platformSettings,
+                      intercity: {
+                        ...platformSettings.intercity,
+                        boardingWindowAfterMinutes: Number(e.target.value)
+                      }
+                    })}
+                  />
+                  <p className="config-field-hint">
+                    How long after departure a ticket can still be scanned for check-in (0–720 min, default 120). Lower this for short trips under 1 hour.
+                  </p>
+                </div>
+                <div className="config-field">
+                  <label htmlFor="intercity-driver-checkin-alert">Intercity driver check-in alert (minutes before departure)</label>
+                  <input
+                    id="intercity-driver-checkin-alert"
+                    type="number"
+                    min="0"
+                    max="120"
+                    step="1"
+                    value={platformSettings.intercity?.driverCheckInAlertMinutesBefore ?? 15}
+                    onChange={(e) => setPlatformSettings({
+                      ...platformSettings,
+                      intercity: {
+                        ...platformSettings.intercity,
+                        driverCheckInAlertMinutesBefore: Number(e.target.value)
+                      }
+                    })}
+                  />
+                </div>
+                <div className="config-field">
+                  <label htmlFor="intercity-departure-grace">Intercity departure grace window (minutes after departure)</label>
+                  <input
+                    id="intercity-departure-grace"
+                    type="number"
+                    min="0"
+                    max="240"
+                    step="1"
+                    value={platformSettings.intercity?.departureGraceMinutes ?? 30}
+                    onChange={(e) => setPlatformSettings({
+                      ...platformSettings,
+                      intercity: {
+                        ...platformSettings.intercity,
+                        departureGraceMinutes: Number(e.target.value)
+                      }
+                    })}
+                  />
+                </div>
+                <div className="config-field">
+                  <label htmlFor="intercity-auto-cancel-overdue">Intercity overdue auto-cancel (minutes after departure if boarding never started, 0 = manual)</label>
+                  <input
+                    id="intercity-auto-cancel-overdue"
+                    type="number"
+                    min="0"
+                    max="720"
+                    step="1"
+                    value={platformSettings.intercity?.autoCancelOverdueMinutes ?? 120}
+                    onChange={(e) => setPlatformSettings({
+                      ...platformSettings,
+                      intercity: {
+                        ...platformSettings.intercity,
+                        autoCancelOverdueMinutes: Number(e.target.value)
+                      }
+                    })}
+                  />
+                </div>
+                <div className="config-field">
+                  <label htmlFor="intra-accept-timeout">Intra-city driver accept timeout (seconds)</label>
+                  <input
+                    id="intra-accept-timeout"
+                    type="number"
+                    min="10"
+                    max="300"
+                    step="1"
+                    value={platformSettings.intraCity?.driverAcceptTimeoutSeconds ?? 30}
+                    onChange={(e) => setPlatformSettings({
+                      ...platformSettings,
+                      intraCity: {
+                        ...platformSettings.intraCity,
+                        driverAcceptTimeoutSeconds: Number(e.target.value)
+                      }
+                    })}
+                  />
+                </div>
+                <div className="config-field">
+                  <label htmlFor="intra-arrival-grace">Intra-city driver arrival grace (minutes after ETA)</label>
+                  <input
+                    id="intra-arrival-grace"
+                    type="number"
+                    min="1"
+                    max="120"
+                    step="1"
+                    value={platformSettings.intraCity?.driverArrivalGraceMinutes ?? 10}
+                    onChange={(e) => setPlatformSettings({
+                      ...platformSettings,
+                      intraCity: {
+                        ...platformSettings.intraCity,
+                        driverArrivalGraceMinutes: Number(e.target.value)
+                      }
+                    })}
+                  />
+                </div>
+                <div className="config-field">
+                  <label htmlFor="intra-auto-cancel-noshow">Intra-city auto-cancel driver no-show (minutes after acceptance, 0 = off)</label>
+                  <input
+                    id="intra-auto-cancel-noshow"
+                    type="number"
+                    min="0"
+                    max="180"
+                    step="1"
+                    value={platformSettings.intraCity?.autoCancelDriverNoShowMinutes ?? 20}
+                    onChange={(e) => setPlatformSettings({
+                      ...platformSettings,
+                      intraCity: {
+                        ...platformSettings.intraCity,
+                        autoCancelDriverNoShowMinutes: Number(e.target.value)
+                      }
+                    })}
+                  />
+                </div>
+                <div className="config-field">
                   <label>
                     <input
                       type="checkbox"

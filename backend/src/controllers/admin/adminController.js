@@ -16,6 +16,7 @@ const DispatchContact = require('../../models/DispatchContact');
 const Place = require('../../models/Place');
 const { dispatchToContacts } = require('../../services/dispatchService');
 const { getVehicleCategory } = require('../../services/vehicleCategoryService');
+const { cancelIntercityVehicleTrip } = require('../../services/intercityCancellationService');
 
 const buildDateFilter = (startDate, endDate) => {
   const f = {};
@@ -93,7 +94,7 @@ const AuditLog = require('../../models/AuditLog');
 const APIKey = require('../../models/APIKey');
 const WebhookConfig = require('../../models/WebhookConfig');
 const { createNotification } = require('../../services/notificationService');
-const { getIO } = require('../../sockets/socketManager');
+const { getIO, isInitialized } = require('../../sockets/socketManager');
 const logger = require('../../config/logger');
 
 const getContentAudienceFilters = (user) => {
@@ -759,7 +760,7 @@ exports.verifyDriver = asyncHandler(async (req, res) => {
     await createNotification(driver.user._id, 'driver_verification', 'Account Verified',
       'Your driver account has been verified. You can now accept rides.');
 
-    const io = getIO();
+    const io = isInitialized() ? getIO() : null;
     io.to(`user_${driver.user._id}`).emit('verification_update', { status: 'approved' });
   } else {
     driver.verificationStatus = 'rejected';
@@ -768,7 +769,7 @@ exports.verifyDriver = asyncHandler(async (req, res) => {
     await createNotification(driver.user._id, 'driver_verification', 'Verification Rejected',
       `Your verification was rejected. Reason: ${reason}`);
 
-    const io = getIO();
+    const io = isInitialized() ? getIO() : null;
     io.to(`user_${driver.user._id}`).emit('verification_update', { status: 'rejected', reason });
   }
 
@@ -1010,7 +1011,7 @@ exports.respondToSOS = asyncHandler(async (req, res) => {
     `An admin has responded to your SOS (${actionLabel}).${notes ? ` ${notes}` : ''}`,
     { alertId: alert._id, status: 'responded', action: action || 'acknowledged', notes: notes || '' }
   );
-  const io = getIO();
+  const io = isInitialized() ? getIO() : null;
   io.to('admins').emit('sos_responded', { alertId: alert._id, status: 'responded' });
   res.json({ message: 'Response recorded', alert });
 });
@@ -1301,7 +1302,7 @@ exports.banDriver = asyncHandler(async (req, res) => {
   
   await createNotification(driver.user._id, 'account_update', 'Account Banned', `Your driver account has been permanently banned. Reason: ${reason}`);
   
-  const io = getIO();
+  const io = isInitialized() ? getIO() : null;
   io.to(`user_${driver.user._id}`).emit('account_banned', { reason });
   
   logger.warn('Driver banned', { driverId: req.params.driverId, reason });
@@ -1314,7 +1315,7 @@ exports.reactivateDriver = asyncHandler(async (req, res) => {
   
   await createNotification(driver.user._id, 'account_update', 'Account Reactivated', 'Your driver account has been reactivated.');
   
-  const io = getIO();
+  const io = isInitialized() ? getIO() : null;
   io.to(`user_${driver.user._id}`).emit('account_reactivated', {});
   
   logger.info('Driver reactivated', { driverId: req.params.driverId });
@@ -1345,7 +1346,7 @@ exports.sendDriverMessage = asyncHandler(async (req, res) => {
   
   await createNotification(driver.user._id, 'admin_message', 'Message from Admin', message);
   
-  const io = getIO();
+  const io = isInitialized() ? getIO() : null;
   io.to(`user_${driver.user._id}`).emit('admin_message', { message });
   
   res.json({ message: 'Message sent' });
@@ -1358,7 +1359,7 @@ exports.issueDriverWarning = asyncHandler(async (req, res) => {
   
   await createNotification(driver.user._id, 'warning', 'Warning Issued', `Warning: ${reason}`);
   
-  const io = getIO();
+  const io = isInitialized() ? getIO() : null;
   io.to(`user_${driver.user._id}`).emit('warning_issued', { reason });
   
   logger.warn('Driver warning issued', { driverId: req.params.driverId, reason });
@@ -1578,7 +1579,7 @@ exports.resolveDriverIssue = asyncHandler(async (req, res) => {
 exports.sendDriverAnnouncement = asyncHandler(async (req, res) => {
   const { message, target } = req.body;
   
-  const io = getIO();
+  const io = isInitialized() ? getIO() : null;
   if (target === 'all') {
     io.emit('driver_announcement', { message });
   } else if (target === 'active') {
@@ -1601,7 +1602,7 @@ exports.banPassenger = asyncHandler(async (req, res) => {
   
   await createNotification(user._id, 'account_update', 'Account Banned', `Your account has been permanently banned. Reason: ${reason}`);
   
-  const io = getIO();
+  const io = isInitialized() ? getIO() : null;
   io.to(`user_${user._id}`).emit('account_banned', { reason });
   
   logger.warn('Passenger banned', { passengerId: req.params.passengerId, reason });
@@ -1615,7 +1616,7 @@ exports.sendPassengerMessage = asyncHandler(async (req, res) => {
   
   await createNotification(user._id, 'admin_message', 'Message from Admin', message);
   
-  const io = getIO();
+  const io = isInitialized() ? getIO() : null;
   io.to(`user_${user._id}`).emit('admin_message', { message });
   
   res.json({ message: 'Message sent' });
@@ -1628,7 +1629,7 @@ exports.issuePassengerWarning = asyncHandler(async (req, res) => {
   
   await createNotification(user._id, 'warning', 'Warning Issued', `Warning: ${reason}`);
   
-  const io = getIO();
+  const io = isInitialized() ? getIO() : null;
   io.to(`user_${user._id}`).emit('warning_issued', { reason });
   
   logger.warn('Passenger warning issued', { passengerId: req.params.passengerId, reason });
@@ -2023,22 +2024,38 @@ exports.cancelTrip = asyncHandler(async (req, res) => {
   // Check if it's a VehicleTrip first
   const vehicleTrip = await VehicleTrip.findById(tripId);
   if (vehicleTrip) {
+    if (vehicleTrip.rideType === 'intercity' && ['scheduled', 'boarding'].includes(vehicleTrip.status)) {
+      const result = await cancelIntercityVehicleTrip({
+        tripId: vehicleTrip._id,
+        reason: reason || 'Cancelled by administrator',
+        cancelledBy: cancelledBy || 'admin',
+        actorUserId: req.user._id
+      });
+      return res.json({ message: 'Shared trip cancelled successfully', vehicleTrip: result.trip });
+    }
+
     vehicleTrip.status = 'cancelled';
-    // Release all reserved seats
+    vehicleTrip.cancellationReason = reason || 'Cancelled by administrator';
+    vehicleTrip.cancelledBy = cancelledBy || 'admin';
+    vehicleTrip.cancelledAt = new Date();
     for (const seat of vehicleTrip.seats) {
-      if (seat.status === 'reserved' || seat.status === 'available') {
+      if (['reserved', 'available', 'booked', 'occupied'].includes(seat.status)) {
         seat.status = 'available';
         seat.passenger = null;
         seat.rideRequest = null;
+        seat.holdExpiresAt = null;
       }
     }
     vehicleTrip.passengers = [];
     await vehicleTrip.save();
 
-    // Cancel all associated RideRequests
     await RideRequest.updateMany(
       { vehicleTrip: vehicleTrip._id, status: { $in: ['accepted', 'pending'] } },
-      { status: 'cancelled', cancelledBy: 'admin', cancellationReason: reason }
+      { status: 'cancelled', cancelledBy: 'admin', cancellationReason: reason, cancelledAt: new Date() }
+    );
+    await Driver.updateOne(
+      { user: vehicleTrip.driver },
+      { $set: { isAvailable: true, currentTrip: null } }
     );
 
     logger.info('VehicleTrip cancelled by admin', { tripId, reason, notes: cancelledBy });
@@ -2051,19 +2068,47 @@ exports.cancelTrip = asyncHandler(async (req, res) => {
   }
 
   trip.status = 'cancelled';
+  trip.cancelledBy = cancelledBy || 'admin';
+  trip.cancellationReason = reason || null;
+  trip.cancelledAt = new Date();
+  trip.routeDeviationActive = false;
+  trip.routeDeviationCount = 0;
+  trip.liveShareTokenHash = undefined;
   await trip.save();
 
-  // Update driver stats
-  await Driver.findByIdAndUpdate(trip.driver._id, {
-    $inc: { cancelledTrips: 1 }
-  });
+  if (trip.rideRequest) {
+    await RideRequest.findByIdAndUpdate(trip.rideRequest, {
+      status: 'cancelled',
+      cancelledBy: cancelledBy || 'admin',
+      cancellationReason: reason || null,
+      cancelledAt: new Date()
+    });
+  }
 
-  // Notify affected parties
-  const driverUser = await User.findById(trip.driver.user);
-  await createNotification(driverUser._id, 'trip_cancelled', 'Trip Cancelled', 
-    `Your trip has been cancelled by admin. Reason: ${reason}`);
-  await createNotification(trip.passenger._id, 'trip_cancelled', 'Trip Cancelled',
-    `Your trip has been cancelled by admin. Reason: ${reason}`);
+  // Update driver stats and free driver for new rides
+  if (trip.driver?._id) {
+    await Driver.findByIdAndUpdate(trip.driver._id, {
+      $inc: { cancelledTrips: 1 },
+      $set: { isAvailable: true, currentTrip: null }
+    });
+  }
+
+  // Notify affected parties & emit live socket updates
+  const driverUser = trip.driver?.user ? await User.findById(trip.driver.user) : null;
+  if (driverUser) {
+    await createNotification(driverUser._id, 'trip_cancelled', 'Trip Cancelled',
+      `Your trip has been cancelled by admin. Reason: ${reason}`);
+  }
+  if (trip.passenger?._id) {
+    await createNotification(trip.passenger._id, 'trip_cancelled', 'Trip Cancelled',
+      `Your trip has been cancelled by admin. Reason: ${reason}`);
+  }
+  const io = isInitialized() ? getIO() : null;
+  if (io) {
+    io.to(`trip_${tripId}`).emit('trip_status', { tripId: trip._id, status: 'cancelled', reason });
+    if (trip.passenger?._id) io.to(`user_${trip.passenger._id}`).emit('trip_status', { tripId: trip._id, status: 'cancelled', reason });
+    if (driverUser) io.to(`user_${driverUser._id}`).emit('trip_status', { tripId: trip._id, status: 'cancelled', reason });
+  }
 
   logger.info('Trip cancelled by admin', { tripId, reason, cancelledBy });
 
@@ -2078,27 +2123,86 @@ exports.reassignDriver = asyncHandler(async (req, res) => {
   if (!trip) {
     return res.status(404).json({ error: 'Trip not found' });
   }
-
-  const newDriver = await Driver.findById(newDriverId).populate('user');
-  if (!newDriver) {
-    return res.status(404).json({ error: 'New driver not found' });
+  if (['completed', 'cancelled'].includes(trip.status)) {
+    return res.status(409).json({ error: 'Cannot reassign a completed or cancelled trip' });
   }
 
-  const oldDriverId = trip.driver;
+  const newDriver = await Driver.findById(newDriverId).populate('user');
+  if (!newDriver || !newDriver.user) {
+    return res.status(404).json({ error: 'New driver not found' });
+  }
+  if (newDriver.verificationStatus !== 'approved' || newDriver.isSuspended || newDriver.isBanned) {
+    return res.status(400).json({ error: 'New driver must be approved and active' });
+  }
+  if (newDriver.currentTrip && String(newDriver._id) !== String(trip.driver)) {
+    return res.status(409).json({ error: 'Selected driver is currently busy on another trip' });
+  }
 
-  // Update trip with new driver
+  const newVehicle = await Vehicle.findOne({ driver: newDriver._id, isActive: true });
+  const oldDriverId = trip.driver;
+  const oldDriver = oldDriverId ? await Driver.findById(oldDriverId).select('user') : null;
+
+  // Update trip with new driver and reset arrival tracking
   trip.driver = newDriverId;
+  if (newVehicle) trip.vehicle = newVehicle._id;
+  trip.acceptedAt = new Date();
+  trip.estimatedArrivalAt = new Date(Date.now() + 10 * 60_000);
+  trip.lateWarningSentAt = null;
   await trip.save();
 
-  // Update driver currentTrip references
-  await Driver.findByIdAndUpdate(oldDriverId, { currentTrip: null });
-  await Driver.findByIdAndUpdate(newDriverId, { currentTrip: tripId });
+  if (trip.rideRequest) {
+    await RideRequest.findByIdAndUpdate(trip.rideRequest, {
+      driver: newDriverId,
+      ...(newVehicle ? { vehicle: newVehicle._id } : {})
+    });
+  }
+
+  // Update driver availability & currentTrip references
+  if (oldDriverId && String(oldDriverId) !== String(newDriverId)) {
+    await Driver.findByIdAndUpdate(oldDriverId, { isAvailable: true, currentTrip: null });
+  }
+  await Driver.findByIdAndUpdate(newDriverId, {
+    isAvailable: false,
+    currentTrip: trip.rideRequest || trip._id
+  });
 
   // Notify parties
+  if (oldDriver?.user && String(oldDriverId) !== String(newDriverId)) {
+    await createNotification(oldDriver.user, 'trip_cancelled', 'Trip Reassigned',
+      `Trip #${tripId} has been reassigned to another driver.`);
+  }
   await createNotification(newDriver.user._id, 'trip_assigned', 'New Trip Assigned',
     `You have been reassigned to trip #${tripId}`);
   await createNotification(trip.passenger, 'driver_reassigned', 'Driver Reassigned',
-    `Your trip has been reassigned to a new driver`);
+    `Your trip has been reassigned to ${newDriver.user.firstName} ${newDriver.user.lastName}.`);
+
+  const io = isInitialized() ? getIO() : null;
+  if (io) {
+    if (oldDriver?.user && String(oldDriverId) !== String(newDriverId)) {
+      io.to(`user_${oldDriver.user}`).emit('ride_cancelled', {
+        rideRequestId: trip.rideRequest,
+        tripId: trip._id,
+        reason: 'Trip reassigned by admin'
+      });
+    }
+    io.to(`user_${newDriver.user._id}`).emit('trip_assigned', { tripId: trip._id });
+    io.to(`user_${trip.passenger}`).emit('driver_reassigned', {
+      tripId: trip._id,
+      driver: {
+        name: `${newDriver.user.firstName} ${newDriver.user.lastName}`,
+        phone: newDriver.user.phoneNumber,
+        rating: newDriver.user.averageRating,
+        profilePhoto: newDriver.user.profilePhoto,
+        vehicle: newVehicle ? {
+          make: newVehicle.make,
+          model: newVehicle.model,
+          color: newVehicle.color,
+          plateNumber: newVehicle.plateNumber,
+          vehicleType: newVehicle.vehicleType
+        } : null
+      }
+    });
+  }
 
   logger.info('Driver reassigned by admin', { tripId, oldDriverId, newDriverId });
 
@@ -2113,14 +2217,54 @@ exports.markNoShow = asyncHandler(async (req, res) => {
   if (!trip) {
     return res.status(404).json({ error: 'Trip not found' });
   }
+  if (!['driver', 'passenger'].includes(party)) {
+    return res.status(400).json({ error: 'Party must be driver or passenger' });
+  }
 
-  if (party === 'driver') {
+  const now = new Date();
+  trip.noShow = true;
+  trip.noShowParty = party;
+  trip.noShowReason = reason || null;
+
+  if (['driver_arriving', 'driver_arrived'].includes(trip.status)) {
+    trip.status = 'cancelled';
+    trip.cancelledBy = 'admin';
+    trip.cancellationReason = reason || `${party} no-show`;
+    trip.cancelledAt = now;
+    trip.routeDeviationActive = false;
+    trip.routeDeviationCount = 0;
+    trip.liveShareTokenHash = undefined;
+
+    if (trip.rideRequest) {
+      await RideRequest.findByIdAndUpdate(trip.rideRequest, {
+        status: 'cancelled',
+        cancelledBy: 'admin',
+        cancellationReason: trip.cancellationReason,
+        cancelledAt: now
+      });
+    }
+    if (trip.driver?._id) {
+      await Driver.findByIdAndUpdate(trip.driver._id, {
+        isAvailable: true,
+        currentTrip: null
+      });
+    }
+  }
+  await trip.save();
+
+  if (party === 'driver' && trip.driver?._id) {
     await Driver.findByIdAndUpdate(trip.driver._id, {
-      $inc: { noShows: 1 }
+      $inc: { noShows: 1, ...(trip.status === 'cancelled' ? { cancelledTrips: 1 } : {}) }
     });
-    await createNotification(trip.driver.user, 'no_show', 'No-Show Recorded',
-      `You have been marked as no-show for trip #${tripId}. Reason: ${reason}`);
-  } else if (party === 'passenger') {
+    if (trip.driver.user) {
+      await createNotification(trip.driver.user, 'no_show', 'No-Show Recorded',
+        `You have been marked as no-show for trip #${tripId}. Reason: ${reason}`);
+    }
+    if (trip.passenger?._id) {
+      await createNotification(trip.passenger._id, 'trip_cancelled', 'Driver No-Show Recorded',
+        `Your trip was cancelled because the driver did not arrive. Reason: ${reason}`);
+    }
+  } else if (party === 'passenger' && trip.passenger?._id) {
     await User.findByIdAndUpdate(trip.passenger._id, {
       $inc: { noShows: 1 }
     });
@@ -2128,9 +2272,16 @@ exports.markNoShow = asyncHandler(async (req, res) => {
       `You have been marked as no-show for trip #${tripId}. Reason: ${reason}`);
   }
 
+  const io = isInitialized() ? getIO() : null;
+  if (io && trip.status === 'cancelled') {
+    io.to(`trip_${tripId}`).emit('trip_status', { tripId: trip._id, status: 'cancelled', reason: trip.cancellationReason });
+    if (trip.passenger?._id) io.to(`user_${trip.passenger._id}`).emit('trip_status', { tripId: trip._id, status: 'cancelled', reason: trip.cancellationReason });
+    if (trip.driver?.user) io.to(`user_${trip.driver.user}`).emit('trip_status', { tripId: trip._id, status: 'cancelled', reason: trip.cancellationReason });
+  }
+
   logger.info('No-show marked by admin', { tripId, party, reason });
 
-  res.json({ message: 'No-show recorded successfully' });
+  res.json({ message: 'No-show recorded successfully', trip });
 });
 
 // Fare & Payment Management
@@ -2516,7 +2667,7 @@ exports.dispatchSOS = asyncHandler(async (req, res) => {
     performedAt: new Date()
   });
   await alert.save();
-  const io = getIO();
+  const io = isInitialized() ? getIO() : null;
   io.to('admins').emit('sos_dispatched', { alertId: alert._id, dispatchType });
   logger.info('SOS dispatch recorded', { alertId, dispatchType });
   res.json({ message: 'Dispatch recorded', alert });
@@ -2620,7 +2771,7 @@ exports.createIncident = asyncHandler(async (req, res) => {
   
   // Notify admins for critical/high severity
   if (incident.severity === 'critical' || incident.severity === 'high') {
-    const io = getIO();
+    const io = isInitialized() ? getIO() : null;
     io.to('admins').emit('incident_reported', {
       incidentId: incident._id,
       category: incident.category,
@@ -3360,7 +3511,7 @@ exports.createSupportChat = asyncHandler(async (req, res) => {
   });
   
   // Emit socket event for real-time chat
-  const io = getIO();
+  const io = isInitialized() ? getIO() : null;
   io.to(`user_${userId}`).emit('support_chat_started', { chatId: chat._id });
   
   logger.info('Support chat created', { chatId: chat._id });
@@ -3400,7 +3551,7 @@ exports.sendChatMessage = asyncHandler(async (req, res) => {
   await chat.save();
   
   // Emit socket event for real-time message
-  const io = getIO();
+  const io = isInitialized() ? getIO() : null;
   chat.participants.forEach(p => {
     if (p.user.toString() !== req.user._id.toString()) {
       io.to(`user_${p.user}`).emit('chat_message', {
@@ -3666,7 +3817,7 @@ exports.sendBroadcastMessage = asyncHandler(async (req, res) => {
   await Promise.all(notificationPromises);
   
   // Emit socket event to opted-in recipients only
-  const io = getIO();
+  const io = isInitialized() ? getIO() : null;
   recipients.forEach(user => {
     io.to(`user_${user._id}`).emit('broadcast_message', { title, message });
   });
@@ -6694,6 +6845,62 @@ exports.updatePlatformSettings = asyncHandler(async (req, res) => {
     || tripStartWindowMinutes > 180
   )) {
     return res.status(400).json({ error: 'Intercity trip start window must be a whole number between 0 and 180 minutes.' });
+  }
+  const boardingWindowAfterMinutes = req.body.intercity?.boardingWindowAfterMinutes;
+  if (boardingWindowAfterMinutes !== undefined && (
+    !Number.isInteger(boardingWindowAfterMinutes)
+    || boardingWindowAfterMinutes < 0
+    || boardingWindowAfterMinutes > 720
+  )) {
+    return res.status(400).json({ error: 'Intercity ticket boarding window must be a whole number between 0 and 720 minutes.' });
+  }
+  const driverCheckInAlertMinutesBefore = req.body.intercity?.driverCheckInAlertMinutesBefore;
+  if (driverCheckInAlertMinutesBefore !== undefined && (
+    !Number.isInteger(driverCheckInAlertMinutesBefore)
+    || driverCheckInAlertMinutesBefore < 0
+    || driverCheckInAlertMinutesBefore > 120
+  )) {
+    return res.status(400).json({ error: 'Intercity driver check-in alert must be a whole number between 0 and 120 minutes.' });
+  }
+  const departureGraceMinutes = req.body.intercity?.departureGraceMinutes;
+  if (departureGraceMinutes !== undefined && (
+    !Number.isInteger(departureGraceMinutes)
+    || departureGraceMinutes < 0
+    || departureGraceMinutes > 240
+  )) {
+    return res.status(400).json({ error: 'Intercity departure grace window must be a whole number between 0 and 240 minutes.' });
+  }
+  const autoCancelOverdueMinutes = req.body.intercity?.autoCancelOverdueMinutes;
+  if (autoCancelOverdueMinutes !== undefined && (
+    !Number.isInteger(autoCancelOverdueMinutes)
+    || autoCancelOverdueMinutes < 0
+    || autoCancelOverdueMinutes > 720
+  )) {
+    return res.status(400).json({ error: 'Intercity overdue auto-cancel must be a whole number between 0 and 720 minutes.' });
+  }
+  const driverAcceptTimeoutSeconds = req.body.intraCity?.driverAcceptTimeoutSeconds;
+  if (driverAcceptTimeoutSeconds !== undefined && (
+    !Number.isInteger(driverAcceptTimeoutSeconds)
+    || driverAcceptTimeoutSeconds < 10
+    || driverAcceptTimeoutSeconds > 300
+  )) {
+    return res.status(400).json({ error: 'Driver accept timeout must be a whole number between 10 and 300 seconds.' });
+  }
+  const driverArrivalGraceMinutes = req.body.intraCity?.driverArrivalGraceMinutes;
+  if (driverArrivalGraceMinutes !== undefined && (
+    !Number.isInteger(driverArrivalGraceMinutes)
+    || driverArrivalGraceMinutes < 1
+    || driverArrivalGraceMinutes > 120
+  )) {
+    return res.status(400).json({ error: 'Driver arrival grace period must be a whole number between 1 and 120 minutes.' });
+  }
+  const autoCancelDriverNoShowMinutes = req.body.intraCity?.autoCancelDriverNoShowMinutes;
+  if (autoCancelDriverNoShowMinutes !== undefined && (
+    !Number.isInteger(autoCancelDriverNoShowMinutes)
+    || autoCancelDriverNoShowMinutes < 0
+    || autoCancelDriverNoShowMinutes > 180
+  )) {
+    return res.status(400).json({ error: 'Driver no-show auto-cancel must be a whole number between 0 and 180 minutes.' });
   }
   const settingsUpdate = { ...req.body };
   if (commission?.platformRate !== undefined) {

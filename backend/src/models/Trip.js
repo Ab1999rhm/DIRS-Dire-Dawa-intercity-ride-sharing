@@ -73,6 +73,44 @@ const tripSchema = new mongoose.Schema({
   routeDeviationUpdatedAt: Date,
   startTime: Date,
   endTime: Date,
+  acceptedAt: {
+    type: Date,
+    default: Date.now
+  },
+  estimatedArrivalAt: {
+    type: Date,
+    default: null
+  },
+  lateWarningSentAt: {
+    type: Date,
+    default: null
+  },
+  noShow: {
+    type: Boolean,
+    default: false
+  },
+  noShowParty: {
+    type: String,
+    enum: ['driver', 'passenger', null],
+    default: null
+  },
+  noShowReason: {
+    type: String,
+    default: null
+  },
+  cancellationReason: {
+    type: String,
+    default: null
+  },
+  cancelledBy: {
+    type: String,
+    enum: ['passenger', 'driver', 'admin', 'system', null],
+    default: null
+  },
+  cancelledAt: {
+    type: Date,
+    default: null
+  },
   rideType: {
     type: String,
     enum: ['intra_city', 'intercity'],

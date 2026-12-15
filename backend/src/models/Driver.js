@@ -124,6 +124,10 @@ const driverSchema = new mongoose.Schema({
     type: Number,
     default: 0
   },
+  noShows: {
+    type: Number,
+    default: 0
+  },
   totalEarnings: {
     type: Number,
     default: 0

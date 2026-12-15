@@ -15,6 +15,7 @@ jest.mock('../../services/api', () => ({
     getIntercityTrips: jest.fn(),
     getMyIntercityBookings: jest.fn(),
     reserveIntercitySeats: jest.fn(),
+    cancelIntercityBooking: jest.fn(),
     hideIntercityBookingHistory: jest.fn()
   }
 }));
@@ -303,5 +304,96 @@ describe('IntercityBooking payment recovery', () => {
     expect(image.hidden).toBe(true);
     expect(view.container.querySelector('.intercity-vehicle-photo-placeholder').hidden).toBe(false);
     view.cleanup();
+  });
+
+  test('shows waiting state right after departure and unlocks full-refund cancel when overdue past grace', async () => {
+    const waitingBooking = {
+      _id: 'waiting-booking',
+      bookingStatus: 'confirmed',
+      paymentStatus: 'completed',
+      selectedSeats: ['1A'],
+      estimatedFare: 500,
+      trip: {
+        _id: 'trip-waiting',
+        capacity: 4,
+        status: 'scheduled',
+        delayStatus: 'delayed',
+        farePerSeat: 500,
+        departureCity: 'Dire Dawa',
+        destinationCity: 'Harar',
+        departureTime: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+        seats: [{ seatId: '1A', status: 'booked' }]
+      }
+    };
+    const waitingView = await renderBookingPage(waitingBooking);
+    expect(waitingView.container.textContent).toContain('Scheduled departure has passed; waiting for boarding to start.');
+    expect(waitingView.container.textContent).not.toContain('Cancel & Request Full Refund');
+    waitingView.cleanup();
+
+    const overdueBooking = {
+      ...waitingBooking,
+      _id: 'overdue-booking',
+      trip: {
+        ...waitingBooking.trip,
+        delayStatus: 'overdue',
+        departureTime: new Date(Date.now() - 45 * 60 * 1000).toISOString()
+      }
+    };
+    const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(true);
+    ridesAPI.cancelIntercityBooking.mockResolvedValue({
+      data: { bookingStatus: 'cancelled', refundAmount: 500, refundStatus: 'processed' }
+    });
+    const overdueView = await renderBookingPage(overdueBooking);
+    expect(overdueView.container.textContent).toContain('Driver did not depart on time. You may cancel for a full refund.');
+    const refundCancelButton = [...overdueView.container.querySelectorAll('button')]
+      .find(button => button.textContent.includes('Cancel & Request Full Refund'));
+    expect(refundCancelButton).toBeTruthy();
+
+    await act(async () => {
+      refundCancelButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(ridesAPI.cancelIntercityBooking).toHaveBeenCalledWith('overdue-booking');
+    confirmSpy.mockRestore();
+    overdueView.cleanup();
+  });
+
+  test('respects admin-configured departureGraceMinutes instead of hardcoding 30 minutes', async () => {
+    const insideGraceBooking = {
+      _id: 'inside-grace-booking',
+      bookingStatus: 'confirmed',
+      paymentStatus: 'completed',
+      selectedSeats: ['1A'],
+      estimatedFare: 500,
+      departureGraceMinutes: 30,
+      trip: {
+        _id: 'trip-grace',
+        capacity: 4,
+        status: 'scheduled',
+        delayStatus: 'overdue',
+        farePerSeat: 500,
+        departureCity: 'Dire Dawa',
+        destinationCity: 'Harar',
+        departureTime: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+        seats: [{ seatId: '1A', status: 'booked' }]
+      }
+    };
+    const insideView = await renderBookingPage(insideGraceBooking);
+    expect(insideView.container.textContent).toContain('Scheduled departure has passed; waiting for boarding to start.');
+    expect(insideView.container.textContent).not.toContain('Cancel & Request Full Refund');
+    insideView.cleanup();
+
+    const customGraceBooking = {
+      ...insideGraceBooking,
+      _id: 'custom-grace-booking',
+      departureGraceMinutes: 15,
+      trip: {
+        ...insideGraceBooking.trip,
+        departureTime: new Date(Date.now() - 20 * 60 * 1000).toISOString()
+      }
+    };
+    const customView = await renderBookingPage(customGraceBooking);
+    expect(customView.container.textContent).toContain('Cancel & Request Full Refund');
+    customView.cleanup();
   });
 });

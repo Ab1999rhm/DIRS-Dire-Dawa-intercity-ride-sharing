@@ -175,6 +175,8 @@ if (require.main === module) {
       startIntercityReminderService();
       const { startIntercitySeatHoldService } = require('./services/intercitySeatService');
       startIntercitySeatHoldService();
+      const { startRideWatchdogService } = require('./services/rideWatchdogService');
+      startRideWatchdogService();
       const { startWithdrawalReconciliation } = require('./services/withdrawalReconciliation');
       startWithdrawalReconciliation();
 

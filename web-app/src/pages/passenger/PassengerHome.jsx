@@ -614,6 +614,36 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
   }, [rideAccepted, activeRide, rideState, socket, paymentMethod, clearBookingDraft]);
 
   useEffect(() => {
+    if (!socket) return undefined;
+    const handleDriverSelectionTimeout = ({ rideRequestId, message } = {}) => {
+      if (!activeRide || String(activeRide._id) !== String(rideRequestId)) return;
+      clearTimeout(driverRequestTimeoutRef.current);
+      driverRequestTimeoutRef.current = null;
+      clearInterval(searchingIntervalRef.current);
+      setNoDriverReason(message || 'The selected driver did not accept in time. Please choose another driver.');
+      setRideState(currentState => (currentState === 'searching' ? 'no_driver' : currentState));
+    };
+    const handleDriverDelayed = ({ tripId, message } = {}) => {
+      if (!activeRide || String(activeRide._id) !== String(tripId)) return;
+      toast.warning(message || 'Your driver is running late. You can wait or cancel this ride.');
+    };
+    const handleDriverReassigned = ({ tripId, driver } = {}) => {
+      if (!activeRide || String(activeRide._id) !== String(tripId)) return;
+      if (driver) setFoundDriverInfo(driver);
+      toast.info('Your ride has been reassigned to another driver.');
+    };
+
+    socket.on('driver_selection_timeout', handleDriverSelectionTimeout);
+    socket.on('driver_delayed', handleDriverDelayed);
+    socket.on('driver_reassigned', handleDriverReassigned);
+    return () => {
+      socket.off('driver_selection_timeout', handleDriverSelectionTimeout);
+      socket.off('driver_delayed', handleDriverDelayed);
+      socket.off('driver_reassigned', handleDriverReassigned);
+    };
+  }, [socket, activeRide, toast]);
+
+  useEffect(() => {
     if (!activeRide?._id || !socket) return undefined;
     const joinTrip = () => socket.emit('join_trip', activeRide._id);
     if (socket.connected) joinTrip();

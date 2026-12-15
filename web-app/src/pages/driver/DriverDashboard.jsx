@@ -422,13 +422,44 @@ const DriverDashboard = () => {
 
   useEffect(() => {
     if (!socket) return undefined;
-    const handleRideCancelled = ({ rideRequestId } = {}) => {
+    const handleRideCancelled = ({ rideRequestId, tripId, reason } = {}) => {
+      if (rideRequestId) {
+        setRideRequests(prev => prev.filter(request => String(request._id) !== String(rideRequestId)));
+      }
+      if (
+        activeTrip
+        && ((tripId && String(activeTrip._id) === String(tripId))
+          || (rideRequestId && String(activeTrip.rideRequest) === String(rideRequestId)))
+      ) {
+        setActiveTrip(null);
+        setRouteDeviationActive(false);
+        toast.warning(reason || 'Trip was cancelled');
+        fetchData();
+      }
+    };
+    const handleRideExpired = ({ rideRequestId } = {}) => {
       if (!rideRequestId) return;
       setRideRequests(prev => prev.filter(request => String(request._id) !== String(rideRequestId)));
     };
+    const handleTripAssigned = () => {
+      toast.info('A trip has been assigned to you');
+      fetchData();
+    };
+    const handleDriverLateWarning = () => {
+      toast.warning('You are past the expected pickup time. Please proceed to the passenger or cancel.');
+    };
+
     socket.on('ride_cancelled', handleRideCancelled);
-    return () => socket.off('ride_cancelled', handleRideCancelled);
-  }, [socket]);
+    socket.on('ride_request_expired', handleRideExpired);
+    socket.on('trip_assigned', handleTripAssigned);
+    socket.on('driver_late_warning', handleDriverLateWarning);
+    return () => {
+      socket.off('ride_cancelled', handleRideCancelled);
+      socket.off('ride_request_expired', handleRideExpired);
+      socket.off('trip_assigned', handleTripAssigned);
+      socket.off('driver_late_warning', handleDriverLateWarning);
+    };
+  }, [socket, activeTrip, toast]);
 
   useEffect(() => {
     if (rideAccepted) {
@@ -630,6 +661,25 @@ const DriverDashboard = () => {
       fetchData();
     } catch (err) {
       setError(err.response?.data?.error || err.response?.data?.message || err.message || 'Failed to update trip');
+    }
+  };
+
+  const handleCancelActiveTrip = async () => {
+    if (!activeTrip?._id) return;
+    const isArrived = activeTrip.status === 'driver_arrived';
+    const reason = isArrived ? 'Passenger no-show at pickup' : 'Cancelled by driver';
+    try {
+      setError('');
+      await ridesAPI.cancelTrip(activeTrip._id, {
+        reason,
+        cancelledBy: 'driver',
+      });
+      setActiveTrip(null);
+      setRouteDeviationActive(false);
+      toast.info('Trip cancelled');
+      fetchData();
+    } catch (err) {
+      setError(err.response?.data?.error || err.response?.data?.message || err.message || 'Failed to cancel trip');
     }
   };
 
@@ -1148,6 +1198,27 @@ const DriverDashboard = () => {
                 </button>
               );
             })()}
+
+            {['driver_arriving', 'driver_arrived'].includes(activeTrip.status) && (
+              <button
+                type="button"
+                onClick={handleCancelActiveTrip}
+                style={{
+                  marginTop: 8,
+                  width: '100%',
+                  padding: '8px 12px',
+                  borderRadius: 8,
+                  border: '1px solid #fecaca',
+                  background: '#fef2f2',
+                  color: '#b91c1c',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                {activeTrip.status === 'driver_arrived' ? 'Cancel (Passenger No-Show)' : 'Cancel Trip'}
+              </button>
+            )}
 
             <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
               <button

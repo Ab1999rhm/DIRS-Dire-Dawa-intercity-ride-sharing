@@ -69,6 +69,7 @@ const DriverTrips = () => {
   const navigate = useNavigate();
 
   const [trips, setTrips] = useState([]);
+  const [tripStartWindowMinutes, setTripStartWindowMinutes] = useState(30);
   const [currentLocation, setCurrentLocation] = useState(null);
   const [clockNow, setClockNow] = useState(Date.now());
   const [loading, setLoading] = useState(true);
@@ -117,6 +118,10 @@ const DriverTrips = () => {
       const res = await ridesAPI.driverTrips(params);
       const regularTrips = res.data?.trips || [];
       const vehicleTrips = res.data?.vehicleTrips || [];
+      const configuredStartWindow = res.data?.tripStartWindowMinutes;
+      if (Number.isInteger(configuredStartWindow) && configuredStartWindow >= 0 && configuredStartWindow <= 180) {
+        setTripStartWindowMinutes(configuredStartWindow);
+      }
       
       // Normalize VehicleTrips for display
       const normalizedVT = vehicleTrips.map(vt => ({
@@ -437,7 +442,7 @@ const DriverTrips = () => {
         <div className="driver-trips-list">
           {pagedTrips.map(trip => {
             const departureTime = new Date(trip.vehicleTrip?.departureTime).getTime();
-            const startWindowOpensAt = departureTime - 30 * 60 * 1000;
+            const startWindowOpensAt = departureTime - tripStartWindowMinutes * 60 * 1000;
             const canStartTrip = Number.isFinite(departureTime) && clockNow >= startWindowOpensAt;
             const minutesUntilStart = Number.isFinite(departureTime)
               ? Math.max(0, Math.ceil((startWindowOpensAt - clockNow) / 60000))
@@ -507,12 +512,15 @@ const DriverTrips = () => {
               </div>
               {trip.isVehicleTrip && trip.rideType === 'intercity' && trip.status === 'scheduled' && (
                 <p className="driver-intercity-trip-guidance">
-                  Scan and check in a passenger ticket to open boarding. The trip can start within 30 minutes of departure.
+                  Scan and check in a passenger ticket to open boarding. The trip can start{' '}
+                  {tripStartWindowMinutes === 0
+                    ? 'at or after departure.'
+                    : `within ${tripStartWindowMinutes} minutes of departure.`}
                 </p>
               )}
               {trip.isVehicleTrip && trip.rideType === 'intercity' && trip.status === 'boarding' && !canStartTrip && (
                 <p className="driver-intercity-trip-guidance">
-                  Starting opens 30 minutes before departure
+                  Starting opens {tripStartWindowMinutes === 0 ? 'at departure' : `${tripStartWindowMinutes} minutes before departure`}
                   {minutesUntilStart !== null ? ` (about ${minutesUntilStart} min from now)` : '.'}.
                 </p>
               )}

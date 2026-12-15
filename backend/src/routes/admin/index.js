@@ -20,6 +20,7 @@ router.get('/intercity/bookings', protect, authorize('admin'), intercityControll
 router.post('/intercity/bookings/:rideRequestId/refund', protect, authorize('admin'), intercityController.processIntercityRefund);
 router.get('/intercity/report', protect, authorize('admin'), intercityController.getIntercityReport);
 router.post('/intercity/trips/:tripId/cancel', protect, authorize('admin'), intercityController.cancelScheduledTrip);
+router.put('/intercity/trips/:tripId/reassign-driver', protect, authorize('admin'), intercityController.reassignScheduledTripDriver);
 router.delete('/intercity/trips/:tripId', protect, authorize('admin'), intercityController.deleteScheduledTrip);
 router.get('/payments', protect, authorize('admin'), adminController.getPaymentOverview);
 router.get('/reports', protect, authorize('admin'), adminController.generateReport);

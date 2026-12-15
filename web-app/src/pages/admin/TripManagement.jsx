@@ -138,15 +138,20 @@ const TripManagement = () => {
 
   const fetchTrips = async () => {
     try {
-      const [tripsRes, intercityRes] = await Promise.allSettled([
+      const [tripsRes, intercityRes, driversRes] = await Promise.allSettled([
         adminAPI.trips(),
-        adminAPI.intercityBookings()
+        adminAPI.intercityBookings(),
+        adminAPI.drivers({ status: 'active' })
       ]);
       const data = tripsRes.status === 'fulfilled' ? tripsRes.value.data : {};
       const rawTrips = Array.isArray(data) ? data : (data?.trips || data?.data || []);
       const intercityBookings = intercityRes.status === 'fulfilled'
         ? (intercityRes.value.data?.bookings || [])
         : [];
+      const driverList = driversRes.status === 'fulfilled'
+        ? (driversRes.value.data?.drivers || [])
+        : [];
+      setAvailableDrivers(driverList);
       setTrips([
         ...rawTrips.map(normalizeTrip),
         ...intercityBookings.map(normalizeIntercityBooking)
@@ -212,9 +217,11 @@ const TripManagement = () => {
     }
   };
 
-  const handleCompleteTrip = async () => {
+  const handleCompleteTrip = async (tripArg) => {
+    const targetTrip = tripArg?.id ? tripArg : selectedTrip;
+    if (!targetTrip?.id) return;
     try {
-      await adminAPI.completeTrip(selectedTrip.id, 'Completed by admin');
+      await adminAPI.completeTrip(targetTrip.id, 'Completed by admin');
       toast.success('Trip completed successfully');
       setShowTripDetailModal(false);
       fetchTrips();
@@ -507,10 +514,10 @@ const TripManagement = () => {
               {['driver_arriving', 'driver_arrived'].includes(trip.status) && <button className="driver-action-btn driver-btn-view" onClick={() => { setSelectedTrip(trip); setShowFareAdjustmentModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#8b5cf6', color: 'white', fontWeight: 600 }}><FaEdit style={{ fontSize: 10 }} /> Fare</button>}
               {trip.status === 'completed' && <button className="driver-action-btn driver-btn-reactivate" onClick={() => { setSelectedTrip(trip); setShowRefundModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#10b981', color: 'white', fontWeight: 600 }}><FaHandHoldingUsd style={{ fontSize: 10 }} /> Refund</button>}
               {trip.refundStatus === 'pending' && <button className="driver-action-btn driver-btn-reactivate" onClick={() => { setSelectedTrip(trip); setRefundAmount(String(trip.refundAmount || '')); setShowRefundModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#d97706', color: 'white', fontWeight: 600 }}><FaHandHoldingUsd style={{ fontSize: 10 }} /> Process Refund</button>}
-              {trip.status === 'in_progress' && <button className="driver-action-btn driver-btn-reactivate" onClick={handleCompleteTrip} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#10b981', color: 'white', fontWeight: 600 }}><FaCheckCircle style={{ fontSize: 10 }} /> Complete</button>}
-              {trip.status === 'in_progress' && <button className="driver-action-btn driver-btn-ban" onClick={() => { setSelectedTrip(trip); setShowCancelModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#ef4444', color: 'white', fontWeight: 600 }}><FaBan style={{ fontSize: 10 }} /> Cancel</button>}
-              {trip.status === 'in_progress' && <button className="driver-action-btn driver-btn-view" onClick={() => { setSelectedTrip(trip); setShowReassignModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#8b5cf6', color: 'white', fontWeight: 600 }}><FaExchangeAlt style={{ fontSize: 10 }} /> Reassign</button>}
-              {trip.status === 'in_progress' && <button className="driver-action-btn driver-btn-warn" onClick={() => { setSelectedTrip(trip); setShowNoShowModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#f59e0b', color: 'white', fontWeight: 600 }}><FaUserCheck style={{ fontSize: 10 }} /> No-Show</button>}
+              {trip.status === 'in_progress' && <button className="driver-action-btn driver-btn-reactivate" onClick={() => handleCompleteTrip(trip)} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#10b981', color: 'white', fontWeight: 600 }}><FaCheckCircle style={{ fontSize: 10 }} /> Complete</button>}
+              {['driver_arriving', 'driver_arrived', 'in_progress'].includes(trip.status) && trip.rideType !== 'intercity' && <button className="driver-action-btn driver-btn-ban" onClick={() => { setSelectedTrip(trip); setShowCancelModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#ef4444', color: 'white', fontWeight: 600 }}><FaBan style={{ fontSize: 10 }} /> Cancel</button>}
+              {['driver_arriving', 'driver_arrived', 'in_progress'].includes(trip.status) && trip.rideType !== 'intercity' && <button className="driver-action-btn driver-btn-view" onClick={() => { setSelectedTrip(trip); setShowReassignModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#8b5cf6', color: 'white', fontWeight: 600 }}><FaExchangeAlt style={{ fontSize: 10 }} /> Reassign</button>}
+              {['driver_arriving', 'driver_arrived', 'in_progress'].includes(trip.status) && trip.rideType !== 'intercity' && <button className="driver-action-btn driver-btn-warn" onClick={() => { setSelectedTrip(trip); setShowNoShowModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#f59e0b', color: 'white', fontWeight: 600 }}><FaUserCheck style={{ fontSize: 10 }} /> No-Show</button>}
               {trip.status === 'disputed' && <button className="driver-action-btn driver-btn-warn" onClick={() => { setSelectedTrip(trip); setShowDisputeModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#f59e0b', color: 'white', fontWeight: 600 }}><FaComment style={{ fontSize: 10 }} /> Resolve</button>}
             </div>
           </div>
@@ -587,9 +594,9 @@ const TripManagement = () => {
               <div style={{ display: 'flex', gap: 8, marginTop: 16, flexWrap: 'wrap' }}>
                 {['driver_arriving', 'driver_arrived'].includes(selectedTrip.status) && <button className="driver-action-btn driver-btn-view" onClick={() => { setShowTripDetailModal(false); setShowFareAdjustmentModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#3b82f6', color: 'white', fontWeight: 600 }}><FaEdit style={{ fontSize: 10 }} /> Adjust Fare</button>}
                 {selectedTrip.status === 'in_progress' && <button className="driver-action-btn driver-btn-reactivate" onClick={handleCompleteTrip} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#10b981', color: 'white', fontWeight: 600 }}><FaCheckCircle style={{ fontSize: 10 }} /> {t('admin.completeTrip') || 'Complete'}</button>}
-                {selectedTrip.status === 'in_progress' && <button className="driver-action-btn driver-btn-ban" onClick={() => { setShowTripDetailModal(false); setShowCancelModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#ef4444', color: 'white', fontWeight: 600 }}><FaBan style={{ fontSize: 10 }} /> {t('admin.cancelTrip') || 'Cancel'}</button>}
-                {selectedTrip.status === 'in_progress' && <button className="driver-action-btn driver-btn-view" onClick={() => { setShowTripDetailModal(false); setShowReassignModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#8b5cf6', color: 'white', fontWeight: 600 }}><FaExchangeAlt style={{ fontSize: 10 }} /> {t('admin.reassignDriver') || 'Reassign'}</button>}
-                {selectedTrip.status === 'in_progress' && <button className="driver-action-btn driver-btn-warn" onClick={() => { setShowTripDetailModal(false); setShowNoShowModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#f59e0b', color: 'white', fontWeight: 600 }}><FaUserCheck style={{ fontSize: 10 }} /> {t('admin.markNoShow') || 'No-Show'}</button>}
+                {['driver_arriving', 'driver_arrived', 'in_progress'].includes(selectedTrip.status) && selectedTrip.rideType !== 'intercity' && <button className="driver-action-btn driver-btn-ban" onClick={() => { setShowTripDetailModal(false); setShowCancelModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#ef4444', color: 'white', fontWeight: 600 }}><FaBan style={{ fontSize: 10 }} /> {t('admin.cancelTrip') || 'Cancel'}</button>}
+                {['driver_arriving', 'driver_arrived', 'in_progress'].includes(selectedTrip.status) && selectedTrip.rideType !== 'intercity' && <button className="driver-action-btn driver-btn-view" onClick={() => { setShowTripDetailModal(false); setShowReassignModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#8b5cf6', color: 'white', fontWeight: 600 }}><FaExchangeAlt style={{ fontSize: 10 }} /> {t('admin.reassignDriver') || 'Reassign'}</button>}
+                {['driver_arriving', 'driver_arrived', 'in_progress'].includes(selectedTrip.status) && selectedTrip.rideType !== 'intercity' && <button className="driver-action-btn driver-btn-warn" onClick={() => { setShowTripDetailModal(false); setShowNoShowModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#f59e0b', color: 'white', fontWeight: 600 }}><FaUserCheck style={{ fontSize: 10 }} /> {t('admin.markNoShow') || 'No-Show'}</button>}
                 <button className="driver-action-btn driver-btn-message" onClick={() => { setShowTripDetailModal(false); setShowRefundModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#0891b2', color: 'white', fontWeight: 600 }}><FaHandHoldingUsd style={{ fontSize: 10 }} /> {t('admin.processRefund') || 'Refund'}</button>
                 {selectedTrip.status === 'disputed' && <button className="driver-action-btn driver-btn-warn" onClick={() => { setShowTripDetailModal(false); setShowDisputeModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#f59e0b', color: 'white', fontWeight: 600 }}><FaComment style={{ fontSize: 10 }} /> {t('admin.resolveDispute') || 'Resolve'}</button>}
               </div>
@@ -756,9 +763,17 @@ const TripManagement = () => {
                   }}
                 >
                   <option value="">{t('admin.selectDriver') || 'Select a driver...'}</option>
-                  <option value="driver1">Driver 1 - Ahmed Ali</option>
-                  <option value="driver2">Driver 2 - Mohammed Hussein</option>
-                  <option value="driver3">Driver 3 - Kedir Jemal</option>
+                  {availableDrivers
+                    .filter(d => d.verificationStatus === 'approved' && !d.isSuspended && !d.isBanned)
+                    .map(d => {
+                      const fullName = `${d.user?.firstName || ''} ${d.user?.lastName || ''}`.trim() || d.licenseNumber || 'Driver';
+                      const statusLabel = d.currentTrip ? 'Busy' : (d.isOnline ? 'Online' : 'Offline');
+                      return (
+                        <option key={d._id} value={d._id} disabled={Boolean(d.currentTrip)}>
+                          {fullName} ({statusLabel})
+                        </option>
+                      );
+                    })}
                 </select>
               </div>
               <button

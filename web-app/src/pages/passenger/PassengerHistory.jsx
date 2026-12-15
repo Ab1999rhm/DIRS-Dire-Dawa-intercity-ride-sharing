@@ -4,6 +4,7 @@ import { FaHistory, FaSearch, FaCalendarAlt, FaRoute, FaWallet, FaStar, FaClock,
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { ridesAPI } from '../../services/api';
+import { collapseExpiredUnpaidIntercityBookings, isExpiredUnpaidIntercityBooking } from '../../utils/intercityBookings';
 import { Card, Button, Input, Badge, StatusBadge, SkeletonCard } from '../../components/common';
 import { EmptyStateIllustration } from '../../components/common/Backgrounds';
 import { useToast } from '../../components/common/Toast';
@@ -60,17 +61,26 @@ const PassengerHistory = () => {
   const fetchHistory = async () => {
     setLoading(true);
     try {
-      const params = { limit, page, includeIntercity: 'true' };
+      const params = {
+        limit,
+        page,
+        includeIntercity: 'true',
+        ...(statusFilter !== 'all' ? { status: statusFilter } : {})
+      };
       const res = await ridesAPI.passengerTrips(params);
       const responseData = res.data;
       const standardTrips = Array.isArray(responseData)
         ? responseData
         : (responseData?.trips || []);
-      const intercityBookings = responseData?.intercityBookings || [];
-      const intercityBookingIds = new Set(intercityBookings.map(booking => String(booking._id)));
-      const normalizedIntercityBookings = intercityBookings.map(booking => {
+      const rawIntercityBookings = responseData?.intercityBookings || [];
+      const collapsedIntercity = collapseExpiredUnpaidIntercityBookings(rawIntercityBookings);
+      const intercityBookingIds = new Set(rawIntercityBookings.map(booking => String(booking._id)));
+      const normalizedIntercityBookings = collapsedIntercity.map(({ booking, groupedCount }) => {
         const vehicleTrip = booking.vehicleTrip || {};
-        const status = ['cancelled', 'expired'].includes(booking.bookingStatus)
+        const expiredUnpaid = isExpiredUnpaidIntercityBooking(booking);
+        const status = ['cancelled', 'expired', 'refunded'].includes(booking.bookingStatus)
+          || vehicleTrip.status === 'cancelled'
+          || expiredUnpaid
           ? 'cancelled'
           : vehicleTrip.status === 'completed'
             ? 'completed'
@@ -82,6 +92,8 @@ const PassengerHistory = () => {
           _id: booking._id,
           rideType: 'intercity',
           status,
+          isExpiredUnpaid: expiredUnpaid,
+          groupedAttemptsCount: Math.max(Number(booking.groupedAttemptsCount) || 1, groupedCount),
           pickupLocation: booking.pickupLocation || { address: vehicleTrip.departureCity || 'Dire Dawa' },
           dropoffLocation: booking.dropoffLocation || { address: vehicleTrip.destinationCity || 'Destination' },
           fare: { totalFare: booking.finalFare || booking.estimatedFare || 0 },
@@ -95,25 +107,40 @@ const PassengerHistory = () => {
         const rideRequestId = trip.rideRequest?._id || trip.rideRequest;
         return !rideRequestId || !intercityBookingIds.has(String(rideRequestId));
       });
-      const duplicateCount = standardTrips.length - standardTripsWithoutDuplicates.length;
       const tripsData = [...standardTripsWithoutDuplicates, ...normalizedIntercityBookings]
         .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
       setTrips(tripsData);
       const totalPagesFromApi = Number(responseData?.pages);
       const totalFromApi = Number(responseData?.total);
       setTotalPages(Math.max(1, totalPagesFromApi || Math.ceil((totalFromApi || tripsData.length) / limit)));
-      const totalSpent = tripsData.reduce((sum, trip) => sum + (Number(trip.fare?.total) || Number(trip.fare?.totalFare) || trip.estimatedFare || 0), 0);
-      const ratedTrips = tripsData
-        .map(trip => Number(trip.passengerRating?.rating ?? trip.rating?.rating ?? trip.rating))
-        .filter(rating => Number.isFinite(rating) && rating > 0);
-      const avgRating = ratedTrips.length > 0
-        ? (ratedTrips.reduce((sum, rating) => sum + rating, 0) / ratedTrips.length).toFixed(1)
-        : '—';
-      setStats({
-        totalTrips: Math.max(0, (totalFromApi || tripsData.length) - duplicateCount),
-        totalSpent,
-        avgRating
-      });
+
+      if (responseData?.summary) {
+        setStats({
+          totalTrips: responseData.summary.totalTrips ?? tripsData.length,
+          totalSpent: Number(responseData.summary.totalSpent || 0),
+          avgRating: responseData.summary.avgRating ?? '—'
+        });
+      } else {
+        const totalSpent = tripsData
+          .filter(trip => {
+            if (trip.rideType === 'intercity') {
+              return trip.paymentStatus === 'completed' && trip.status !== 'cancelled';
+            }
+            return trip.status === 'completed';
+          })
+          .reduce((sum, trip) => sum + (Number(trip.fare?.total) || Number(trip.fare?.totalFare) || trip.estimatedFare || 0), 0);
+        const ratedTrips = tripsData
+          .map(trip => Number(trip.passengerRating?.rating ?? trip.rating?.rating ?? trip.rating))
+          .filter(rating => Number.isFinite(rating) && rating > 0);
+        const avgRating = ratedTrips.length > 0
+          ? (ratedTrips.reduce((sum, rating) => sum + rating, 0) / ratedTrips.length).toFixed(1)
+          : '—';
+        setStats({
+          totalTrips: totalFromApi || tripsData.length,
+          totalSpent: Math.round(totalSpent * 100) / 100,
+          avgRating
+        });
+      }
     } catch (err) {
       toast.error('Failed to load history');
     } finally {
@@ -279,8 +306,13 @@ const PassengerHistory = () => {
                   <FaClock size={12} />
                   {new Date(trip.createdAt).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                 </div>
-                <StatusBadge status={trip.status} />
+                <StatusBadge status={trip.isExpiredUnpaid ? 'expired' : trip.status} />
               </div>
+              {trip.isExpiredUnpaid && (
+                <p style={{ margin: '4px 0 8px', fontSize: 12, color: 'var(--text-muted)' }}>
+                  Unpaid seat hold expired{trip.groupedAttemptsCount > 1 ? ` (${trip.groupedAttemptsCount} attempts grouped)` : ''}
+                </p>
+              )}
 
               <div className="trip-item-route">
                 <div className="route-point">
@@ -350,7 +382,8 @@ const PassengerHistory = () => {
                   if (dc) params.set('dropoffCoords', JSON.stringify(dc));
                   if (trip.pickupLocation?.placeId) params.set('pickupPlaceId', trip.pickupLocation.placeId);
                   if (trip.dropoffLocation?.placeId) params.set('dropoffPlaceId', trip.dropoffLocation.placeId);
-                  navigate(`/passenger?${params.toString()}`);
+                  const basePath = trip.rideType === 'intercity' ? '/passenger/intercity' : '/passenger';
+                  navigate(`${basePath}?${params.toString()}`);
                 }}
                 style={{
                   marginTop: 10,

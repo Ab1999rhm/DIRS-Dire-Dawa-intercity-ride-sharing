@@ -95,6 +95,10 @@ const rideRequestSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  driverSelectedAt: {
+    type: Date,
+    default: null
+  },
   vehicle: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Vehicle',
@@ -205,6 +209,7 @@ const rideRequestSchema = new mongoose.Schema({
   expiresAt: {
     type: Date,
     default: function () {
+      if (this.isScheduled || this.scheduledTime) return null;
       return new Date(Date.now() + 5 * 60 * 1000);
     }
   },

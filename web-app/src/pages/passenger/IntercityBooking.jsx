@@ -6,6 +6,7 @@ import {
 } from 'react-icons/fa';
 import { jsPDF } from 'jspdf';
 import { ridesAPI } from '../../services/api';
+import { collapseExpiredUnpaidIntercityBookings } from '../../utils/intercityBookings';
 import Modal from '../../components/common/Modal';
 import { useAuth } from '../../context/AuthContext';
 import '../passenger/Passenger.css';
@@ -93,39 +94,7 @@ const getTicketShareUrl = (ticket) => /^[a-f0-9]{64}$/i.test(ticket?.ticketToken
   ? `${window.location.origin}/ticket/intercity/${ticket.ticketToken}`
   : '';
 
-export const collapseExpiredUnpaidIntercityBookings = (bookings, now = Date.now()) => {
-  const visibleBookings = [];
-  const expiredByTrip = new Map();
-
-  bookings.forEach((booking) => {
-    const holdExpired = booking.bookingStatus === 'expired'
-      || (booking.bookingStatus === 'reserved'
-        && booking.holdExpiresAt
-        && new Date(booking.holdExpiresAt).getTime() <= now);
-    const isExpiredUnpaid = holdExpired && ['unpaid', 'failed'].includes(booking.paymentStatus);
-    if (!isExpiredUnpaid) {
-      visibleBookings.push({ booking, bookings: [booking], groupedCount: 1 });
-      return;
-    }
-
-    const key = booking.trip?._id ? `trip:${booking.trip._id}` : `booking:${booking._id}`;
-    const existing = expiredByTrip.get(key);
-    if (existing) {
-      existing.groupedCount += 1;
-      existing.bookings.push(booking);
-      if (new Date(booking.createdAt).getTime() > new Date(existing.booking.createdAt).getTime()) {
-        existing.booking = booking;
-      }
-      return;
-    }
-
-    const group = { booking, bookings: [booking], groupedCount: 1 };
-    expiredByTrip.set(key, group);
-    visibleBookings.push(group);
-  });
-
-  return visibleBookings;
-};
+export { collapseExpiredUnpaidIntercityBookings };
 
 const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' }) => {
   const { socket, user } = useAuth();
@@ -676,6 +645,25 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
               ['expired', 'cancelled', 'refunded'].includes(booking.bookingStatus)
               || ['completed', 'cancelled'].includes(booking.trip?.status)
             );
+          const departureMs = booking.trip?.departureTime ? new Date(booking.trip.departureTime).getTime() : null;
+          const graceMinutes = Number.isFinite(Number(booking.departureGraceMinutes))
+            ? Number(booking.departureGraceMinutes)
+            : 30;
+          const isPreDeparture = !departureMs || departureMs > currentTime;
+          const isOverduePastGrace = Boolean(
+            departureMs
+            && ['scheduled', 'boarding'].includes(booking.trip?.status)
+            && currentTime >= departureMs + graceMinutes * 60 * 1000
+          );
+          const isPastDepartureWaiting = Boolean(
+            departureMs
+            && departureMs <= currentTime
+            && ['scheduled', 'boarding'].includes(booking.trip?.status)
+            && ['reserved', 'confirmed'].includes(booking.bookingStatus)
+          );
+          const canCancelBooking = ['reserved', 'confirmed'].includes(booking.bookingStatus)
+            && !booking.passengerTickets?.some(ticket => ticket.checkedInAt)
+            && (isPreDeparture || isOverduePastGrace);
           const bookingIds = groupedBookings.map(item => String(item._id));
           const isHiding = bookingIds.some(id => hidingBookingIds.includes(id));
           return (
@@ -699,6 +687,13 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
                   <span>{groupedCount} expired unpaid attempts for this trip are grouped here; showing the latest seats.</span>
                 )}
                 {booking.refundStatus === 'pending' && <span className="intercity-refund-note">Refund: {booking.refundAmount} ETB pending admin processing</span>}
+                {isPastDepartureWaiting && (
+                  <span className="intercity-hold-expired">
+                    {isOverduePastGrace
+                      ? 'Driver did not depart on time. You may cancel for a full refund.'
+                      : 'Scheduled departure has passed; waiting for boarding to start.'}
+                  </span>
+                )}
               </div>
               <div className="intercity-booking-actions">
                 {canRebook && (
@@ -761,9 +756,9 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
                     <FaTicketAlt /> View Ticket
                   </button>
                 ))}
-                {['reserved', 'confirmed'].includes(booking.bookingStatus) && (
+                {canCancelBooking && (
                   <button className="btn btn-ghost btn-sm" onClick={() => cancelBooking(booking._id)}>
-                    <FaTimes /> Cancel Booking
+                    <FaTimes /> {isOverduePastGrace ? 'Cancel & Request Full Refund' : 'Cancel Booking'}
                   </button>
                 )}
                 {canHideHistory && (

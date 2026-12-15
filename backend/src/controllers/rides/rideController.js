@@ -5,8 +5,9 @@ const Vehicle = require('../../models/Vehicle');
 const VehicleTrip = require('../../models/VehicleTrip');
 const Payment = require('../../models/Payment');
 const Rating = require('../../models/Rating');
+const PlatformSettings = require('../../models/PlatformSettings');
 const SuspiciousActivity = require('../../models/SuspiciousActivity');
-const { findNearbyDrivers } = require('../../services/rideMatchingService');
+const { findNearbyDrivers, calculateETA } = require('../../services/rideMatchingService');
 const {
   calculateFare,
   calculateTripPaymentBreakdown,
@@ -21,11 +22,13 @@ const { findIntercityScheduleConflict } = require('../../services/intercityDrive
 const { getRoadRoute } = require('../../services/routingService');
 const {
   createLiveShareToken,
-  hashLiveShareToken
+  hashLiveShareToken,
+  distanceBetweenCoordinatesKm
 } = require('../../services/routeTrackingService');
 const { notifyRideUpdate } = require('../../services/notificationService');
 const { dispatchWebhooks } = require('../../services/webhookService');
-const { getIO } = require('../../sockets/socketManager');
+const { getIO, isInitialized } = require('../../sockets/socketManager');
+const getOptionalIO = () => (isInitialized() ? getIO() : null);
 const logger = require('../../config/logger');
 const { asyncHandler } = require('../../middleware/errorHandler');
 
@@ -440,10 +443,10 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
           pricingConfigId: rideRequest.pricingConfigId
         });
 
-        const io = getIO();
+        const io = getOptionalIO();
 
         // Notify passenger
-        io.to(`user_${req.user._id}`).emit('ride_accepted', {
+        io?.to(`user_${req.user._id}`).emit('ride_accepted', {
           rideRequestId: rideRequest._id,
           tripId: newTrip._id,
           driver: {
@@ -471,7 +474,7 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
         });
 
         // Notify driver of new passenger
-        io.to(`user_${trip.driver._id}`).emit('new_passenger_joined', {
+        io?.to(`user_${trip.driver._id}`).emit('new_passenger_joined', {
           rideRequestId: rideRequest._id,
           passenger: {
             name: `${req.user.firstName} ${req.user.lastName}`,
@@ -637,7 +640,7 @@ exports.selectRideDriver = asyncHandler(async (req, res) => {
       selectedDriver: rideRequest.selectedDriver || null,
       driverSelectionPending: true
     },
-    { $set: { selectedDriver: candidate.driver._id } },
+    { $set: { selectedDriver: candidate.driver._id, driverSelectedAt: new Date() } },
     { new: true }
   );
   if (!assignedRideRequest) {
@@ -651,7 +654,7 @@ exports.selectRideDriver = asyncHandler(async (req, res) => {
         rideRequestId: rideRequest._id,
         reason: 'Passenger selected another driver'
       });
-      getIO().to(`user_${previousDriver.user}`).emit('ride_cancelled', {
+      getOptionalIO()?.to(`user_${previousDriver.user}`).emit('ride_cancelled', {
         rideRequestId: rideRequest._id,
         passengerId: req.user._id,
         reason: 'Passenger selected another driver'
@@ -662,7 +665,7 @@ exports.selectRideDriver = asyncHandler(async (req, res) => {
   const populated = await RideRequest.findById(assignedRideRequest._id)
     .populate('passenger', 'firstName lastName phoneNumber averageRating');
   const rr = populated.toObject();
-  getIO().to(`user_${candidate.driver.user._id}`).emit('new_ride_request', {
+  getOptionalIO()?.to(`user_${candidate.driver.user._id}`).emit('new_ride_request', {
     rideRequest: {
       ...rr,
       _id: rr._id,
@@ -761,7 +764,7 @@ exports.acceptRideRequest = asyncHandler(async (req, res) => {
 
   const rideRequest = await RideRequest.findOneAndUpdate(
     requestFilter,
-    { $set: { driver: driver._id, vehicle: vehicle._id, status: 'accepted', driverSelectionPending: false } },
+    { $set: { driver: driver._id, vehicle: vehicle._id, status: 'accepted', driverSelectionPending: false, expiresAt: null } },
     { new: true }
   );
 
@@ -844,12 +847,23 @@ exports.acceptRideRequest = asyncHandler(async (req, res) => {
     await driver.save();
   }
 
+  const acceptedAt = new Date();
+  const driverCoords = req.user.currentLocation?.coordinates;
+  const pickupCoords = rideRequest.pickupLocation?.coordinates?.coordinates;
+  const etaDistanceKm = driverCoords?.length >= 2 && pickupCoords?.length >= 2
+    ? distanceBetweenCoordinatesKm(driverCoords, pickupCoords)
+    : 0;
+  const etaMinutes = Math.max(5, etaDistanceKm > 0 ? calculateETA(etaDistanceKm * 1000) : 10);
+  const estimatedArrivalAt = new Date(acceptedAt.getTime() + etaMinutes * 60_000);
+
   const trip = await Trip.create({
     rideRequest: rideRequest._id,
     passenger: rideRequest.passenger,
     driver: driver._id,
     vehicle: vehicle._id,
     status: 'driver_arriving',
+    acceptedAt,
+    estimatedArrivalAt,
     rideType: rideRequest.rideType,
     paymentMethod: rideRequest.paymentMethod || 'cash',
     pickupLocation: {
@@ -864,15 +878,15 @@ exports.acceptRideRequest = asyncHandler(async (req, res) => {
     pricingConfigId: rideRequest.pricingConfigId
   });
 
-  const io = getIO();
+  const io = getOptionalIO();
 
-  io.to('drivers').emit('ride_request_taken', {
+  io?.to('drivers').emit('ride_request_taken', {
     rideRequestId: rideRequest._id,
     tripId: trip._id,
     acceptedByUserId: req.user._id
   });
 
-  io.to(`user_${rideRequest.passenger}`).emit('ride_accepted', {
+  io?.to(`user_${rideRequest.passenger}`).emit('ride_accepted', {
     rideRequestId: rideRequest._id,
     tripId: trip._id,
     driver: {
@@ -1046,7 +1060,7 @@ exports.cancelRideRequest = asyncHandler(async (req, res) => {
         reason: cancellationReason
       });
 
-      getIO().to(`user_${driver.user}`).emit('ride_cancelled', {
+      getOptionalIO()?.to(`user_${driver.user}`).emit('ride_cancelled', {
         rideRequestId: rideRequest._id,
         passengerId: req.user._id,
         reason: cancellationReason
@@ -1059,7 +1073,7 @@ exports.cancelRideRequest = asyncHandler(async (req, res) => {
         rideRequestId: rideRequest._id,
         reason: cancellationReason
       });
-      getIO().to(`user_${selectedDriver.user}`).emit('ride_cancelled', {
+      getOptionalIO()?.to(`user_${selectedDriver.user}`).emit('ride_cancelled', {
         rideRequestId: rideRequest._id,
         passengerId: req.user._id,
         reason: cancellationReason
@@ -1204,15 +1218,15 @@ exports.startTrip = asyncHandler(async (req, res) => {
     const pooledTrips = await Trip.find({ rideRequest: { $in: allRrIds } }).select('_id passenger rideRequest').lean();
     const tripByRr = new Map(pooledTrips.map(t => [t.rideRequest.toString(), t._id]));
 
-    const io = getIO();
-    io.to(`trip_${tripId}`).emit('trip_status', {
+    const io = getOptionalIO();
+    io?.to(`trip_${tripId}`).emit('trip_status', {
       tripId: trip._id,
       status: 'in_progress',
       startTime
     });
     for (const rr of allPassengers) {
       const passengerTripId = tripByRr.get(rr._id.toString()) || trip._id;
-      io.to(`user_${rr.passenger}`).emit('trip_status', {
+      io?.to(`user_${rr.passenger}`).emit('trip_status', {
         tripId: passengerTripId,
         vehicleTripId: rideRequest.vehicleTrip,
         status: 'in_progress',
@@ -1232,13 +1246,13 @@ exports.startTrip = asyncHandler(async (req, res) => {
       tripId: trip._id
     });
 
-    const io = getIO();
-    io.to(`trip_${tripId}`).emit('trip_status', {
+    const io = getOptionalIO();
+    io?.to(`trip_${tripId}`).emit('trip_status', {
       tripId: trip._id,
       status: 'in_progress',
       startTime
     });
-    io.to(`user_${trip.passenger}`).emit('trip_status', {
+    io?.to(`user_${trip.passenger}`).emit('trip_status', {
       tripId: trip._id,
       status: 'in_progress',
       startTime
@@ -1344,8 +1358,8 @@ exports.completeTrip = asyncHandler(async (req, res) => {
     fare: trip.fare
   });
 
-  const io = getIO();
-  io.to(`trip_${tripId}`).emit('trip_status', {
+  const io = getOptionalIO();
+  io?.to(`trip_${tripId}`).emit('trip_status', {
     tripId: trip._id,
     status: 'completed',
     fare: trip.fare,
@@ -1354,7 +1368,7 @@ exports.completeTrip = asyncHandler(async (req, res) => {
     actualDistance: trip.actualDistance,
     actualDuration: trip.actualDuration
   });
-  io.to(`user_${trip.passenger}`).emit('trip_status', {
+  io?.to(`user_${trip.passenger}`).emit('trip_status', {
     tripId: trip._id,
     status: 'completed',
     fare: trip.fare,
@@ -1371,14 +1385,14 @@ exports.completeTrip = asyncHandler(async (req, res) => {
     const remTripMap = new Map(remTrips.map(t => [t.rideRequest.toString(), t]));
     for (const rr of remainingPassengers) {
       const remTrip = remTripMap.get(rr._id.toString());
-      io.to(`user_${rr.passenger}`).emit('trip_status', {
+      io?.to(`user_${rr.passenger}`).emit('trip_status', {
         tripId: remTrip?._id || trip._id,
         vehicleTripId: vehicleTrip._id,
         status: 'completed',
         fare: remTrip?.fare || trip.fare,
         ride: remTrip || trip
       });
-      io.to(`user_${rr.passenger}`).emit('trip_completed', {
+      io?.to(`user_${rr.passenger}`).emit('trip_completed', {
         vehicleTripId: vehicleTrip._id,
         message: 'Vehicle trip has ended'
       });
@@ -1406,19 +1420,69 @@ exports.completeTrip = asyncHandler(async (req, res) => {
   res.json({ message: 'Trip completed', trip });
 });
 
+const collapseExpiredUnpaidBookings = (bookings, now = Date.now()) => {
+  const collapsed = [];
+  const expiredByTrip = new Map();
+
+  for (const booking of bookings) {
+    const holdExpired = booking.bookingStatus === 'expired'
+      || (booking.bookingStatus === 'reserved'
+        && booking.holdExpiresAt
+        && new Date(booking.holdExpiresAt).getTime() <= now);
+    const isExpiredUnpaid = holdExpired && ['unpaid', 'failed'].includes(booking.paymentStatus);
+    if (!isExpiredUnpaid) {
+      collapsed.push(booking);
+      continue;
+    }
+    const tripId = booking.vehicleTrip?._id || booking.vehicleTrip;
+    const key = tripId ? `trip:${tripId}` : `booking:${booking._id}`;
+    const existing = expiredByTrip.get(key);
+    if (!existing) {
+      const entry = { booking, groupedCount: 1 };
+      expiredByTrip.set(key, entry);
+      collapsed.push(entry);
+    } else {
+      existing.groupedCount += 1;
+      if (new Date(booking.createdAt).getTime() > new Date(existing.booking.createdAt).getTime()) {
+        existing.booking = booking;
+      }
+    }
+  }
+
+  return collapsed.map((item) => {
+    if (item.booking) {
+      const obj = item.booking.toObject ? item.booking.toObject() : { ...item.booking };
+      obj.groupedAttemptsCount = item.groupedCount;
+      return obj;
+    }
+    return item;
+  });
+};
+
+const getIntercityHistoryStatus = (booking) => {
+  if (['cancelled', 'expired', 'refunded'].includes(booking.bookingStatus)) return 'cancelled';
+  if (booking.vehicleTrip?.status === 'completed') return 'completed';
+  if (booking.vehicleTrip?.status === 'cancelled') return 'cancelled';
+  if (['reserved', 'confirmed', 'checked_in'].includes(booking.bookingStatus)) return 'active';
+  return 'pending';
+};
+
 exports.getPassengerTrips = asyncHandler(async (req, res) => {
-  const { page = 1, limit = 10, status, includeIntercity } = req.query;
+  const pageNum = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const limitNum = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
+  const { status, includeIntercity } = req.query;
 
   const query = { passenger: req.user._id };
   if (status === 'active') {
     query.status = { $in: ['driver_arriving', 'driver_arrived', 'in_progress'] };
-  } else if (status) {
+  } else if (status && status !== 'all') {
     query.status = status;
   }
 
-  let intercityBookings = [];
+  let allIntercityIds = [];
+  let collapsedIntercity = [];
   if (includeIntercity === 'true') {
-    intercityBookings = await RideRequest.find({
+    const rawIntercityBookings = await RideRequest.find({
       passenger: req.user._id,
       rideType: 'intercity',
       vehicleTrip: { $ne: null },
@@ -1427,34 +1491,85 @@ exports.getPassengerTrips = asyncHandler(async (req, res) => {
       .populate('vehicleTrip', 'departureCity destinationCity departureTime estimatedArrivalTime status vehicleType')
       .sort({ createdAt: -1 })
       .limit(500);
+
+    allIntercityIds = rawIntercityBookings.map(booking => booking._id);
+    collapsedIntercity = collapseExpiredUnpaidBookings(rawIntercityBookings);
   }
 
-  if (intercityBookings.length > 0) {
-    query.rideRequest = { $nin: intercityBookings.map(booking => booking._id) };
+  if (allIntercityIds.length > 0) {
+    query.rideRequest = { $nin: allIntercityIds };
   }
 
-  const trips = await Trip.find(query)
-    .populate('driver', 'user')
-    .populate({
-      path: 'driver',
-      populate: { path: 'user', select: 'firstName lastName phoneNumber averageRating totalRatings profilePhoto' }
-    })
-    .populate('passengerRating', 'rating comment')
-    .populate('driverRating', 'rating comment')
-    .populate('vehicle', 'make model color plateNumber')
+  const filteredIntercity = status && status !== 'all'
+    ? collapsedIntercity.filter(booking => getIntercityHistoryStatus(booking) === status)
+    : collapsedIntercity;
+
+  const allStandardMeta = await Trip.find(query)
+    .select('_id createdAt status fare paymentMethod')
+    .populate('passengerRating', 'rating')
     .sort({ createdAt: -1 })
-    .skip((page - 1) * limit)
-    .limit(parseInt(limit));
+    .lean();
 
-  const total = await Trip.countDocuments(query);
+  const timeline = [
+    ...allStandardMeta.map(item => ({ kind: 'trip', id: item._id, createdAt: item.createdAt })),
+    ...filteredIntercity.map(item => ({ kind: 'intercity', item, createdAt: item.createdAt }))
+  ].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 
-  const combinedTotal = total + intercityBookings.length;
+  const combinedTotal = timeline.length;
+  const skip = (pageNum - 1) * limitNum;
+  const pageSlice = timeline.slice(skip, skip + limitNum);
+
+  const pageTripIds = pageSlice.filter(entry => entry.kind === 'trip').map(entry => entry.id);
+  const tripsById = new Map();
+  if (pageTripIds.length > 0) {
+    const populatedTrips = await Trip.find({ _id: { $in: pageTripIds } })
+      .populate('driver', 'user')
+      .populate({
+        path: 'driver',
+        populate: { path: 'user', select: 'firstName lastName phoneNumber averageRating totalRatings profilePhoto' }
+      })
+      .populate('passengerRating', 'rating comment')
+      .populate('driverRating', 'rating comment')
+      .populate('vehicle', 'make model color plateNumber')
+      .lean();
+    for (const t of populatedTrips) {
+      tripsById.set(String(t._id), t);
+    }
+  }
+
+  const trips = pageSlice
+    .filter(entry => entry.kind === 'trip')
+    .map(entry => tripsById.get(String(entry.id)))
+    .filter(Boolean);
+  const intercityBookings = pageSlice
+    .filter(entry => entry.kind === 'intercity')
+    .map(entry => entry.item);
+
+  // Summary stats across all passenger activity (only paid/completed trips count toward totalSpent)
+  const allStandardSpent = allStandardMeta
+    .filter(t => t.status === 'completed')
+    .reduce((sum, t) => sum + (Number(t.fare?.totalFare) || Number(t.fare?.total) || 0), 0);
+  const allIntercitySpent = collapsedIntercity
+    .filter(b => b.paymentStatus === 'completed' && !['cancelled', 'expired', 'refunded'].includes(b.bookingStatus))
+    .reduce((sum, b) => sum + (Number(b.finalFare) || Number(b.estimatedFare) || 0), 0);
+  const ratings = allStandardMeta
+    .map(t => Number(t.passengerRating?.rating))
+    .filter(r => Number.isFinite(r) && r > 0);
+  const avgRating = ratings.length > 0
+    ? (ratings.reduce((sum, r) => sum + r, 0) / ratings.length).toFixed(1)
+    : '—';
+
   res.json({
     trips,
     intercityBookings,
     total: combinedTotal,
-    page: parseInt(page),
-    pages: Math.ceil(combinedTotal / limit)
+    page: pageNum,
+    pages: Math.max(1, Math.ceil(combinedTotal / limitNum)),
+    summary: {
+      totalTrips: allStandardMeta.length + collapsedIntercity.length,
+      totalSpent: Math.round((allStandardSpent + allIntercitySpent) * 100) / 100,
+      avgRating
+    }
   });
 });
 
@@ -1495,13 +1610,20 @@ exports.getDriverTrips = asyncHandler(async (req, res) => {
     };
     if (statusMap[status]) vtQuery.status = statusMap[status];
   }
-  const vehicleTrips = await VehicleTrip.find(vtQuery)
-    .populate('vehicle', 'make model color plateNumber vehicleType')
-    .populate('passengers', 'passenger selectedSeats estimatedFare status')
-    .sort({ createdAt: -1 })
-    .limit(parseInt(limit));
+  const [vehicleTrips, settings] = await Promise.all([
+    VehicleTrip.find(vtQuery)
+      .populate('vehicle', 'make model color plateNumber vehicleType')
+      .populate('passengers', 'passenger selectedSeats estimatedFare status')
+      .sort({ createdAt: -1 })
+      .limit(parseInt(limit)),
+    PlatformSettings.findOne({ isActive: true }).select('intercity.tripStartWindowMinutes').lean()
+  ]);
+  const configuredStartWindow = settings?.intercity?.tripStartWindowMinutes;
+  const tripStartWindowMinutes = Number.isInteger(configuredStartWindow) && configuredStartWindow >= 0 && configuredStartWindow <= 180
+    ? configuredStartWindow
+    : 30;
 
-  res.json({ trips, vehicleTrips, total, page: parseInt(page), pages: Math.ceil(total / limit) });
+  res.json({ trips, vehicleTrips, tripStartWindowMinutes, total, page: parseInt(page), pages: Math.ceil(total / limit) });
 });
 
 exports.getTripDetails = asyncHandler(async (req, res) => {
@@ -1649,12 +1771,12 @@ exports.confirmArrival = asyncHandler(async (req, res) => {
     tripId: arrivedTrip._id
   });
 
-  const io = getIO();
-  io.to(`trip_${tripId}`).emit('trip_status', {
+  const io = getOptionalIO();
+  io?.to(`trip_${tripId}`).emit('trip_status', {
     tripId: arrivedTrip._id,
     status: 'driver_arrived'
   });
-  io.to(`user_${arrivedTrip.passenger}`).emit('trip_status', {
+  io?.to(`user_${arrivedTrip.passenger}`).emit('trip_status', {
     tripId: arrivedTrip._id,
     status: 'driver_arrived'
   });
@@ -1694,10 +1816,18 @@ exports.cancelTrip = asyncHandler(async (req, res) => {
   const cancellableStatuses = isPassenger
     ? ['driver_arriving', 'driver_arrived']
     : ['driver_arriving', 'driver_arrived', 'in_progress'];
+  const resolvedCancelledBy = cancelledBy || (isPassenger ? 'passenger' : req.user.role === 'admin' ? 'admin' : 'driver');
   const cancelledTrip = await Trip.findOneAndUpdate(
     { _id: tripId, status: { $in: cancellableStatuses } },
     {
-      $set: { status: 'cancelled', routeDeviationActive: false, routeDeviationCount: 0 },
+      $set: {
+        status: 'cancelled',
+        cancellationReason: reason || null,
+        cancelledBy: resolvedCancelledBy,
+        cancelledAt: new Date(),
+        routeDeviationActive: false,
+        routeDeviationCount: 0
+      },
       $unset: { liveShareTokenHash: 1 }
     },
     { new: true }
@@ -1761,12 +1891,12 @@ exports.cancelTrip = asyncHandler(async (req, res) => {
     reason: reason || 'Trip cancelled'
   });
 
-  const io = getIO();
-  io.to(`trip_${tripId}`).emit('trip_status', {
+  const io = getOptionalIO();
+  io?.to(`trip_${tripId}`).emit('trip_status', {
     tripId: trip._id,
     status: 'cancelled'
   });
-  io.to(`user_${trip.passenger}`).emit('trip_status', {
+  io?.to(`user_${trip.passenger}`).emit('trip_status', {
     tripId: trip._id,
     status: 'cancelled'
   });
@@ -1882,7 +2012,8 @@ exports.getSharedTrips = asyncHandler(async (req, res) => {
 
   const query = {
     status: { $in: ['scheduled', 'boarding'] },
-    rideType
+    rideType,
+    departureTime: { $gte: new Date(Date.now() - 30 * 60 * 1000) }
   };
   if (destinationCity) query.destinationCity = destinationCity;
   if (departureCity) query.departureCity = departureCity;
