@@ -93,12 +93,14 @@
 .nav-lang-flag { font-size: 16px; }
 
 /* Notification Dropdown */
-.notif-wrapper { position: relative; z-index: 1201; }
+.notif-wrapper { position: relative; z-index: 1500; }
 .notif-dropdown {
-  position: absolute; top: calc(100% + 8px); right: 0;
+  position: absolute; top: calc(100% + 10px); right: 0;
   background: var(--card); border: 1px solid var(--border-light);
-  border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.15);
-  z-index: 1202; width: min(360px, calc(100vw - 24px));
+  border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,0.18);
+  z-index: 1501; width: min(360px, calc(100vw - 24px));
+  max-height: min(440px, calc(100vh - 96px));
+  display: flex; flex-direction: column;
   overflow: hidden; animation: navLangIn 0.2s ease;
 }
 .notif-header {

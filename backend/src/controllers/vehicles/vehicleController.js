@@ -1,12 +1,74 @@
 const mongoose = require('mongoose');
 const Vehicle = require('../../models/Vehicle');
 const Driver = require('../../models/Driver');
+const User = require('../../models/User');
 const Trip = require('../../models/Trip');
 const RideRequest = require('../../models/RideRequest');
 const VehicleTrip = require('../../models/VehicleTrip');
 const { getVehicleCategories, getVehicleCategory } = require('../../services/vehicleCategoryService');
+const { createNotification } = require('../../services/notificationService');
+const { getIO, isInitialized } = require('../../sockets/socketManager');
 const logger = require('../../config/logger');
 const { asyncHandler } = require('../../middleware/errorHandler');
+
+const ETHIOPIAN_PHONE_REGEX = /^(\+251|0)?[97]\d{8}$/;
+const FAYDA_ID_REGEX = /^\d{16}$/;
+
+const normalizeVehicleOwnership = (payload = {}, existingVehicle = null) => {
+  const rawType = payload.ownershipType !== undefined
+    ? payload.ownershipType
+    : (existingVehicle?.ownershipType || 'self_owned');
+  const ownershipType = String(rawType || 'self_owned').trim();
+
+  if (!['self_owned', 'third_party_owned'].includes(ownershipType)) {
+    return { error: 'Select a valid vehicle ownership type' };
+  }
+
+  if (ownershipType === 'self_owned') {
+    return {
+      ownershipType,
+      ownerFullName: null,
+      ownerPhoneNumber: null,
+      ownerNationalId: null,
+      authorizationLetterPhoto: null
+    };
+  }
+
+  const ownerFullName = String(
+    payload.ownerFullName !== undefined ? payload.ownerFullName : (existingVehicle?.ownerFullName || '')
+  ).trim();
+  const ownerPhoneNumber = String(
+    payload.ownerPhoneNumber !== undefined ? payload.ownerPhoneNumber : (existingVehicle?.ownerPhoneNumber || '')
+  ).trim();
+  const ownerNationalId = String(
+    payload.ownerNationalId !== undefined ? payload.ownerNationalId : (existingVehicle?.ownerNationalId || '')
+  ).replace(/\s+/g, '');
+  const authorizationLetterPhoto = (
+    payload.authorizationLetterPhotoUrl
+    || (payload.authorizationLetterPhoto !== undefined
+      ? payload.authorizationLetterPhoto
+      : existingVehicle?.authorizationLetterPhoto)
+    || null
+  );
+
+  if (ownerFullName.length < 2) {
+    return { error: 'Vehicle owner full name is required for third-party owned vehicles' };
+  }
+  if (!ETHIOPIAN_PHONE_REGEX.test(ownerPhoneNumber)) {
+    return { error: 'Provide a valid Ethiopian phone number for the vehicle owner' };
+  }
+  if (!FAYDA_ID_REGEX.test(ownerNationalId)) {
+    return { error: 'Vehicle owner 16-digit Fayda ID is required for third-party owned vehicles' };
+  }
+
+  return {
+    ownershipType,
+    ownerFullName,
+    ownerPhoneNumber,
+    ownerNationalId,
+    authorizationLetterPhoto
+  };
+};
 
 const getCompatibleVehicleSettings = async ({ vehicleType, serviceType, capacity }) => {
   const category = await getVehicleCategory(vehicleType);
@@ -39,7 +101,7 @@ exports.registerVehicle = asyncHandler(async (req, res) => {
     vehicleType, make, model, year, color,
     plateNumber, registrationExpiry, capacity,
     serviceType, insuranceExpiry,
-    registrationPhotoUrl, vehiclePhotoUrl
+    registrationPhotoUrl, vehiclePhotoUrl, insurancePhotoUrl
   } = req.body;
 
   const driver = await Driver.findOne({ user: req.user._id });
@@ -57,6 +119,9 @@ exports.registerVehicle = asyncHandler(async (req, res) => {
   const vehicleSettings = await getCompatibleVehicleSettings({ vehicleType, serviceType, capacity });
   if (vehicleSettings.error) return res.status(400).json({ error: vehicleSettings.error });
 
+  const ownership = normalizeVehicleOwnership(req.body);
+  if (ownership.error) return res.status(400).json({ error: ownership.error });
+
   const vehicle = await Vehicle.create({
     driver: driver._id,
     vehicleType, make, model, year, color,
@@ -66,9 +131,46 @@ exports.registerVehicle = asyncHandler(async (req, res) => {
     insuranceExpiry,
     registrationPhoto: registrationPhotoUrl || req.files?.registrationPhoto?.[0]?.path,
     vehiclePhoto: vehiclePhotoUrl || req.files?.vehiclePhoto?.[0]?.path,
+    insurancePhoto: insurancePhotoUrl || req.files?.insurancePhoto?.[0]?.path,
+    ...ownership,
     status: 'inactive',
     isActive: false
   });
+
+  const [driverUser, admins] = await Promise.all([
+    User.findById(req.user._id).select('firstName lastName').lean(),
+    User.find({ role: 'admin' }).select('_id').lean()
+  ]);
+  const driverName = driverUser
+    ? `${driverUser.firstName || ''} ${driverUser.lastName || ''}`.trim() || 'A driver'
+    : 'A driver';
+  const ownershipNote = ownership.ownershipType === 'third_party_owned'
+    ? ` (owned by ${ownership.ownerFullName})`
+    : '';
+  const vehicleSummary = `${vehicle.make} ${vehicle.model} (${vehicle.plateNumber})${ownershipNote}`;
+
+  await Promise.all(admins.map((admin) => createNotification(
+    admin._id,
+    'vehicle_approval_pending',
+    'New driver vehicle pending approval',
+    `${driverName} added ${vehicleSummary} for ${vehicle.serviceType.replace('_', '-')} service. Approve it before it can accept rides.`,
+    {
+      vehicleId: vehicle._id,
+      driverId: driver._id,
+      plateNumber: vehicle.plateNumber,
+      serviceType: vehicle.serviceType,
+      ownershipType: vehicle.ownershipType
+    }
+  )));
+  if (isInitialized()) {
+    getIO().to('admins').emit('vehicle_approval_pending', {
+      vehicleId: vehicle._id,
+      driverId: driver._id,
+      driverName,
+      plateNumber: vehicle.plateNumber,
+      serviceType: vehicle.serviceType
+    });
+  }
 
   logger.info('Vehicle registered', { vehicleId: vehicle._id, driverId: driver._id });
 
@@ -118,6 +220,9 @@ exports.updateVehicle = asyncHandler(async (req, res) => {
   const vehicleSettings = await getCompatibleVehicleSettings({ vehicleType, serviceType, capacity });
   if (vehicleSettings.error) return res.status(400).json({ error: vehicleSettings.error });
 
+  const ownership = normalizeVehicleOwnership(req.body, vehicle);
+  if (ownership.error) return res.status(400).json({ error: ownership.error });
+
   Object.assign(vehicle, {
     vehicleType,
     make,
@@ -126,7 +231,8 @@ exports.updateVehicle = asyncHandler(async (req, res) => {
     color,
     plateNumber: normalizedPlateNumber,
     capacity: vehicleSettings.capacity,
-    serviceType: vehicleSettings.serviceType
+    serviceType: vehicleSettings.serviceType,
+    ...ownership
   });
   if (registrationExpiry !== undefined) vehicle.registrationExpiry = registrationExpiry || null;
   if (insuranceExpiry !== undefined) vehicle.insuranceExpiry = insuranceExpiry || null;
@@ -162,7 +268,11 @@ exports.adminListVehicles = asyncHandler(async (req, res) => {
   if (vehicleType) query.vehicleType = String(vehicleType).toLowerCase();
   if (serviceType) query.serviceType = { $in: [serviceType, 'both'] };
   const vehicles = await Vehicle.find(query)
-    .populate('driver', 'user verificationStatus')
+    .populate({
+      path: 'driver',
+      select: 'user verificationStatus nationalId documents',
+      populate: { path: 'user', select: 'firstName lastName phoneNumber' }
+    })
     .sort({ createdAt: -1 });
   res.json({ vehicles });
 });
@@ -185,8 +295,12 @@ exports.adminRegisterVehicle = asyncHandler(async (req, res) => {
     return res.status(400).json({ error: `Vehicle capacity cannot exceed ${category.capacity.passengers} seats for this category` });
   }
 
+  const ownership = normalizeVehicleOwnership(data);
+  if (ownership.error) return res.status(400).json({ error: ownership.error });
+
   const vehicle = await Vehicle.create({
     ...data,
+    ...ownership,
     driver: data.driver || null,
     serviceType,
     plateNumber: String(data.plateNumber).trim(),
@@ -206,6 +320,7 @@ exports.adminUpdateVehicle = asyncHandler(async (req, res) => {
     'vehicleType', 'serviceType', 'make', 'model', 'year', 'color',
     'plateNumber', 'capacity', 'driver', 'photos', 'vehiclePhoto',
     'registrationExpiry', 'registrationPhoto', 'insuranceExpiry', 'insurancePhoto',
+    'ownershipType', 'ownerFullName', 'ownerPhoneNumber', 'ownerNationalId', 'authorizationLetterPhoto',
     'status', 'isActive'
   ];
   const update = Object.fromEntries(
@@ -259,14 +374,58 @@ exports.adminUpdateVehicle = asyncHandler(async (req, res) => {
     if (update.vehiclePhoto === undefined) update.vehiclePhoto = update.photos[0] || null;
   }
 
+  const ownership = normalizeVehicleOwnership(update, vehicle);
+  if (ownership.error) return res.status(400).json({ error: ownership.error });
+
+  const nextDriverId = Object.prototype.hasOwnProperty.call(update, 'driver') ? update.driver : vehicle.driver;
+  const ownerDriver = nextDriverId
+    ? await Driver.findById(nextDriverId).select('user documents').lean()
+    : null;
+  const willBeActive = update.status !== undefined
+    ? update.status === 'active'
+    : (update.isActive !== undefined ? Boolean(update.isActive) : (vehicle.isActive && vehicle.status !== 'inactive'));
+
+  if (willBeActive && ownership.ownershipType === 'third_party_owned') {
+    const hasLibrePhoto = Boolean(
+      update.registrationPhoto ?? vehicle.registrationPhoto ?? ownerDriver?.documents?.librePhoto?.data
+    );
+    if (!hasLibrePhoto || !ownership.authorizationLetterPhoto) {
+      return res.status(400).json({
+        error: 'Third-party owned vehicles require both a registration (Libre) photo and an owner authorization letter before activation'
+      });
+    }
+  }
+
+  const wasInactive = !vehicle.isActive || vehicle.status === 'inactive';
   vehicle.set({
     ...update,
+    ...ownership,
     vehicleType,
     serviceType,
     capacity,
     updatedAt: new Date()
   });
   await vehicle.save();
+
+  if (wasInactive && vehicle.isActive && vehicle.status === 'active' && vehicle.driver) {
+    if (ownerDriver?.user) {
+      await createNotification(
+        ownerDriver.user,
+        'vehicle_approved',
+        'Vehicle approved',
+        `Your vehicle ${vehicle.make} ${vehicle.model} (${vehicle.plateNumber}) has been approved by an admin and is ready for service.`,
+        { vehicleId: vehicle._id, plateNumber: vehicle.plateNumber }
+      );
+      if (isInitialized()) {
+        getIO().to(`user_${ownerDriver.user}`).emit('vehicle_approved', {
+          vehicleId: vehicle._id,
+          plateNumber: vehicle.plateNumber,
+          status: vehicle.status
+        });
+      }
+    }
+  }
+
   res.json({ vehicle });
 });
 

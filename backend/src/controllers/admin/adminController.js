@@ -323,8 +323,8 @@ exports.reviewPassengerProfile = asyncHandler(async (req, res) => {
   }
 
   const user = await User.findById(userId);
-  if (!user || user.role !== 'passenger') {
-    return res.status(404).json({ error: 'Passenger not found' });
+  if (!user || !['passenger', 'driver'].includes(user.role)) {
+    return res.status(404).json({ error: 'User not found' });
   }
   if (user.pendingProfileUpdate?.status !== 'pending') {
     return res.status(409).json({ error: 'No pending profile change is available' });
@@ -533,7 +533,7 @@ exports.getAllDrivers = asyncHandler(async (req, res) => {
   }
 
   const drivers = await Driver.find(filter)
-    .populate('user', 'firstName lastName phoneNumber email profilePhoto isOnline nationalId lastSeen averageRating totalRatings')
+    .populate('user', 'firstName lastName phoneNumber email profilePhoto isOnline nationalId pendingProfileUpdate lastSeen averageRating totalRatings')
     .populate('backgroundCheckReviewedBy', 'firstName lastName')
     .populate('safetyTrainingVerifiedBy', 'firstName lastName')
     .sort({ createdAt: -1 })

@@ -455,7 +455,7 @@ exports.updateProfile = asyncHandler(async (req, res) => {
   const profileFieldsProvided = ['firstName', 'lastName', 'email']
     .some(field => Object.prototype.hasOwnProperty.call(req.body, field));
 
-  if (req.user.role === 'passenger' && profileFieldsProvided) {
+  if (['passenger', 'driver'].includes(req.user.role) && profileFieldsProvided) {
     const faydaId = String(req.body.faydaId || '').trim();
     if (!/^\d{16}$/.test(faydaId)) {
       return res.status(400).json({ error: 'A valid 16-digit Fayda ID is required to change profile information.' });
@@ -474,12 +474,15 @@ exports.updateProfile = asyncHandler(async (req, res) => {
     };
 
     const admins = await User.find({ role: 'admin' }).select('_id');
+    const isDriver = req.user.role === 'driver';
     await Promise.all(admins.map(admin => createNotification(
       admin._id,
       'profile_change_review',
-      'Passenger profile change pending',
+      isDriver ? 'Driver profile change pending' : 'Passenger profile change pending',
       `${currentUser.firstName} ${currentUser.lastName} submitted a profile change for review.`,
-      { passengerId: currentUser._id, faydaId }
+      isDriver
+        ? { userId: currentUser._id, driverId: currentUser._id, role: 'driver', faydaId }
+        : { userId: currentUser._id, passengerId: currentUser._id, role: 'passenger', faydaId }
     )));
   } else {
     updateData.firstName = firstName;

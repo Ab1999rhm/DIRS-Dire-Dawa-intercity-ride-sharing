@@ -86,6 +86,7 @@ const PassengerTripDetail = () => {
   const [routeDeviationActive, setRouteDeviationActive] = useState(false);
   const [chapaPaymentStatus, setChapaPaymentStatus] = useState(null);
   const [paymentRetrying, setPaymentRetrying] = useState(false);
+  const [paymentMethodOverride, setPaymentMethodOverride] = useState('');
   const [clockNow, setClockNow] = useState(Date.now());
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('trips');
@@ -336,7 +337,7 @@ const PassengerTripDetail = () => {
   };
 
   const handleTripPayment = async () => {
-    const method = tripPayment?.method || trip?.payment?.method || trip?.paymentMethod || 'cash';
+    const method = paymentMethodOverride || tripPayment?.method || trip?.payment?.method || trip?.paymentMethod || 'cash';
     const checkoutUrl = tripPayment?.checkoutUrl;
     if (method === 'chapa' && ['pending', 'processing'].includes(tripPayment?.status)) {
       if (checkoutUrl) {
@@ -612,7 +613,7 @@ Driver rating: ${driverRating ? `${driverRating.toFixed(1)}/5` : 'No ratings yet
   };
 
   const currentStep = trip ? getStatusIndex(trip.status) : 0;
-  const selectedPaymentMethod = tripPayment?.method || trip?.payment?.method || trip?.paymentMethod || 'cash';
+  const selectedPaymentMethod = paymentMethodOverride || tripPayment?.method || trip?.payment?.method || trip?.paymentMethod || 'cash';
   const currentPaymentStatus = tripPayment?.status || trip?.payment?.status || null;
   const paymentIsComplete = currentPaymentStatus === 'completed';
   const paymentCheckoutUrl = tripPayment?.checkoutUrl || trip?.payment?.paymentGatewayResponse?.checkoutUrl || null;
@@ -891,41 +892,71 @@ Driver rating: ${driverRating ? `${driverRating.toFixed(1)}/5` : 'No ratings yet
           )}
           {paymentIsComplete ? (
             <strong>Payment confirmed. Thank you.</strong>
-          ) : selectedPaymentMethod === 'cash' ? (
-            <>
-              <p style={{ margin: '0 0 10px' }}>Pay ETB {fare.totalFare || fare.total || trip.estimatedFare || 0} directly to the driver in cash, then confirm it here.</p>
-              <Button variant="primary" loading={paymentRetrying} onClick={handleTripPayment}>
-                I paid in cash — record payment
-              </Button>
-            </>
           ) : (
             <>
-              <p style={{ margin: '0 0 10px' }}>
-                {currentPaymentStatus === 'failed'
-                  ? 'The last payment attempt failed. Your trip is complete and remains unpaid.'
-                  : currentPaymentStatus === 'pending'
-                    ? 'Your payment is still pending. Continue checkout or check its status.'
-                    : `Pay ETB ${selectedPaymentMethod === 'chapa'
-                      ? Number(paymentQuote?.totalAmount ?? fare.totalFare ?? fare.total ?? trip.estimatedFare ?? 0).toFixed(2)
-                      : fare.totalFare || fare.total || trip.estimatedFare || 0} using ${selectedPaymentMethod}.`}
-              </p>
-              {selectedPaymentMethod === 'chapa' && currentPaymentStatus === 'pending' ? (
-                paymentCheckoutUrl && (
-                  <Button variant="primary" loading={paymentRetrying} onClick={handleTripPayment}>
-                    Continue Chapa checkout
-                  </Button>
-                )
-              ) : (
-                <Button variant="primary" loading={paymentRetrying} onClick={handleTripPayment}>
-                  {currentPaymentStatus === 'failed' ? 'Retry payment' : 'Pay now'}
-                </Button>
-              )}
-              {selectedPaymentMethod === 'chapa' && currentPaymentStatus === 'pending' && (
-                <div style={{ marginTop: 10 }}>
-                  <Button variant="outline" loading={paymentRetrying} onClick={handleCheckChapaPayment}>
-                    Check payment status
-                  </Button>
+              {!['pending', 'processing'].includes(currentPaymentStatus) && (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+                  {['cash', 'wallet', 'chapa', 'telebirr'].map((methodOption) => (
+                    <button
+                      key={methodOption}
+                      type="button"
+                      onClick={() => setPaymentMethodOverride(methodOption)}
+                      style={{
+                        padding: '5px 10px',
+                        borderRadius: 8,
+                        border: selectedPaymentMethod === methodOption
+                          ? '1.5px solid var(--primary)'
+                          : '1px solid var(--border-light, #cbd5e1)',
+                        background: selectedPaymentMethod === methodOption ? 'rgba(15, 118, 110, 0.1)' : 'transparent',
+                        color: 'var(--text)',
+                        fontSize: 12,
+                        fontWeight: selectedPaymentMethod === methodOption ? 700 : 500,
+                        cursor: 'pointer',
+                        textTransform: 'capitalize'
+                      }}
+                    >
+                      {methodOption}
+                    </button>
+                  ))}
                 </div>
+              )}
+              {selectedPaymentMethod === 'cash' ? (
+                <>
+                  <p style={{ margin: '0 0 10px' }}>Pay ETB {fare.totalFare || fare.total || trip.estimatedFare || 0} directly to the driver in cash, then confirm it here.</p>
+                  <Button variant="primary" loading={paymentRetrying} onClick={handleTripPayment}>
+                    I paid in cash — record payment
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <p style={{ margin: '0 0 10px' }}>
+                    {currentPaymentStatus === 'failed'
+                      ? 'The last payment attempt failed or expired. Your trip is complete and remains unpaid.'
+                      : currentPaymentStatus === 'pending'
+                        ? 'Your payment is still pending. Continue checkout or check its status.'
+                        : `Pay ETB ${selectedPaymentMethod === 'chapa'
+                          ? Number(paymentQuote?.totalAmount ?? fare.totalFare ?? fare.total ?? trip.estimatedFare ?? 0).toFixed(2)
+                          : fare.totalFare || fare.total || trip.estimatedFare || 0} using ${selectedPaymentMethod}.`}
+                  </p>
+                  {selectedPaymentMethod === 'chapa' && currentPaymentStatus === 'pending' ? (
+                    paymentCheckoutUrl && (
+                      <Button variant="primary" loading={paymentRetrying} onClick={handleTripPayment}>
+                        Continue Chapa checkout
+                      </Button>
+                    )
+                  ) : (
+                    <Button variant="primary" loading={paymentRetrying} onClick={handleTripPayment}>
+                      {currentPaymentStatus === 'failed' ? 'Retry payment' : 'Pay now'}
+                    </Button>
+                  )}
+                  {selectedPaymentMethod === 'chapa' && currentPaymentStatus === 'pending' && (
+                    <div style={{ marginTop: 10 }}>
+                      <Button variant="outline" loading={paymentRetrying} onClick={handleCheckChapaPayment}>
+                        Check payment status
+                      </Button>
+                    </div>
+                  )}
+                </>
               )}
             </>
           )}

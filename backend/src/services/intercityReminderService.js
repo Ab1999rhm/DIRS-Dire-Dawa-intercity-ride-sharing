@@ -34,7 +34,7 @@ async function processDriverAndOverdueIntercityTrips(now) {
 
   const activeTrips = await VehicleTrip.find({
     rideType: 'intercity',
-    status: { $in: ['scheduled', 'boarding'] },
+    status: { $in: ['scheduled', 'boarding', 'in_progress'] },
     departureTime: { $ne: null }
   });
 
@@ -48,10 +48,15 @@ async function processDriverAndOverdueIntercityTrips(now) {
 
   for (const trip of activeTrips) {
     const departureMs = new Date(trip.departureTime).getTime();
+    const expectedEndMs = trip.estimatedArrivalTime
+      ? Math.max(departureMs, new Date(trip.estimatedArrivalTime).getTime())
+      : departureMs;
     const minutesUntilDeparture = (departureMs - now.getTime()) / 60000;
+    const hasOccupiedSeats = Array.isArray(trip.seats)
+      && trip.seats.some(seat => seat.status === 'occupied');
     let tripDirty = false;
 
-    if (trip.driver && minutesUntilDeparture > 0) {
+    if (trip.driver && trip.status !== 'in_progress' && minutesUntilDeparture > 0) {
       if (minutesUntilDeparture <= 120 && minutesUntilDeparture > 30 && !trip.driverReminder2hSentAt) {
         const sent = await createNotification(
           trip.driver,
@@ -118,9 +123,52 @@ async function processDriverAndOverdueIntercityTrips(now) {
         trip.overdueAlertSentAt = now;
         tripDirty = true;
       }
-    } else if (isPastGrace && trip.delayStatus !== 'overdue') {
+    } else if (trip.status !== 'in_progress' && isPastGrace && trip.delayStatus !== 'overdue') {
       trip.delayStatus = 'overdue';
       tripDirty = true;
+    }
+
+    const overdueCloseCutoffMs = expectedEndMs + autoCancelOverdueMinutes * 60_000;
+    if (
+      ['boarding', 'in_progress'].includes(trip.status)
+      && autoCancelOverdueMinutes > 0
+      && now.getTime() >= overdueCloseCutoffMs
+    ) {
+      if (trip.status === 'boarding' && !hasOccupiedSeats) {
+        await cancelIntercityVehicleTrip({
+          tripId: trip._id,
+          reason: `Trip automatically cancelled: no passengers boarded within ${autoCancelOverdueMinutes} minutes of scheduled departure`,
+          cancelledBy: 'system',
+          markDriverNoShow: true
+        });
+        continue;
+      }
+
+      if (trip.delayStatus !== 'overdue') {
+        trip.delayStatus = 'overdue';
+        tripDirty = true;
+      }
+      if (!trip.overdueAlertSentAt) {
+        const admins = await getAdmins();
+        const alertBody = `Trip ${trip.departureCity} -> ${trip.destinationCity} is still ${trip.status} past expected completion. Complete & settle or cancel from Intercity Operations.`;
+        await Promise.all(admins.map(admin => createNotification(
+          admin._id,
+          'intercity_driver_overdue',
+          'Overdue intercity trip needs settlement',
+          alertBody,
+          { tripId: trip._id, status: trip.status, delayStatus: 'overdue' },
+          'in_app'
+        )));
+        if (socketManager.isInitialized()) {
+          socketManager.getIO().to('admins').emit('intercity_trip_alert', {
+            tripId: String(trip._id),
+            delayStatus: 'overdue',
+            message: alertBody
+          });
+        }
+        trip.overdueAlertSentAt = now;
+        tripDirty = true;
+      }
     }
 
     if (tripDirty) {

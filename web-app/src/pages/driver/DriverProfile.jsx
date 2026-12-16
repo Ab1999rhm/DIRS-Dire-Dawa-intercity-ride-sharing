@@ -6,7 +6,7 @@ import { authAPI, documentsAPI, paymentsAPI } from '../../services/api';
 import { placesAPI } from '../../services/api';
 import { uploadToCloudinary } from '../../services/cloudinary';
 import { Card, Button, Input, Modal } from '../../components/common';
-import { FaUser, FaEnvelope, FaPhone, FaCalendar, FaCar, FaFileAlt, FaCog, FaGlobe, FaBell, FaSignOutAlt, FaCheck, FaTimes, FaIdCard, FaShieldAlt, FaWallet, FaMobileAlt, FaCreditCard, FaUpload, FaSpinner, FaTrashAlt, FaMapMarkerAlt, FaHome, FaBuilding, FaStar } from 'react-icons/fa';
+import { FaUser, FaEnvelope, FaPhone, FaCalendar, FaCar, FaFileAlt, FaCog, FaGlobe, FaBell, FaSignOutAlt, FaCheck, FaTimes, FaIdCard, FaShieldAlt, FaWallet, FaMobileAlt, FaCreditCard, FaUpload, FaSpinner, FaTrashAlt, FaMapMarkerAlt, FaHome, FaBuilding, FaStar, FaExclamationTriangle } from 'react-icons/fa';
 import { useToast } from '../../components/common/Toast';
 import './Driver.css';
 
@@ -27,6 +27,7 @@ const DriverProfile = () => {
     email: user?.email || '',
     phoneNumber: user?.phoneNumber || ''
   });
+  const [faydaId, setFaydaId] = useState('');
 
   const [documents, setDocuments] = useState({
     licensePhoto: driverProfile?.licensePhoto || null,
@@ -196,15 +197,28 @@ const DriverProfile = () => {
 
   const handleProfileUpdate = async (e) => {
     e.preventDefault();
+    if (!/^\d{16}$/.test(faydaId.trim())) {
+      const msg = 'Enter your 16-digit Fayda ID before submitting profile changes.';
+      setError(msg);
+      toast.error(msg);
+      return;
+    }
     try {
       setLoading(true);
       setError(null);
-      const res = await authAPI.updateProfile(formData);
-      setUser(res.data.user);
-      setSuccess(t('profile.updateSuccess'));
-      setTimeout(() => setSuccess(null), 3000);
+      const res = await authAPI.updateProfile({
+        ...formData,
+        faydaId: faydaId.trim()
+      });
+      setUser(res.data.user || user);
+      setFaydaId('');
+      setSuccess('Profile changes submitted for admin review.');
+      toast.info('Profile changes submitted for admin review.');
+      setTimeout(() => setSuccess(null), 4000);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to update profile');
+      const msg = err.response?.data?.error || err.response?.data?.message || 'Failed to update profile';
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -372,6 +386,46 @@ const DriverProfile = () => {
                 disabled
               />
             </div>
+            <div className="profile-review-notice" style={{ marginTop: 14, display: 'flex', gap: 10, alignItems: 'flex-start', padding: '12px 14px', borderRadius: 12, background: 'rgba(15, 118, 110, 0.08)', border: '1px solid rgba(15, 118, 110, 0.2)' }}>
+              <FaShieldAlt style={{ marginTop: 2, color: '#0f766e', flexShrink: 0 }} />
+              <div>
+                <strong style={{ display: 'block', fontSize: 13 }}>Identity verification for profile changes</strong>
+                <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>
+                  Enter your Fayda ID to submit name or email changes for admin review.
+                </p>
+              </div>
+            </div>
+            <div style={{ marginTop: 12 }}>
+              <Input
+                label="Fayda ID (16 digits)"
+                name="faydaId"
+                value={faydaId}
+                onChange={(e) => setFaydaId(e.target.value.replace(/\D/g, '').slice(0, 16))}
+                icon={<FaShieldAlt />}
+                helperText="The ID is required for every profile change and is checked by an admin before your information is updated."
+                inputMode="numeric"
+                maxLength={16}
+                placeholder="1234567890123456"
+              />
+            </div>
+            {user?.pendingProfileUpdate?.status === 'pending' && (
+              <div style={{ marginTop: 12, display: 'flex', gap: 10, alignItems: 'flex-start', padding: '12px 14px', borderRadius: 12, background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e' }}>
+                <FaExclamationTriangle style={{ marginTop: 2, flexShrink: 0 }} />
+                <div>
+                  <strong style={{ display: 'block', fontSize: 13 }}>Waiting for admin review</strong>
+                  <p style={{ margin: '2px 0 0', fontSize: 12 }}>Your official profile remains unchanged until the request is approved.</p>
+                </div>
+              </div>
+            )}
+            {user?.pendingProfileUpdate?.status === 'rejected' && (
+              <div style={{ marginTop: 12, display: 'flex', gap: 10, alignItems: 'flex-start', padding: '12px 14px', borderRadius: 12, background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b' }}>
+                <FaExclamationTriangle style={{ marginTop: 2, flexShrink: 0 }} />
+                <div>
+                  <strong style={{ display: 'block', fontSize: 13 }}>Profile change rejected</strong>
+                  <p style={{ margin: '2px 0 0', fontSize: 12 }}>{user.pendingProfileUpdate.rejectionReason || 'The submitted details could not be verified.'}</p>
+                </div>
+              </div>
+            )}
             <div className="form-actions">
               <Button type="submit" loading={loading} icon={<FaCheck />}>
                 {t('common.save')}

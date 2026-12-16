@@ -109,7 +109,12 @@ const AdminDashboard = () => {
     const type = (n.type || '').toLowerCase();
     let path = null;
     if (type.includes('sos') || type.includes('emergency') || type.includes('incident')) path = '/admin/sos';
-    else if (type.includes('withdrawal') || type.includes('payout') || type.includes('wallet') || type.includes('payment') || type.includes('refund')) path = '/admin/driver-management';
+    else if (type === 'vehicle_approval_pending' || type.includes('vehicle')) path = '/admin/driver-management';
+    else if (type === 'profile_change_review') {
+      path = (n.data?.role === 'driver' || n.data?.driverId)
+        ? '/admin/driver-management'
+        : '/admin/passenger-management';
+    } else if (type.includes('withdrawal') || type.includes('payout') || type.includes('wallet') || type.includes('payment') || type.includes('refund')) path = '/admin/driver-management';
     else if (type.includes('driver') || type.includes('verification') || type.includes('ride') || type.includes('trip')) path = '/admin/driver-management';
     else if (type.includes('ticket') || type.includes('support') || type.includes('chat')) path = '/admin/support';
     else if (type.includes('account') || type.includes('ban') || type.includes('block') || type.includes('user')) path = '/admin/passenger-management';

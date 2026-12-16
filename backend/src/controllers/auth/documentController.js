@@ -256,11 +256,19 @@ exports.uploadVehicleDocuments = asyncHandler(async (req, res) => {
     });
   }
 
-  const { vehiclePhotoUrl, registrationPhotoUrl, insurancePhotoUrl, insuranceExpiry, registrationExpiry } = req.body;
+  const {
+    vehiclePhotoUrl,
+    registrationPhotoUrl,
+    insurancePhotoUrl,
+    authorizationLetterPhotoUrl,
+    insuranceExpiry,
+    registrationExpiry
+  } = req.body;
   const hasDocumentUpdates = [
     vehiclePhotoUrl,
     registrationPhotoUrl,
     insurancePhotoUrl,
+    authorizationLetterPhotoUrl,
     insuranceExpiry,
     registrationExpiry
   ].some(Boolean);
@@ -268,6 +276,7 @@ exports.uploadVehicleDocuments = asyncHandler(async (req, res) => {
   if (vehiclePhotoUrl) vehicle.vehiclePhoto = vehiclePhotoUrl;
   if (registrationPhotoUrl) vehicle.registrationPhoto = registrationPhotoUrl;
   if (insurancePhotoUrl) vehicle.insurancePhoto = insurancePhotoUrl;
+  if (authorizationLetterPhotoUrl) vehicle.authorizationLetterPhoto = authorizationLetterPhotoUrl;
   if (insuranceExpiry) vehicle.insuranceExpiry = insuranceExpiry;
   if (registrationExpiry) vehicle.registrationExpiry = registrationExpiry;
 

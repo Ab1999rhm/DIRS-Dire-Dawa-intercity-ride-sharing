@@ -149,4 +149,69 @@ describe('PassengerHistory deduplication and stats', () => {
     act(() => root.unmount());
     container.remove();
   });
+
+  test('renders visible From/To date labels, avoids Duration pending on cancelled trips, and passes date filter params to API', async () => {
+    ridesAPI.passengerTrips.mockResolvedValue({
+      data: {
+        trips: [],
+        intercityBookings: [{
+          _id: 'ic-past-pending-1',
+          bookingStatus: 'reserved',
+          paymentStatus: 'pending',
+          holdExpiresAt: new Date(Date.now() - 60_000).toISOString(),
+          estimatedFare: 300,
+          createdAt: new Date().toISOString(),
+          vehicleTrip: {
+            _id: 'vt-past-1',
+            departureCity: 'Dire Dawa',
+            destinationCity: 'Harar',
+            departureTime: new Date(Date.now() - 3 * 60 * 60_000).toISOString(),
+            vehicleType: 'vip_bus',
+            status: 'scheduled'
+          }
+        }],
+        total: 1,
+        pages: 1
+      }
+    });
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <PassengerHistory />
+        </MemoryRouter>
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const fromLabel = container.querySelector('label[for="history-from-date"]');
+    const toLabel = container.querySelector('label[for="history-to-date"]');
+    expect(fromLabel?.textContent).toContain('passenger.fromDate');
+    expect(toLabel?.textContent).toContain('passenger.toDate');
+
+    // Past expired reserved+pending booking should not stay active or show Duration pending
+    expect(container.textContent).toContain('expired');
+    expect(container.textContent).not.toContain('Duration pending');
+
+    const fromInput = container.querySelector('#history-from-date');
+    const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+    await act(async () => {
+      nativeSetter.call(fromInput, '2026-12-12');
+      fromInput.dispatchEvent(new Event('change', { bubbles: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(ridesAPI.passengerTrips).toHaveBeenLastCalledWith(
+      expect.objectContaining({ fromDate: '2026-12-12' })
+    );
+
+    act(() => root.unmount());
+    container.remove();
+  });
 });

@@ -56,7 +56,7 @@ const PassengerHistory = () => {
 
   useEffect(() => {
     fetchHistory();
-  }, [page, statusFilter]);
+  }, [page, statusFilter, searchQuery, fromDate, toDate]);
 
   const fetchHistory = async () => {
     setLoading(true);
@@ -65,7 +65,11 @@ const PassengerHistory = () => {
         limit,
         page,
         includeIntercity: 'true',
-        ...(statusFilter !== 'all' ? { status: statusFilter } : {})
+        tzOffset: String(new Date().getTimezoneOffset()),
+        ...(statusFilter !== 'all' ? { status: statusFilter } : {}),
+        ...(searchQuery.trim() ? { search: searchQuery.trim() } : {}),
+        ...(fromDate ? { fromDate } : {}),
+        ...(toDate ? { toDate } : {}),
       };
       const res = await ridesAPI.passengerTrips(params);
       const responseData = res.data;
@@ -78,6 +82,12 @@ const PassengerHistory = () => {
       const normalizedIntercityBookings = collapsedIntercity.map(({ booking, groupedCount }) => {
         const vehicleTrip = booking.vehicleTrip || {};
         const expiredUnpaid = isExpiredUnpaidIntercityBooking(booking);
+        const departureMs = vehicleTrip.departureTime ? new Date(vehicleTrip.departureTime).getTime() : null;
+        const isPastUnfinished = !expiredUnpaid
+          && !['completed', 'cancelled'].includes(vehicleTrip.status)
+          && ['confirmed', 'checked_in', 'reserved'].includes(booking.bookingStatus)
+          && departureMs !== null
+          && departureMs + 120 * 60_000 < Date.now();
         const status = ['cancelled', 'expired', 'refunded'].includes(booking.bookingStatus)
           || vehicleTrip.status === 'cancelled'
           || expiredUnpaid
@@ -87,12 +97,16 @@ const PassengerHistory = () => {
             : ['reserved', 'confirmed', 'checked_in'].includes(booking.bookingStatus)
               ? 'active'
               : 'pending';
+        const estimatedDuration = vehicleTrip.departureTime && vehicleTrip.estimatedArrivalTime
+          ? Math.max(0, Math.round((new Date(vehicleTrip.estimatedArrivalTime) - new Date(vehicleTrip.departureTime)) / 60000))
+          : null;
         return {
           ...booking,
           _id: booking._id,
           rideType: 'intercity',
           status,
           isExpiredUnpaid: expiredUnpaid,
+          isOverdueUnfinished: isPastUnfinished || vehicleTrip.delayStatus === 'overdue',
           groupedAttemptsCount: Math.max(Number(booking.groupedAttemptsCount) || 1, groupedCount),
           pickupLocation: booking.pickupLocation || { address: vehicleTrip.departureCity || 'Dire Dawa' },
           dropoffLocation: booking.dropoffLocation || { address: vehicleTrip.destinationCity || 'Destination' },
@@ -100,7 +114,7 @@ const PassengerHistory = () => {
           vehicleType: vehicleTrip.vehicleType || 'Intercity',
           actualDuration: booking.checkedInAt && vehicleTrip.estimatedArrivalTime
             ? Math.max(0, Math.round((new Date(vehicleTrip.estimatedArrivalTime) - new Date(booking.checkedInAt)) / 60000))
-            : null
+            : estimatedDuration
         };
       });
       const standardTripsWithoutDuplicates = standardTrips.filter(trip => {
@@ -164,12 +178,16 @@ const PassengerHistory = () => {
 
     const tripDate = new Date(trip.createdAt);
     if (fromDate) {
-      const from = new Date(fromDate);
+      const from = /^\d{4}-\d{2}-\d{2}$/.test(fromDate)
+        ? new Date(`${fromDate}T00:00:00`)
+        : new Date(fromDate);
       from.setHours(0, 0, 0, 0);
       if (tripDate < from) return false;
     }
     if (toDate) {
-      const to = new Date(toDate);
+      const to = /^\d{4}-\d{2}-\d{2}$/.test(toDate)
+        ? new Date(`${toDate}T23:59:59.999`)
+        : new Date(toDate);
       to.setHours(23, 59, 59, 999);
       if (tripDate > to) return false;
     }
@@ -252,33 +270,47 @@ const PassengerHistory = () => {
             onChange={e => setSearchQuery(e.target.value)}
           />
         </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <input
-            type="date"
-            value={fromDate}
-            onChange={e => { setFromDate(e.target.value); setDateFilter('all'); }}
-            style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 13 }}
-            aria-label={t('passenger.fromDate') || 'From date'}
-          />
-          <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>to</span>
-          <input
-            type="date"
-            value={toDate}
-            onChange={e => { setToDate(e.target.value); setDateFilter('all'); }}
-            style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 13 }}
-            aria-label={t('passenger.toDate') || 'To date'}
-          />
+        <div className="history-date-filters">
+          <div className="history-date-field">
+            <label htmlFor="history-from-date" className="history-date-label">
+              {t('passenger.fromDate') || 'From Date'}
+            </label>
+            <input
+              id="history-from-date"
+              type="date"
+              className="history-date-input"
+              value={fromDate}
+              onChange={e => { setFromDate(e.target.value); setDateFilter('all'); }}
+              aria-label={t('passenger.fromDate') || 'From Date'}
+            />
+          </div>
+          <span className="history-date-separator">to</span>
+          <div className="history-date-field">
+            <label htmlFor="history-to-date" className="history-date-label">
+              {t('passenger.toDate') || 'To Date'}
+            </label>
+            <input
+              id="history-to-date"
+              type="date"
+              className="history-date-input"
+              value={toDate}
+              onChange={e => { setToDate(e.target.value); setDateFilter('all'); }}
+              aria-label={t('passenger.toDate') || 'To Date'}
+            />
+          </div>
           {(fromDate || toDate) && (
             <button
+              type="button"
+              className="history-clear-dates-btn"
               onClick={() => { setFromDate(''); setToDate(''); }}
-              style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', fontSize: 12, cursor: 'pointer', color: 'var(--text-secondary)' }}
             >
-              {t('passenger.clear')}
+              {t('passenger.clear') || 'Clear'}
             </button>
           )}
           <button
+            type="button"
+            className="history-export-btn"
             onClick={exportCSV}
-            style={{ padding: '8px 16px', borderRadius: 8, border: '1px solid var(--primary)', background: 'var(--primary)', color: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}
           >
             {t('passenger.exportHistory') || 'Export CSV'}
           </button>
@@ -313,6 +345,11 @@ const PassengerHistory = () => {
                   Unpaid seat hold expired{trip.groupedAttemptsCount > 1 ? ` (${trip.groupedAttemptsCount} attempts grouped)` : ''}
                 </p>
               )}
+              {trip.isOverdueUnfinished && (
+                <p style={{ margin: '4px 0 8px', fontSize: 12, color: '#b45309' }}>
+                  Scheduled departure passed — awaiting trip completion or cancellation
+                </p>
+              )}
 
               <div className="trip-item-route">
                 <div className="route-point">
@@ -331,7 +368,11 @@ const PassengerHistory = () => {
                   <span className="history-trip-type">{trip.rideType === 'intercity' ? 'Intercity' : 'Intra-City'}</span>
                   <span><FaClock size={12} /> {trip.actualDuration || trip.duration
                     ? `${trip.actualDuration || trip.duration} min`
-                    : 'Duration pending'}</span>
+                    : (trip.status === 'cancelled' || trip.isExpiredUnpaid
+                      ? 'Cancelled'
+                      : trip.status === 'completed'
+                        ? 'Duration n/a'
+                        : 'Scheduled')}</span>
                   {(trip.passengerRating?.rating || trip.rating) && (
                    <span><FaStar size={12} style={{ color: 'var(--accent)' }} /> {trip.passengerRating?.rating || trip.rating}</span>
                   )}

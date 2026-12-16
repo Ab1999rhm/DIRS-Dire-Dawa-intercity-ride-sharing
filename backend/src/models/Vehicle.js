@@ -65,6 +65,30 @@ const vehicleSchema = new mongoose.Schema({
   insurancePhoto: {
     type: String
   },
+  ownershipType: {
+    type: String,
+    enum: ['self_owned', 'third_party_owned'],
+    default: 'self_owned'
+  },
+  ownerFullName: {
+    type: String,
+    trim: true,
+    default: null
+  },
+  ownerPhoneNumber: {
+    type: String,
+    trim: true,
+    default: null
+  },
+  ownerNationalId: {
+    type: String,
+    trim: true,
+    default: null
+  },
+  authorizationLetterPhoto: {
+    type: String,
+    default: null
+  },
   isActive: {
     type: Boolean,
     default: true

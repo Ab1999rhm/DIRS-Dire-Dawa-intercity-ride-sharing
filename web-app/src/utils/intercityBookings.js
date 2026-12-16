@@ -1,9 +1,16 @@
 export const isExpiredUnpaidIntercityBooking = (booking, now = Date.now()) => {
+  const departureTimeMs = booking?.vehicleTrip?.departureTime
+    ? new Date(booking.vehicleTrip.departureTime).getTime()
+    : null;
+  const pastDepartureReserved = booking?.bookingStatus === 'reserved'
+    && departureTimeMs !== null
+    && departureTimeMs <= now;
   const holdExpired = booking?.bookingStatus === 'expired'
     || (booking?.bookingStatus === 'reserved'
       && booking?.holdExpiresAt
-      && new Date(booking.holdExpiresAt).getTime() <= now);
-  return Boolean(holdExpired && ['unpaid', 'failed'].includes(booking?.paymentStatus));
+      && new Date(booking.holdExpiresAt).getTime() <= now)
+    || pastDepartureReserved;
+  return Boolean(holdExpired && ['unpaid', 'failed', 'pending', 'processing'].includes(booking?.paymentStatus));
 };
 
 export const collapseExpiredUnpaidIntercityBookings = (bookings = [], now = Date.now()) => {

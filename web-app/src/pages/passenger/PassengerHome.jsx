@@ -20,7 +20,7 @@ import {
   passengerBookingDraftKey,
   serializePassengerBookingDraft
 } from '../../utils/passengerBookingDraft';
-import { placesAPI, vehiclesAPI } from '../../services/api';
+import { placesAPI, vehiclesAPI, notificationsAPI } from '../../services/api';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import DashboardContent from '../../components/common/DashboardContent';
@@ -220,6 +220,9 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
   const [intercityPlaces, setIntercityPlaces] = useState(INTERCITY_PLACES);
   const [savedPlaces, setSavedPlaces] = useState([]);
   const [recentPlaces, setRecentPlaces] = useState([]);
+  const [showNotifDropdown, setShowNotifDropdown] = useState(false);
+  const [storedNotifications, setStoredNotifications] = useState([]);
+  const notifRef = useRef(null);
 
   const [pickup, setPickup] = useState('');
   const [dropoff, setDropoff] = useState('');
@@ -1487,12 +1490,54 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
     }
   };
 
+  const loadPassengerNotifications = useCallback(() => {
+    notificationsAPI.get({ limit: 15 }).then((res) => {
+      const items = res.data?.notifications;
+      if (Array.isArray(items)) setStoredNotifications(items);
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    loadPassengerNotifications();
+    const timer = setInterval(loadPassengerNotifications, 30000);
+    return () => clearInterval(timer);
+  }, [loadPassengerNotifications]);
+
+  useEffect(() => {
+    const onOutsideClick = (event) => {
+      if (notifRef.current && !notifRef.current.contains(event.target)) setShowNotifDropdown(false);
+    };
+    document.addEventListener('mousedown', onOutsideClick);
+    return () => document.removeEventListener('mousedown', onOutsideClick);
+  }, []);
+
+  const mergedNotifications = React.useMemo(() => {
+    const byId = new Map();
+    [...(notifications || []), ...storedNotifications].forEach((n, index) => {
+      const key = n?._id || `${n?.type || 'n'}-${n?.createdAt || index}`;
+      if (!byId.has(key)) byId.set(key, n);
+    });
+    return [...byId.values()].sort((a, b) => new Date(b?.createdAt || 0) - new Date(a?.createdAt || 0));
+  }, [notifications, storedNotifications]);
+
+  const unreadNotifCount = mergedNotifications.filter(n => !n?.isRead).length;
+
   const handleBellClick = () => {
-    if (notifications && notifications.length > 0) {
-      toast.info(`You have ${notifications.length} notification(s)`);
-    } else {
-      toast.info('No new notifications');
+    const next = !showNotifDropdown;
+    setShowNotifDropdown(next);
+    if (next) loadPassengerNotifications();
+  };
+
+  const handlePassengerNotifClick = async (item) => {
+    if (item?._id && !item.isRead) {
+      try {
+        await notificationsAPI.markRead(item._id);
+        setStoredNotifications(prev => prev.map(n => (n._id === item._id ? { ...n, isRead: true } : n)));
+      } catch (_) {}
     }
+    setShowNotifDropdown(false);
+    if (item?.data?.tripId) navigate(`/passenger/trip/${item.data.tripId}`);
+    else if (item?.type?.includes('intercity')) navigate('/passenger/intercity');
   };
 
   const handleShareTrip = async () => {
@@ -2281,7 +2326,32 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
           </div>
           <button className="passenger-bell-btn" onClick={handleBellClick} aria-label="View notifications">
             <FaBell />
+            {unreadNotifCount > 0 && <span className="passenger-bell-badge">{unreadNotifCount}</span>}
           </button>
+          {showNotifDropdown && (
+            <div className="passenger-notif-dropdown" ref={notifRef}>
+              <div className="passenger-notif-header">
+                <span>Notifications</span>
+                {unreadNotifCount > 0 && (
+                  <button type="button" className="passenger-notif-mark-read" onClick={async () => {
+                    try { await notificationsAPI.markAllRead(); setStoredNotifications(prev => prev.map(n => ({ ...n, isRead: true }))); } catch (_) {}
+                  }}>Mark all read</button>
+                )}
+              </div>
+              <div className="passenger-notif-list">
+                {mergedNotifications.length === 0 ? (
+                  <div className="passenger-notif-empty">No notifications</div>
+                ) : mergedNotifications.slice(0, 15).map((n, idx) => (
+                  <div key={n._id || idx} className={`passenger-notif-item${n.isRead ? '' : ' unread'}`} onClick={() => handlePassengerNotifClick(n)}>
+                    <div className="passenger-notif-item-title">{n.title || (n.type || 'Update').replace(/_/g, ' ')}</div>
+                    <div className="passenger-notif-item-msg">{n.message || n.body || ''}</div>
+                    {n.createdAt && <div className="passenger-notif-item-time">{new Date(n.createdAt).toLocaleString()}</div>}
+                  </div>
+                ))}
+              </div>
+              <div className="passenger-notif-footer" onClick={() => setShowNotifDropdown(false)}>Dismiss</div>
+            </div>
+          )}
         </div>
       </section>
       <DashboardContent role={user?.role} userId={user?._id || user?.id} />

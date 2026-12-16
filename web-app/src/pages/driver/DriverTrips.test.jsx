@@ -120,6 +120,7 @@ describe('DriverTrips ticket scanner', () => {
       .find(button => button.textContent.includes('Scan Boarding Ticket'));
     expect(scanButton).toBeTruthy();
     expect(scanButton.closest('.driver-scanner-launcher')).toBeTruthy();
+    expect(container.querySelector('.driver-scanner-launcher__route')).toBeNull();
 
     await act(async () => {
       scanButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));

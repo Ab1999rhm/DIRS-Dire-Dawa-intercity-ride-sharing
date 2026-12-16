@@ -1420,17 +1420,27 @@ exports.completeTrip = asyncHandler(async (req, res) => {
   res.json({ message: 'Trip completed', trip });
 });
 
+const isExpiredUnpaidBooking = (booking, now = Date.now()) => {
+  const departureTimeMs = booking?.vehicleTrip?.departureTime
+    ? new Date(booking.vehicleTrip.departureTime).getTime()
+    : null;
+  const pastDepartureReserved = booking?.bookingStatus === 'reserved'
+    && departureTimeMs !== null
+    && departureTimeMs <= now;
+  const holdExpired = booking?.bookingStatus === 'expired'
+    || (booking?.bookingStatus === 'reserved'
+      && booking?.holdExpiresAt
+      && new Date(booking.holdExpiresAt).getTime() <= now)
+    || pastDepartureReserved;
+  return Boolean(holdExpired && ['unpaid', 'failed', 'pending', 'processing'].includes(booking?.paymentStatus));
+};
+
 const collapseExpiredUnpaidBookings = (bookings, now = Date.now()) => {
   const collapsed = [];
   const expiredByTrip = new Map();
 
   for (const booking of bookings) {
-    const holdExpired = booking.bookingStatus === 'expired'
-      || (booking.bookingStatus === 'reserved'
-        && booking.holdExpiresAt
-        && new Date(booking.holdExpiresAt).getTime() <= now);
-    const isExpiredUnpaid = holdExpired && ['unpaid', 'failed'].includes(booking.paymentStatus);
-    if (!isExpiredUnpaid) {
+    if (!isExpiredUnpaidBooking(booking, now)) {
       collapsed.push(booking);
       continue;
     }
@@ -1461,16 +1471,36 @@ const collapseExpiredUnpaidBookings = (bookings, now = Date.now()) => {
 
 const getIntercityHistoryStatus = (booking) => {
   if (['cancelled', 'expired', 'refunded'].includes(booking.bookingStatus)) return 'cancelled';
+  if (isExpiredUnpaidBooking(booking)) return 'cancelled';
   if (booking.vehicleTrip?.status === 'completed') return 'completed';
   if (booking.vehicleTrip?.status === 'cancelled') return 'cancelled';
   if (['reserved', 'confirmed', 'checked_in'].includes(booking.bookingStatus)) return 'active';
   return 'pending';
 };
 
+const parseHistoryDateBoundary = (dateStr, endOfDay = false, tzOffsetMinutes = 0) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || ''))) return null;
+  const [year, month, day] = String(dateStr).split('-').map(Number);
+  const offset = Number.isFinite(Number(tzOffsetMinutes)) ? Number(tzOffsetMinutes) : 0;
+  const utcMs = Date.UTC(
+    year,
+    month - 1,
+    day,
+    endOfDay ? 23 : 0,
+    endOfDay ? 59 : 0,
+    endOfDay ? 59 : 0,
+    endOfDay ? 999 : 0
+  );
+  return new Date(utcMs + offset * 60_000);
+};
+
 exports.getPassengerTrips = asyncHandler(async (req, res) => {
   const pageNum = Math.max(1, parseInt(req.query.page, 10) || 1);
   const limitNum = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
-  const { status, includeIntercity } = req.query;
+  const { status, includeIntercity, search, fromDate, toDate, tzOffset } = req.query;
+  const searchTerm = String(search || '').trim().toLowerCase();
+  const fromBoundary = parseHistoryDateBoundary(fromDate, false, tzOffset);
+  const toBoundary = parseHistoryDateBoundary(toDate, true, tzOffset);
 
   const query = { passenger: req.user._id };
   if (status === 'active') {
@@ -1488,7 +1518,7 @@ exports.getPassengerTrips = asyncHandler(async (req, res) => {
       vehicleTrip: { $ne: null },
       passengerHistoryHiddenAt: null
     })
-      .populate('vehicleTrip', 'departureCity destinationCity departureTime estimatedArrivalTime status vehicleType')
+      .populate('vehicleTrip', 'departureCity destinationCity departureTime estimatedArrivalTime status delayStatus vehicleType')
       .sort({ createdAt: -1 })
       .limit(500);
 
@@ -1505,14 +1535,37 @@ exports.getPassengerTrips = asyncHandler(async (req, res) => {
     : collapsedIntercity;
 
   const allStandardMeta = await Trip.find(query)
-    .select('_id createdAt status fare paymentMethod')
+    .select('_id createdAt status fare paymentMethod pickupLocation.address dropoffLocation.address')
     .populate('passengerRating', 'rating')
     .sort({ createdAt: -1 })
     .lean();
 
+  const matchesFilters = (createdAt, addresses) => {
+    const dt = new Date(createdAt);
+    if (fromBoundary && dt < fromBoundary) return false;
+    if (toBoundary && dt > toBoundary) return false;
+    if (searchTerm) {
+      const haystacks = addresses.filter(Boolean).map(a => String(a).toLowerCase());
+      if (!haystacks.some(text => text.includes(searchTerm))) return false;
+    }
+    return true;
+  };
+
+  const searchedStandardMeta = allStandardMeta.filter(item =>
+    matchesFilters(item.createdAt, [item.pickupLocation?.address, item.dropoffLocation?.address])
+  );
+  const searchedIntercity = filteredIntercity.filter(item =>
+    matchesFilters(item.createdAt, [
+      item.pickupLocation?.address,
+      item.dropoffLocation?.address,
+      item.vehicleTrip?.departureCity,
+      item.vehicleTrip?.destinationCity
+    ])
+  );
+
   const timeline = [
-    ...allStandardMeta.map(item => ({ kind: 'trip', id: item._id, createdAt: item.createdAt })),
-    ...filteredIntercity.map(item => ({ kind: 'intercity', item, createdAt: item.createdAt }))
+    ...searchedStandardMeta.map(item => ({ kind: 'trip', id: item._id, createdAt: item.createdAt })),
+    ...searchedIntercity.map(item => ({ kind: 'intercity', item, createdAt: item.createdAt }))
   ].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 
   const combinedTotal = timeline.length;

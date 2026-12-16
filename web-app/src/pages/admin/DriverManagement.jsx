@@ -12,7 +12,7 @@ import {
   FaChartArea, FaClipboardList, FaUserGraduate, FaShieldAlt, FaFileImage
 } from 'react-icons/fa';
 import { useLanguage } from '../../context/LanguageContext';
-import { adminAPI } from '../../services/api';
+import { adminAPI, vehiclesAPI } from '../../services/api';
 import { useToast } from '../../components/common/Toast';
 import { getRatingValue } from '../../utils/ratingDisplay';
 import './Admin.css';
@@ -59,15 +59,26 @@ const DriverManagement = () => {
   const [fareAdjustment, setFareAdjustment] = useState(0);
   const [selectedDriverTrips, setSelectedDriverTrips] = useState([]);
   const [showTripsModal, setShowTripsModal] = useState(false);
+  const [fleetVehicles, setFleetVehicles] = useState([]);
+
+  const fetchFleetVehicles = useCallback(async () => {
+    try {
+      const res = await vehiclesAPI.adminList({});
+      setFleetVehicles(res.data?.vehicles || []);
+    } catch (_) {
+      setFleetVehicles([]);
+    }
+  }, []);
 
   useEffect(() => {
     fetchDrivers();
+    fetchFleetVehicles();
     fetchDisputes();
     fetchLostItems();
     fetchDriverIssues();
     fetchDriverAnalytics();
     fetchDriverWithdrawals();
-  }, []);
+  }, [fetchFleetVehicles]);
 
   const fetchDriverWithdrawals = async (status = 'pending') => {
     try {
@@ -461,9 +472,45 @@ const DriverManagement = () => {
     );
   }
 
+  const pendingProfileDrivers = drivers.filter(d => d.user?.pendingProfileUpdate?.status === 'pending');
+  const pendingApprovalVehicles = fleetVehicles.filter(v => !v.isActive || v.status === 'inactive');
+
+  const handleReviewDriverProfile = async (driver, decision) => {
+    const targetUserId = driver.user?._id || driver.user?.id;
+    if (!targetUserId) return;
+    let reason = '';
+    if (decision === 'reject') {
+      reason = window.prompt('Reason for rejecting this profile change:', 'Fayda ID or profile details could not be verified');
+      if (reason === null) return;
+    }
+    try {
+      await adminAPI.reviewPassengerProfile(targetUserId, decision, reason);
+      toast.success(decision === 'approve' ? 'Driver profile change approved' : 'Driver profile change rejected');
+      fetchDrivers();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to review driver profile change');
+    }
+  };
+
+  const handleUpdateVehicleApproval = async (vehicle, nextStatus) => {
+    try {
+      await vehiclesAPI.adminUpdate(vehicle._id, {
+        status: nextStatus,
+        isActive: nextStatus === 'active'
+      });
+      toast.success(nextStatus === 'active' ? 'Vehicle approved for service' : 'Vehicle set inactive');
+      await fetchFleetVehicles();
+      fetchDrivers();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to update vehicle approval');
+    }
+  };
+
   const tabs = [
     { id: 'drivers', label: 'Drivers', icon: <FaCar /> },
     { id: 'verification', label: 'Verification', icon: <FaFileAlt /> },
+    { id: 'profile-review', label: `Profile Review${pendingProfileDrivers.length ? ` (${pendingProfileDrivers.length})` : ''}`, icon: <FaIdCard /> },
+    { id: 'vehicles', label: `Vehicle Approvals${pendingApprovalVehicles.length ? ` (${pendingApprovalVehicles.length})` : ''}`, icon: <FaCarSide /> },
     { id: 'performance', label: 'Performance', icon: <FaChartLine /> },
     { id: 'financial', label: 'Financial', icon: <FaMoneyBillWave /> },
     { id: 'support', label: 'Support', icon: <FaHandshake /> },
@@ -999,6 +1046,176 @@ const DriverManagement = () => {
               </div>
             )) || <div style={{ padding: 24, background: '#f9fafb', borderRadius: 12, textAlign: 'center', color: '#6b7280' }}>Loading peak hours...</div>}
           </div>
+        </>
+      )}
+
+      {activeTab === 'profile-review' && (
+        <>
+          <div className="admin-section-title"><FaIdCard /> Pending Driver Profile Changes ({pendingProfileDrivers.length})</div>
+          {pendingProfileDrivers.length === 0 ? (
+            <div style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
+              No driver profile changes are waiting for review.
+            </div>
+          ) : pendingProfileDrivers.map((driver) => {
+            const pending = driver.user?.pendingProfileUpdate || {};
+            return (
+              <div key={driver._id} style={{ padding: 16, marginBottom: 12, border: '1px solid var(--border-light)', borderRadius: 14, background: 'var(--card)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
+                  <div>
+                    <strong>{driver.user?.firstName} {driver.user?.lastName}</strong>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{driver.user?.phoneNumber}</div>
+                  </div>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: '#0f766e' }}>
+                    Fayda ID: {pending.nationalId || '—'}
+                  </div>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8, marginBottom: 12, fontSize: 13 }}>
+                  <div><strong>Requested Name:</strong> {pending.firstName} {pending.lastName}</div>
+                  <div><strong>Requested Email:</strong> {pending.email || '—'}</div>
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button className="admin-management-action is-success" onClick={() => handleReviewDriverProfile(driver, 'approve')}>
+                    <FaCheck /> Approve Change
+                  </button>
+                  <button className="admin-management-action is-danger" onClick={() => handleReviewDriverProfile(driver, 'reject')}>
+                    <FaTimes /> Reject Change
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </>
+      )}
+
+      {activeTab === 'vehicles' && (
+        <>
+          <div className="admin-section-title"><FaCarSide /> Driver Vehicle Approvals ({pendingApprovalVehicles.length} pending)</div>
+          {fleetVehicles.length === 0 ? (
+            <div style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
+              No vehicles registered yet.
+            </div>
+          ) : (
+            <div className="admin-activity-list">
+              {fleetVehicles
+                .slice()
+                .sort((a, b) => Number(a.isActive && a.status !== 'inactive') - Number(b.isActive && b.status !== 'inactive'))
+                .map((vehicle) => {
+                  const isApproved = vehicle.isActive && vehicle.status !== 'inactive';
+                  const assignedDriverUser = vehicle.driver?.user;
+                  const isThirdParty = vehicle.ownershipType === 'third_party_owned';
+                  const libreUrl = vehicle.registrationPhoto || vehicle.driver?.documents?.librePhoto?.data;
+                  const missingThirdPartyDocs = isThirdParty && (!libreUrl || !vehicle.authorizationLetterPhoto);
+                  const docLinks = [
+                    { label: 'Libre / Registration', url: libreUrl },
+                    ...(isThirdParty ? [{ label: 'Authorization Letter', url: vehicle.authorizationLetterPhoto }] : []),
+                    { label: 'Vehicle Photo', url: vehicle.vehiclePhoto },
+                    { label: 'Insurance', url: vehicle.insurancePhoto }
+                  ];
+                  return (
+                    <div key={vehicle._id} style={{ padding: 16, marginBottom: 12, border: `1px solid ${isApproved ? 'var(--border-light)' : '#f59e0b'}`, borderRadius: 14, background: isApproved ? 'var(--card)' : '#fffbeb' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <span style={{ fontWeight: 700, fontSize: 15 }}>
+                              {vehicle.make} {vehicle.model} ({vehicle.plateNumber})
+                            </span>
+                            <span style={{
+                              fontSize: 11,
+                              fontWeight: 700,
+                              padding: '2px 8px',
+                              borderRadius: 999,
+                              background: isThirdParty ? '#ede9fe' : '#e0f2fe',
+                              color: isThirdParty ? '#6d28d9' : '#0369a1'
+                            }}>
+                              {isThirdParty ? 'Third-Party Owned' : 'Self-Owned'}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                            {vehicle.vehicleType} · {(vehicle.serviceType || 'both').replace('_', '-')} · {vehicle.capacity} seats
+                            {assignedDriverUser ? ` · Driver: ${assignedDriverUser.firstName || ''} ${assignedDriverUser.lastName || ''}`.trim() : ''}
+                            {vehicle.driver?.nationalId ? ` (Fayda: ${vehicle.driver.nationalId})` : ''}
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <span style={{
+                            fontSize: 11,
+                            fontWeight: 700,
+                            padding: '4px 10px',
+                            borderRadius: 999,
+                            background: isApproved ? '#dcfce7' : '#fef3c7',
+                            color: isApproved ? '#15803d' : '#92400e'
+                          }}>
+                            {isApproved ? 'Approved (Active)' : 'Pending Approval'}
+                          </span>
+                          {!isApproved ? (
+                            <button
+                              className="admin-management-action is-success"
+                              disabled={missingThirdPartyDocs}
+                              title={missingThirdPartyDocs ? 'Driver must upload Libre and Owner Authorization Letter first' : 'Approve Vehicle'}
+                              style={missingThirdPartyDocs ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
+                              onClick={() => handleUpdateVehicleApproval(vehicle, 'active')}
+                            >
+                              <FaCheckCircle /> Approve Vehicle
+                            </button>
+                          ) : (
+                            <button
+                              className="admin-management-action is-danger"
+                              onClick={() => handleUpdateVehicleApproval(vehicle, 'inactive')}
+                            >
+                              <FaTimesCircle /> Deactivate
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {isThirdParty && (
+                        <div style={{
+                          marginTop: 10,
+                          padding: '10px 12px',
+                          borderRadius: 10,
+                          background: 'rgba(255, 255, 255, 0.8)',
+                          border: '1px solid #e2e8f0',
+                          fontSize: 12,
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+                          gap: 8
+                        }}>
+                          <div><strong>Owner Name:</strong> {vehicle.ownerFullName || '—'}</div>
+                          <div><strong>Owner Phone:</strong> {vehicle.ownerPhoneNumber || '—'}</div>
+                          <div><strong>Owner Fayda ID:</strong> {vehicle.ownerNationalId || '—'}</div>
+                        </div>
+                      )}
+
+                      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 10, fontSize: 12 }}>
+                        {docLinks.map((doc) => (
+                          doc.url ? (
+                            <a
+                              key={doc.label}
+                              href={doc.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              style={{ color: '#2563eb', fontWeight: 600, textDecoration: 'underline' }}
+                            >
+                              View {doc.label}
+                            </a>
+                          ) : (
+                            <span key={doc.label} style={{ color: isThirdParty && (doc.label.includes('Libre') || doc.label.includes('Authorization')) ? '#b45309' : 'var(--text-muted)' }}>
+                              {doc.label}: Not uploaded
+                            </span>
+                          )
+                        ))}
+                      </div>
+
+                      {missingThirdPartyDocs && !isApproved && (
+                        <div style={{ marginTop: 8, fontSize: 12, fontWeight: 600, color: '#b45309' }}>
+                          Waiting for Libre (Registration) and Owner Authorization Letter before approval.
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+          )}
         </>
       )}
 

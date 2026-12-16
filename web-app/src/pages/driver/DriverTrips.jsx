@@ -420,11 +420,6 @@ const DriverTrips = () => {
               ))}
             </select>
           )}
-          {scannableTrips.length === 1 && (
-            <span className="driver-scanner-launcher__route">
-              {scannableTrips[0].pickupLocation?.address || 'Dire Dawa'} → {scannableTrips[0].dropoffLocation?.address || 'Destination'}
-            </span>
-          )}
           <button
             type="button"
             className="btn btn-primary driver-scanner-launcher__button"

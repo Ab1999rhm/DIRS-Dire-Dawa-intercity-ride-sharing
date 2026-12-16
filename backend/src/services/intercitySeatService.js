@@ -36,8 +36,19 @@ async function releaseExpiredHolds(tripId) {
       .map(seat => seat.rideRequest);
     if (expiredRideRequests.length) {
       await RideRequest.updateMany(
-        { _id: { $in: expiredRideRequests }, bookingStatus: 'reserved' },
+        {
+          _id: { $in: expiredRideRequests },
+          bookingStatus: 'reserved'
+        },
         { $set: { bookingStatus: 'expired', status: 'expired', holdExpiresAt: null } }
+      );
+      await RideRequest.updateMany(
+        {
+          _id: { $in: expiredRideRequests },
+          bookingStatus: 'expired',
+          paymentStatus: { $in: ['pending', 'processing'] }
+        },
+        { $set: { paymentStatus: 'failed' } }
       );
     }
     await VehicleTrip.updateOne(
@@ -70,6 +81,24 @@ async function expireIntercitySeatHolds() {
   for (const trip of trips) {
     await releaseExpiredHolds(trip._id);
   }
+
+  await RideRequest.updateMany(
+    {
+      rideType: 'intercity',
+      bookingStatus: 'reserved',
+      paymentStatus: { $ne: 'completed' },
+      holdExpiresAt: { $lte: now, $ne: null }
+    },
+    { $set: { bookingStatus: 'expired', status: 'expired', holdExpiresAt: null } }
+  );
+  await RideRequest.updateMany(
+    {
+      rideType: 'intercity',
+      bookingStatus: 'expired',
+      paymentStatus: { $in: ['pending', 'processing'] }
+    },
+    { $set: { paymentStatus: 'failed' } }
+  );
 }
 
 function startIntercitySeatHoldService() {

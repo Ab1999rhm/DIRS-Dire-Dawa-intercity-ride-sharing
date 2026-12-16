@@ -9,7 +9,7 @@ const {
 } = require('../../services/pricingService');
 const { notifyRideUpdate } = require('../../services/notificationService');
 const { notifyIntercityPaymentReceived } = require('../../services/intercityPaymentNotificationService');
-const { getIO } = require('../../sockets/socketManager');
+const { getIO, isInitialized } = require('../../sockets/socketManager');
 const axios = require('axios');
 const crypto = require('crypto');
 const logger = require('../../config/logger');
@@ -18,6 +18,7 @@ const VehicleTrip = require('../../models/VehicleTrip');
 const { confirmPaidBooking } = require('../../services/intercityBookingService');
 
 const emitDriverEarningsUpdated = (userId, data) => {
+  if (!isInitialized()) return;
   const io = getIO();
   if (io) io.to(`user_${userId}`).emit('driver_earnings_updated', data);
 };
@@ -28,6 +29,7 @@ const IdempotencyRecord = require('../../models/IdempotencyRecord');
 
 const PAYMENT_LOCK_TTL_MS = 10 * 60 * 1000;
 const PAYMENT_RESULT_TTL_MS = 60 * 1000;
+const STALE_PENDING_PAYMENT_MS = 30 * 60 * 1000;
 
 function timingSafeEqualHex(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
@@ -138,10 +140,13 @@ exports.processPayment = asyncHandler(async (req, res) => {
     return res.status(409).json({ error: 'Payment is available after the trip is completed.' });
   }
 
-  const method = trip.paymentMethod || requestedMethod;
+  const method = requestedMethod || trip.paymentMethod;
   const supportedMethods = ['cash', 'telebirr', 'chapa', 'wallet'];
   if (!supportedMethods.includes(method)) {
     return res.status(400).json({ error: 'Select a supported payment method for this trip.' });
+  }
+  if (trip.paymentMethod !== method) {
+    trip.paymentMethod = method;
   }
 
   const idempotencyKey = `payment_${tripId}`;
@@ -158,14 +163,21 @@ exports.processPayment = asyncHandler(async (req, res) => {
     return res.status(400).json({ error: 'Trip already paid' });
   }
 
-  const pendingPayment = await Payment.exists({
+  const existingPendingPayment = await Payment.findOne({
     trip: tripId,
     type: 'trip_payment',
     status: { $in: ['pending', 'processing'] }
-  });
-  if (pendingPayment) {
-    await releasePaymentKey(idempotencyKey);
-    return res.status(409).json({ error: 'A payment for this trip is already pending.' });
+  }).sort({ createdAt: -1 });
+  if (existingPendingPayment) {
+    const refreshedPending = await expireStalePendingTripPayment(existingPendingPayment);
+    if (refreshedPending?.status === 'completed') {
+      await releasePaymentKey(idempotencyKey);
+      return res.status(400).json({ error: 'Trip already paid' });
+    }
+    if (['pending', 'processing'].includes(refreshedPending?.status)) {
+      await releasePaymentKey(idempotencyKey);
+      return res.status(409).json({ error: 'A payment for this trip is already pending.' });
+    }
   }
 
   const taxSettings = await getPlatformTaxSettings();
@@ -1162,6 +1174,56 @@ exports.verifyTripPayment = asyncHandler(async (req, res) => {
   return res.json({ status: payment.status, paidAt: payment.paidAt || null });
 });
 
+const expireStalePendingTripPayment = async (payment) => {
+  if (!payment || !['pending', 'processing'].includes(payment.status)) return payment;
+  const ageMs = Date.now() - new Date(payment.createdAt || Date.now()).getTime();
+  if (ageMs < STALE_PENDING_PAYMENT_MS) return payment;
+
+  if (
+    payment.method === 'chapa'
+    && payment.transactionId
+    && process.env.CHAPA_SECRET_KEY
+    && process.env.NODE_ENV !== 'test'
+  ) {
+    try {
+      const verification = await verifyChapaTransaction(payment.transactionId);
+      const settled = await settleChapaPayment(payment, verification);
+      if (settled) {
+        return Payment.findById(payment._id);
+      }
+    } catch (error) {
+      logger.warn('Chapa verify before stale payment expiry failed', {
+        paymentId: payment._id,
+        error: error.message
+      });
+    }
+  }
+
+  return Payment.findOneAndUpdate(
+    { _id: payment._id, status: { $in: ['pending', 'processing'] } },
+    {
+      $set: {
+        status: 'failed',
+        updatedAt: new Date(),
+        paymentGatewayResponse: {
+          ...(payment.paymentGatewayResponse && typeof payment.paymentGatewayResponse === 'object'
+            ? payment.paymentGatewayResponse
+            : {}),
+          expiredAt: new Date(),
+          failureReason: 'Payment session expired without confirmation'
+        }
+      }
+    },
+    { new: true }
+  ) || payment;
+};
+
+exports.verifyAndSettlePendingPayment = async (payment) => {
+  if (!payment?.transactionId || payment.method !== 'chapa') return false;
+  const verification = await verifyChapaTransaction(payment.transactionId);
+  return settleChapaPayment(payment, verification);
+};
+
 exports.getTripPaymentStatus = asyncHandler(async (req, res) => {
   const { tripId } = req.params;
   const trip = await Trip.findById(tripId).select('passenger payment fare paymentMethod');
@@ -1170,9 +1232,10 @@ exports.getTripPaymentStatus = asyncHandler(async (req, res) => {
     return res.status(403).json({ error: 'Not authorized to view this payment' });
   }
 
-  const payment = trip.payment
+  let payment = trip.payment
     ? await Payment.findById(trip.payment)
     : await Payment.findOne({ trip: tripId, type: 'trip_payment' }).sort({ createdAt: -1 });
+  payment = await expireStalePendingTripPayment(payment);
 
   const method = payment?.method || trip.paymentMethod || 'cash';
   const taxSettings = await getPlatformTaxSettings();

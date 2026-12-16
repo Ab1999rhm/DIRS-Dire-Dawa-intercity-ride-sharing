@@ -834,4 +834,303 @@ describe('Driver no-show, late arrival, and timeout handling', () => {
     expect((await RideRequest.findById(rrBoarded._id)).status).toBe('completed');
     expect((await RideRequest.findById(rrLate._id)).status).toBe('completed');
   });
+
+  it('expires stale pending payments, overdue unaccepted scheduled intra-city requests, empty overdue boarding trips, and filters passenger/trips by search and date', async () => {
+    const passenger = await seedPassenger('+251911000060');
+    const d1 = await seedDriver({
+      phoneNumber: '+251911000061',
+      licenseNumber: 'DL-STALE-1',
+      plateNumber: 'ET-STALE-1'
+    });
+    const passengerToken = generateTokens(passenger._id, 'passenger').accessToken;
+
+    // 1. Completed intra-city trip with a 45-min-old stale pending Chapa payment
+    const rrPaidRetry = await RideRequest.create({
+      passenger: passenger._id,
+      rideType: 'intra_city',
+      pickupLocation: { address: 'Sabian Square', coordinates: { type: 'Point', coordinates: [41.85, 9.6] } },
+      dropoffLocation: { address: 'Harar Gate', coordinates: { type: 'Point', coordinates: [41.86, 9.61] } },
+      estimatedFare: 120,
+      status: 'completed',
+      paymentMethod: 'chapa',
+      expiresAt: null
+    });
+    const staleTrip = await Trip.create({
+      rideRequest: rrPaidRetry._id,
+      passenger: passenger._id,
+      driver: d1.driver._id,
+      vehicle: d1.vehicle._id,
+      status: 'completed',
+      rideType: 'intra_city',
+      paymentMethod: 'chapa',
+      pickupLocation: { address: 'Sabian Square', coordinates: [41.85, 9.6] },
+      dropoffLocation: { address: 'Harar Gate', coordinates: [41.86, 9.61] },
+      fare: { totalFare: 120 },
+      createdAt: new Date('2026-12-10T10:00:00.000Z')
+    });
+    const stalePayment = await Payment.create({
+      type: 'trip_payment',
+      trip: staleTrip._id,
+      passenger: passenger._id,
+      driver: d1.driver._id,
+      amount: 120,
+      fareAmount: 120,
+      method: 'chapa',
+      status: 'pending',
+      transactionId: 'CHAPA-STALE-1',
+      receiptNumber: 'RCP-STALE-1',
+      createdAt: new Date(Date.now() - 45 * 60_000)
+    });
+
+    // 2. Overdue unaccepted scheduled intra-city RideRequest
+    const overdueScheduledReq = await RideRequest.create({
+      passenger: passenger._id,
+      rideType: 'intra_city',
+      isScheduled: true,
+      scheduledTime: new Date(Date.now() - 45 * 60_000),
+      pickupLocation: { address: 'Kezira', coordinates: { type: 'Point', coordinates: [41.85, 9.6] } },
+      dropoffLocation: { address: 'University', coordinates: { type: 'Point', coordinates: [41.86, 9.61] } },
+      estimatedFare: 90,
+      status: 'pending',
+      expiresAt: null
+    });
+
+    // 3. Overdue boarding intercity trip with 0 occupied (checked-in) seats
+    const emptyBoardingTrip = await VehicleTrip.create({
+      vehicle: d1.vehicle._id,
+      driver: d1.user._id,
+      rideType: 'intercity',
+      vehicleType: 'vip_bus',
+      departureCity: 'Dire Dawa',
+      destinationCity: 'Adama',
+      departureTime: new Date(Date.now() - 180 * 60_000),
+      status: 'boarding',
+      capacity: 10,
+      farePerSeat: 500,
+      seats: [{ seatId: '1A', row: 1, col: 1, status: 'booked' }]
+    });
+
+    await processRideWatchdogs(new Date());
+    await sendIntercityTripReminders(new Date());
+
+    const refreshedPayment = await Payment.findById(stalePayment._id);
+    expect(refreshedPayment.status).toBe('failed');
+    expect((await RideRequest.findById(overdueScheduledReq._id)).status).toBe('expired');
+    expect((await VehicleTrip.findById(emptyBoardingTrip._id)).status).toBe('cancelled');
+
+    // Passenger can now retry/switch payment method (e.g. cash) instead of getting 409 forever
+    const retryRes = await request(app)
+      .post(`/api/payments/trip/${staleTrip._id}`)
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({ method: 'cash' });
+    expect(retryRes.statusCode).toBe(200);
+    expect(retryRes.body.payment.status).toBe('completed');
+    expect(retryRes.body.payment.method).toBe('cash');
+
+    // 4. Server-side search and date filtering on /api/rides/passenger/trips
+    const rrOther = await RideRequest.create({
+      passenger: passenger._id,
+      rideType: 'intra_city',
+      pickupLocation: { address: 'Airport', coordinates: { type: 'Point', coordinates: [41.85, 9.6] } },
+      dropoffLocation: { address: 'Melka Jebdu', coordinates: { type: 'Point', coordinates: [41.86, 9.61] } },
+      estimatedFare: 80,
+      status: 'completed',
+      expiresAt: null
+    });
+    await Trip.create({
+      rideRequest: rrOther._id,
+      passenger: passenger._id,
+      driver: d1.driver._id,
+      vehicle: d1.vehicle._id,
+      status: 'completed',
+      rideType: 'intra_city',
+      pickupLocation: { address: 'Airport', coordinates: [41.85, 9.6] },
+      dropoffLocation: { address: 'Melka Jebdu', coordinates: [41.86, 9.61] },
+      fare: { totalFare: 80 },
+      createdAt: new Date('2026-12-14T10:00:00.000Z')
+    });
+
+    const filteredRes = await request(app)
+      .get('/api/rides/passenger/trips')
+      .query({ includeIntercity: 'true', search: 'Harar Gate', fromDate: '2026-12-09', toDate: '2026-12-11', tzOffset: '0' })
+      .set('Authorization', `Bearer ${passengerToken}`);
+    expect(filteredRes.statusCode).toBe(200);
+    expect(filteredRes.body.total).toBe(1);
+    expect(filteredRes.body.trips).toHaveLength(1);
+    expect(filteredRes.body.trips[0]._id).toBe(staleTrip._id.toString());
+  });
+
+  it('requires Fayda ID + admin approval for driver profile changes and notifies/requires approval when driver adds a new car', async () => {
+    const admin = await seedAdmin('+251911000070');
+    const d1 = await seedDriver({
+      phoneNumber: '+251911000071',
+      licenseNumber: 'DL-FAYDA-1',
+      plateNumber: 'ET-FAYDA-1'
+    });
+    const adminToken = generateTokens(admin._id, 'admin').accessToken;
+    const driverToken = generateTokens(d1.user._id, 'driver').accessToken;
+
+    // Seed car category for vehicle registration
+    await VehicleCategory.create({
+      name: 'car',
+      displayName: 'Car',
+      serviceType: 'both',
+      isActive: true,
+      capacity: { passengers: 4 },
+      createdBy: admin._id
+    });
+
+    // 1. Driver profile change without 16-digit Fayda ID must fail with 400
+    const badProfileRes = await request(app)
+      .put('/api/auth/profile')
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({ firstName: 'Updated', lastName: 'Driver', email: 'upd@dirs.et', faydaId: '123' });
+    expect(badProfileRes.statusCode).toBe(400);
+
+    // 2. Driver profile change with valid 16-digit Fayda ID queues pendingProfileUpdate & notifies admin
+    const submitProfileRes = await request(app)
+      .put('/api/auth/profile')
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({ firstName: 'Updated', lastName: 'Driver', email: 'upd@dirs.et', faydaId: '1234567890123456' });
+    expect(submitProfileRes.statusCode).toBe(200);
+    expect(submitProfileRes.body.user.firstName).toBe('Test');
+    expect(submitProfileRes.body.user.pendingProfileUpdate.status).toBe('pending');
+    expect(submitProfileRes.body.user.pendingProfileUpdate.nationalId).toBe('1234567890123456');
+
+    const adminProfileNotif = await Notification.findOne({ recipient: admin._id, type: 'profile_change_review' });
+    expect(adminProfileNotif).toBeTruthy();
+
+    // Admin approves driver's profile change
+    const approveProfileRes = await request(app)
+      .put(`/api/admin/users/${d1.user._id}/profile-review`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ decision: 'approve' });
+    expect(approveProfileRes.statusCode).toBe(200);
+    expect(approveProfileRes.body.user.firstName).toBe('Updated');
+    expect(approveProfileRes.body.user.pendingProfileUpdate.status).toBe('approved');
+
+    // 3. Driver registers a new car -> starts inactive, notifies admin, then admin approves it
+    const addCarRes = await request(app)
+      .post('/api/vehicles')
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({
+        vehicleType: 'car',
+        serviceType: 'intra_city',
+        make: 'Hyundai',
+        model: 'Atos',
+        year: 2021,
+        color: 'Silver',
+        plateNumber: 'ET-NEW-777',
+        capacity: 4
+      });
+    expect(addCarRes.statusCode).toBe(201);
+    expect(addCarRes.body.vehicle.status).toBe('inactive');
+    expect(addCarRes.body.vehicle.isActive).toBe(false);
+
+    const adminVehicleNotif = await Notification.findOne({ recipient: admin._id, type: 'vehicle_approval_pending' });
+    expect(adminVehicleNotif).toBeTruthy();
+    expect(adminVehicleNotif.message).toContain('ET-NEW-777');
+
+    // Admin approves the new vehicle
+    const approveVehicleRes = await request(app)
+      .put(`/api/vehicles/admin/${addCarRes.body.vehicle._id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'active', isActive: true });
+    expect(approveVehicleRes.statusCode).toBe(200);
+    expect(approveVehicleRes.body.vehicle.status).toBe('active');
+    expect(approveVehicleRes.body.vehicle.isActive).toBe(true);
+
+    const driverVehicleNotif = await Notification.findOne({ recipient: d1.user._id, type: 'vehicle_approved' });
+    expect(driverVehicleNotif).toBeTruthy();
+  });
+
+  it('requires owner Fayda ID, phone, Libre, and authorization letter for third-party owned vehicles before admin approval', async () => {
+    const admin = await seedAdmin('+251911000080');
+    const d1 = await seedDriver({
+      phoneNumber: '+251911000081',
+      licenseNumber: 'DL-OWNER-1',
+      plateNumber: 'ET-OWN-1'
+    });
+    const adminToken = generateTokens(admin._id, 'admin').accessToken;
+    const driverToken = generateTokens(d1.user._id, 'driver').accessToken;
+
+    await VehicleCategory.create({
+      name: 'car',
+      displayName: 'Car',
+      serviceType: 'both',
+      isActive: true,
+      capacity: { passengers: 4 },
+      createdBy: admin._id
+    });
+
+    // Reject third-party vehicle missing valid owner Fayda ID
+    const badRes = await request(app)
+      .post('/api/vehicles')
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({
+        vehicleType: 'car',
+        serviceType: 'intra_city',
+        make: 'Toyota',
+        model: 'Yaris',
+        year: 2022,
+        color: 'Blue',
+        plateNumber: 'ET-3RD-999',
+        capacity: 4,
+        ownershipType: 'third_party_owned',
+        ownerFullName: 'Kebede Tesfaye',
+        ownerPhoneNumber: '+251911223344',
+        ownerNationalId: '1234'
+      });
+    expect(badRes.statusCode).toBe(400);
+
+    // Register third-party owned vehicle with owner Fayda ID
+    const createRes = await request(app)
+      .post('/api/vehicles')
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({
+        vehicleType: 'car',
+        serviceType: 'intra_city',
+        make: 'Toyota',
+        model: 'Yaris',
+        year: 2022,
+        color: 'Blue',
+        plateNumber: 'ET-3RD-999',
+        capacity: 4,
+        ownershipType: 'third_party_owned',
+        ownerFullName: 'Kebede Tesfaye',
+        ownerPhoneNumber: '+251911223344',
+        ownerNationalId: '9876543210987654'
+      });
+    expect(createRes.statusCode).toBe(201);
+    expect(createRes.body.vehicle.ownershipType).toBe('third_party_owned');
+    expect(createRes.body.vehicle.ownerNationalId).toBe('9876543210987654');
+
+    const vehicleId = createRes.body.vehicle._id;
+
+    // Admin cannot activate third-party vehicle without Libre + authorization letter
+    const blockedApprove = await request(app)
+      .put(`/api/vehicles/admin/${vehicleId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'active', isActive: true });
+    expect(blockedApprove.statusCode).toBe(400);
+
+    // Driver uploads Libre and Owner Authorization Letter
+    const docRes = await request(app)
+      .post(`/api/auth/vehicle-documents/${vehicleId}`)
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({
+        registrationPhotoUrl: 'https://example.com/libre.jpg',
+        authorizationLetterPhotoUrl: 'https://example.com/auth-letter.jpg'
+      });
+    expect(docRes.statusCode).toBe(200);
+    expect(docRes.body.vehicle.authorizationLetterPhoto).toBe('https://example.com/auth-letter.jpg');
+
+    // Admin can now approve/activate the vehicle
+    const approveRes = await request(app)
+      .put(`/api/vehicles/admin/${vehicleId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'active', isActive: true });
+    expect(approveRes.statusCode).toBe(200);
+    expect(approveRes.body.vehicle.isActive).toBe(true);
+  });
 });

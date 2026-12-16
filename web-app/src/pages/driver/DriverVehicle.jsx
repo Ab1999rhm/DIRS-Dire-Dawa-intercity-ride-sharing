@@ -32,19 +32,22 @@ const DriverVehicle = () => {
   const [documents, setDocuments] = useState({
     vehiclePhoto: null,
     registrationPhoto: null,
-    insurancePhoto: null
+    insurancePhoto: null,
+    authorizationLetterPhoto: null
   });
   const [uploading, setUploading] = useState(null);
 
   const fileRefs = {
     vehiclePhoto: useRef(null),
     registrationPhoto: useRef(null),
-    insurancePhoto: useRef(null)
+    insurancePhoto: useRef(null),
+    authorizationLetterPhoto: useRef(null)
   };
 
   const [formData, setFormData] = useState({
     make: '', model: '', year: '', plateNumber: '', color: '', vehicleType: 'car',
-    capacity: 4, serviceType: user?.serviceType || 'both', registrationExpiry: ''
+    capacity: 4, serviceType: user?.serviceType || 'both', registrationExpiry: '',
+    ownershipType: 'self_owned', ownerFullName: '', ownerPhoneNumber: '', ownerNationalId: ''
   });
 
   const vehicle = vehicles.find((item) => item._id === selectedVehicleId)
@@ -71,9 +74,10 @@ const DriverVehicle = () => {
     setDocuments({
       vehiclePhoto: vehicle?.vehiclePhoto || null,
       registrationPhoto: vehicle?.registrationPhoto || null,
-      insurancePhoto: vehicle?.insurancePhoto || null
+      insurancePhoto: vehicle?.insurancePhoto || null,
+      authorizationLetterPhoto: vehicle?.authorizationLetterPhoto || null
     });
-  }, [vehicle?._id, vehicle?.vehiclePhoto, vehicle?.registrationPhoto, vehicle?.insurancePhoto]);
+  }, [vehicle?._id, vehicle?.vehiclePhoto, vehicle?.registrationPhoto, vehicle?.insurancePhoto, vehicle?.authorizationLetterPhoto]);
 
   const fetchVehicles = async (preferredId = null) => {
     try {
@@ -109,7 +113,11 @@ const DriverVehicle = () => {
       vehicleType: category?.name || '',
       capacity: Number(category?.capacity?.passengers) || 4,
       serviceType,
-      registrationExpiry: ''
+      registrationExpiry: '',
+      ownershipType: 'self_owned',
+      ownerFullName: '',
+      ownerPhoneNumber: '',
+      ownerNationalId: ''
     });
     setIsEditing(true);
   };
@@ -126,13 +134,21 @@ const DriverVehicle = () => {
       vehicleType: item.vehicleType || 'car',
       capacity: item.capacity || 4,
       serviceType: item.serviceType || 'both',
-      registrationExpiry: item.registrationExpiry ? item.registrationExpiry.split('T')[0] : ''
+      registrationExpiry: item.registrationExpiry ? item.registrationExpiry.split('T')[0] : '',
+      ownershipType: item.ownershipType || 'self_owned',
+      ownerFullName: item.ownerFullName || '',
+      ownerPhoneNumber: item.ownerPhoneNumber || '',
+      ownerNationalId: item.ownerNationalId || ''
     });
     setIsEditing(true);
   };
 
   const handleChange = (e) => {
     const { name, value } = e.target;
+    if (name === 'ownerNationalId') {
+      setFormData((previous) => ({ ...previous, ownerNationalId: value.replace(/\D/g, '').slice(0, 16) }));
+      return;
+    }
     if (name === 'serviceType') {
       const categories = categoriesForService(value);
       const category = categories.find((item) => item.name === formData.vehicleType) || categories[0];
@@ -190,11 +206,28 @@ const DriverVehicle = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     const wasEditing = Boolean(editingVehicleId);
+    if (formData.ownershipType === 'third_party_owned') {
+      if (!formData.ownerFullName.trim()) {
+        setError('Vehicle owner full name is required');
+        return;
+      }
+      if (!/^(\+251|0)?[97]\d{8}$/.test(formData.ownerPhoneNumber.trim())) {
+        setError('Enter a valid Ethiopian phone number for the vehicle owner');
+        return;
+      }
+      if (!/^\d{16}$/.test(formData.ownerNationalId.trim())) {
+        setError('Enter the vehicle owner\'s 16-digit Fayda ID');
+        return;
+      }
+    }
     try {
       setSubmitting(true);
       setError(null);
       const payload = {
         ...formData,
+        ownerFullName: formData.ownershipType === 'third_party_owned' ? formData.ownerFullName.trim() : undefined,
+        ownerPhoneNumber: formData.ownershipType === 'third_party_owned' ? formData.ownerPhoneNumber.trim() : undefined,
+        ownerNationalId: formData.ownershipType === 'third_party_owned' ? formData.ownerNationalId.trim() : undefined,
         year: Number(formData.year),
         capacity: Number(formData.capacity)
       };
@@ -272,7 +305,7 @@ const DriverVehicle = () => {
                 >
                   <strong>{item.make} {item.model}</strong>
                   <span style={{ display: 'block', color: 'var(--text-muted)', fontSize: 13 }}>
-                    {item.plateNumber} · {getTypeLabel(item.vehicleType)} · {item.serviceType?.replace('_', '-') || 'both'} · {item.status || 'active'}
+                    {item.plateNumber} · {getTypeLabel(item.vehicleType)} · {item.serviceType?.replace('_', '-') || 'both'} · {item.ownershipType === 'third_party_owned' ? `Owner: ${item.ownerFullName || 'Third-party'}` : 'Self-owned'} · {item.isActive && item.status !== 'inactive' ? 'Approved (Active)' : 'Pending Admin Approval'}
                   </span>
                 </button>
                 <Button variant="ghost" size="sm" onClick={() => startEditVehicle(item)} icon={<FaEdit />}>
@@ -379,6 +412,46 @@ const DriverVehicle = () => {
                 value={formData.registrationExpiry}
                 onChange={handleChange}
               />
+              <Select
+                label="Vehicle Ownership"
+                name="ownershipType"
+                value={formData.ownershipType}
+                onChange={handleChange}
+                options={[
+                  { value: 'self_owned', label: 'I am the owner (Self-owned)' },
+                  { value: 'third_party_owned', label: 'Owned by someone else (Authorized driver)' }
+                ]}
+                required
+              />
+              {formData.ownershipType === 'third_party_owned' && (
+                <>
+                  <Input
+                    label="Owner Full Name"
+                    name="ownerFullName"
+                    value={formData.ownerFullName}
+                    onChange={handleChange}
+                    placeholder="Abebe Bikila"
+                    required
+                  />
+                  <Input
+                    label="Owner Phone Number"
+                    name="ownerPhoneNumber"
+                    value={formData.ownerPhoneNumber}
+                    onChange={handleChange}
+                    placeholder="+251911223344"
+                    required
+                  />
+                  <Input
+                    label="Owner Fayda ID (16 digits)"
+                    name="ownerNationalId"
+                    value={formData.ownerNationalId}
+                    onChange={handleChange}
+                    placeholder="1234567890123456"
+                    maxLength={16}
+                    required
+                  />
+                </>
+              )}
             </div>
             <div className="form-actions">
               <Button
@@ -410,14 +483,6 @@ const DriverVehicle = () => {
               <h4>{vehicle.make} {vehicle.model}</h4>
               <p>{vehicle.year} • {vehicle.color} • {vehicle.serviceType?.replace('_', '-') || 'both'}</p>
             </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => startEditVehicle(vehicle)}
-              icon={<FaEdit />}
-            >
-              {t('common.edit')}
-            </Button>
           </div>
 
           <div className="vehicle-info-grid">
@@ -431,9 +496,33 @@ const DriverVehicle = () => {
             </div>
             <div className="vehicle-info-item">
               <span className="info-label">{t('vehicle.status')}</span>
-              <span className={`status-badge ${vehicle.status}`}>{vehicle.status}</span>
+              <span className={`status-badge ${vehicle.status}`}>
+                {vehicle.isActive && vehicle.status !== 'inactive' ? 'Approved (Active)' : 'Pending Admin Approval'}
+              </span>
+            </div>
+            <div className="vehicle-info-item">
+              <span className="info-label">Ownership</span>
+              <span className="info-value">
+                {vehicle.ownershipType === 'third_party_owned'
+                  ? `Owned by ${vehicle.ownerFullName || 'Third party'}${vehicle.ownerPhoneNumber ? ` (${vehicle.ownerPhoneNumber})` : ''}${vehicle.ownerNationalId ? ` · Fayda: ${vehicle.ownerNationalId}` : ''}`
+                  : 'Self-owned by driver'}
+              </span>
             </div>
           </div>
+
+          {vehicle.ownershipType === 'third_party_owned' && (!documents.registrationPhoto || !documents.authorizationLetterPhoto) && (
+            <div style={{
+              marginTop: 14,
+              padding: '10px 14px',
+              borderRadius: 10,
+              background: '#fffbeb',
+              border: '1px solid #fcd34d',
+              color: '#92400e',
+              fontSize: 13
+            }}>
+              Third-party vehicle: upload both the <strong>Registration / Libre</strong> photo and the signed <strong>Owner Authorization Letter</strong> below so an admin can approve this vehicle.
+            </div>
+          )}
 
           {/* Document Upload Section */}
           <div style={{ marginTop: '24px', paddingTop: '20px', borderTop: '1px solid #e2e8f0' }}>
@@ -443,7 +532,7 @@ const DriverVehicle = () => {
                   {t('driver.vehicleDocuments') || 'Vehicle Documents'}
                 </h3>
                 <p style={{ margin: '2px 0 0', fontSize: '12px', color: 'var(--text-muted, #64748b)' }}>
-                  {t('driver.uploadDocsDesc') || 'Upload photos of your vehicle registration, insurance, and vehicle'}
+                  {t('driver.uploadDocsDesc') || 'Upload photos of your vehicle registration (Libre), insurance, vehicle, and owner authorization letter if applicable'}
                 </p>
               </div>
             </div>
@@ -451,8 +540,11 @@ const DriverVehicle = () => {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
               {[
                 { key: 'vehiclePhoto', title: t('driver.vehiclePhoto') || 'Vehicle Photo' },
-                { key: 'registrationPhoto', title: t('driver.registration') || 'Registration' },
-                { key: 'insurancePhoto', title: t('driver.insurance') || 'Insurance' }
+                { key: 'registrationPhoto', title: t('driver.registration') || 'Registration / Libre' },
+                { key: 'insurancePhoto', title: t('driver.insurance') || 'Insurance' },
+                ...(vehicle.ownershipType === 'third_party_owned'
+                  ? [{ key: 'authorizationLetterPhoto', title: 'Owner Authorization Letter' }]
+                  : [])
               ].map(({ key, title }) => {
                 const hasImage = Boolean(documents[key]);
                 return (

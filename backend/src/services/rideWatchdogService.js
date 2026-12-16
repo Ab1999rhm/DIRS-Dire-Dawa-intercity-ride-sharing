@@ -3,10 +3,13 @@ const Trip = require('../models/Trip');
 const Driver = require('../models/Driver');
 const User = require('../models/User');
 const VehicleTrip = require('../models/VehicleTrip');
+const Payment = require('../models/Payment');
 const PlatformSettings = require('../models/PlatformSettings');
 const logger = require('../config/logger');
 const { createNotification, notifyRideUpdate } = require('./notificationService');
 const socketManager = require('../sockets/socketManager');
+
+const STALE_PENDING_PAYMENT_MINUTES = 30;
 
 const DEFAULT_INTRA_SETTINGS = {
   driverAcceptTimeoutSeconds: 30,
@@ -240,10 +243,125 @@ async function handleDelayedAndNoShowTrips(now, { driverArrivalGraceMinutes, aut
   }
 }
 
+async function expireStalePendingPayments(now, staleMinutes = STALE_PENDING_PAYMENT_MINUTES) {
+  const cutoff = new Date(now.getTime() - staleMinutes * 60_000);
+  const stalePayments = await Payment.find({
+    type: { $in: ['trip_payment', 'top_up'] },
+    status: { $in: ['pending', 'processing'] },
+    createdAt: { $lte: cutoff }
+  });
+
+  if (!stalePayments.length) return 0;
+
+  let expiredCount = 0;
+  let verifyHelper = null;
+  if (process.env.CHAPA_SECRET_KEY && process.env.NODE_ENV !== 'test') {
+    try {
+      verifyHelper = require('../controllers/payments/paymentController');
+    } catch (_) {
+      verifyHelper = null;
+    }
+  }
+
+  for (const payment of stalePayments) {
+    if (
+      verifyHelper?.verifyAndSettlePendingPayment
+      && payment.method === 'chapa'
+      && payment.transactionId
+      && !/^TEST-/i.test(payment.transactionId)
+    ) {
+      try {
+        const settled = await verifyHelper.verifyAndSettlePendingPayment(payment);
+        if (settled) continue;
+      } catch (err) {
+        logger.warn('Chapa verification during stale payment cleanup failed', {
+          paymentId: payment._id,
+          error: err.message
+        });
+      }
+    }
+
+    const updatedPayment = await Payment.findOneAndUpdate(
+      { _id: payment._id, status: { $in: ['pending', 'processing'] } },
+      {
+        $set: {
+          status: 'failed',
+          updatedAt: now,
+          paymentGatewayResponse: {
+            ...(payment.paymentGatewayResponse && typeof payment.paymentGatewayResponse === 'object'
+              ? payment.paymentGatewayResponse
+              : {}),
+            expiredAt: now,
+            failureReason: 'Payment session expired without confirmation'
+          }
+        }
+      },
+      { new: true }
+    );
+    if (!updatedPayment) continue;
+    expiredCount += 1;
+
+    if (payment.rideRequest) {
+      await RideRequest.updateOne(
+        {
+          _id: payment.rideRequest,
+          paymentStatus: { $in: ['pending', 'processing'] }
+        },
+        { $set: { paymentStatus: 'failed' } }
+      );
+    }
+  }
+
+  return expiredCount;
+}
+
+async function expireOverdueScheduledIntraCityRequests(now, overdueMinutes = 20) {
+  const graceMinutes = Math.max(15, Number(overdueMinutes) || 20);
+  const cutoff = new Date(now.getTime() - graceMinutes * 60_000);
+  const overdueRequests = await RideRequest.find({
+    rideType: 'intra_city',
+    status: 'pending',
+    isScheduled: true,
+    scheduledTime: { $ne: null, $lte: cutoff }
+  }).select('_id passenger');
+
+  for (const reqDoc of overdueRequests) {
+    const reason = 'Scheduled ride expired with no driver assigned';
+    const updated = await RideRequest.findOneAndUpdate(
+      { _id: reqDoc._id, status: 'pending', isScheduled: true },
+      {
+        $set: {
+          status: 'expired',
+          driverSelectionPending: false,
+          selectedDriver: null,
+          driverSelectedAt: null,
+          cancellationReason: reason,
+          cancelledBy: 'system',
+          cancelledAt: now
+        }
+      },
+      { new: true }
+    );
+    if (!updated) continue;
+
+    await notifyRideUpdate(updated.passenger, 'ride_cancelled', {
+      rideRequestId: updated._id,
+      reason
+    });
+    emitSocket(`user_${updated.passenger}`, 'trip_status', {
+      rideRequestId: updated._id,
+      status: 'expired',
+      reason
+    });
+  }
+}
+
 async function processRideWatchdogs(now = new Date()) {
   const settings = await getIntraCityWatchdogSettings();
   await expirePendingDriverSelections(now, settings.driverAcceptTimeoutSeconds);
   await handleDelayedAndNoShowTrips(now, settings);
+  await expireOverdueScheduledIntraCityRequests(now, settings.autoCancelDriverNoShowMinutes);
+  await expireStalePendingPayments(now);
 }
 
 function startRideWatchdogService() {
