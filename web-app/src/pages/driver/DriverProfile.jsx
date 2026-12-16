@@ -408,7 +408,13 @@ const DriverProfile = () => {
                 placeholder="1234567890123456"
               />
             </div>
-            {user?.pendingProfileUpdate?.status === 'pending' && (
+            {user?.pendingProfileUpdate?.status === 'pending' && Boolean(
+              user.pendingProfileUpdate.nationalId
+              || user.pendingProfileUpdate.firstName
+              || user.pendingProfileUpdate.lastName
+              || user.pendingProfileUpdate.email
+              || user.pendingProfileUpdate.requestedAt
+            ) && (
               <div style={{ marginTop: 12, display: 'flex', gap: 10, alignItems: 'flex-start', padding: '12px 14px', borderRadius: 12, background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e' }}>
                 <FaExclamationTriangle style={{ marginTop: 2, flexShrink: 0 }} />
                 <div>

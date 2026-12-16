@@ -3,6 +3,7 @@ const User = require('../../models/User');
 const Driver = require('../../models/Driver');
 const Vehicle = require('../../models/Vehicle');
 const { getVehicleCategory } = require('../../services/vehicleCategoryService');
+const { notifyAdminsVehicleApprovalPending } = require('../vehicles/vehicleController');
 const { asyncHandler } = require('../../middleware/errorHandler');
 
 const requireDriverReverification = (driver) => {
@@ -284,7 +285,23 @@ exports.uploadVehicleDocuments = asyncHandler(async (req, res) => {
     requireDriverReverification(driver);
     await driver.save();
   }
+  const shouldRequeueVehicleApproval = Boolean(
+    authorizationLetterPhotoUrl && vehicle.ownershipType === 'third_party_owned'
+  );
+  if (shouldRequeueVehicleApproval) {
+    vehicle.status = 'inactive';
+    vehicle.isActive = false;
+  }
   await vehicle.save();
+
+  if (shouldRequeueVehicleApproval) {
+    await notifyAdminsVehicleApprovalPending({
+      userId: req.user._id,
+      driverId: driver._id,
+      vehicle,
+      isEdit: true
+    });
+  }
 
   res.json({ message: 'Vehicle documents uploaded', vehicle });
 });

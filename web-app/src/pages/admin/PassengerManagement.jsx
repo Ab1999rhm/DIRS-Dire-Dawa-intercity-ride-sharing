@@ -298,6 +298,12 @@ const PassengerManagement = () => {
     );
   }
 
+  const hasPendingProfileChange = (passenger) => {
+    const pending = passenger?.pendingProfileUpdate;
+    return pending?.status === 'pending'
+      && Boolean(pending.nationalId || pending.firstName || pending.lastName || pending.email || pending.requestedAt);
+  };
+
   return (
     <div className="admin-page admin-management passenger-management">
       <header className="admin-management-hero passenger-management-hero">
@@ -336,7 +342,7 @@ const PassengerManagement = () => {
           { key: 'active', label: t('admin.active') || 'Active', count: passengers.filter(p => getStatus(p) === 'active').length },
           { key: 'suspended', label: t('admin.suspended') || 'Suspended', count: passengers.filter(p => getStatus(p) === 'suspended' || getStatus(p) === 'banned' || getStatus(p) === 'inactive').length },
           { key: 'behavior', label: t('admin.behavior') || 'Behavior', icon: <FaExclamationTriangle /> },
-          { key: 'profile-review', label: 'Profile Review', count: passengers.filter(p => p.pendingProfileUpdate?.status === 'pending').length, icon: <FaIdCard /> },
+          { key: 'profile-review', label: 'Profile Review', count: passengers.filter(hasPendingProfileChange).length, icon: <FaIdCard /> },
           { key: 'wallet', label: 'Wallet', icon: <FaWallet /> },
           { key: 'analytics', label: t('admin.analytics') || 'Analytics', icon: <FaChartBar /> },
         ].map(tab => (
@@ -422,11 +428,11 @@ const PassengerManagement = () => {
       {activeTab === 'profile-review' && (
         <div className="admin-animate-in-delay-3">
           <div className="admin-section-title"><FaIdCard /> Pending Passenger Profile Changes</div>
-          {passengers.filter(p => p.pendingProfileUpdate?.status === 'pending').length === 0 ? (
+          {passengers.filter(hasPendingProfileChange).length === 0 ? (
             <div style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
               No passenger profile changes are waiting for review.
             </div>
-          ) : passengers.filter(p => p.pendingProfileUpdate?.status === 'pending').map(passenger => {
+          ) : passengers.filter(hasPendingProfileChange).map(passenger => {
             const pending = passenger.pendingProfileUpdate;
             return (
               <div key={passenger._id || passenger.id} style={{ padding: 16, marginBottom: 12, border: '1px solid var(--border-light)', borderRadius: 14, background: 'var(--card)' }}>

@@ -96,6 +96,48 @@ exports.getVehicleCategories = asyncHandler(async (req, res) => {
   res.json({ categories });
 });
 
+const notifyAdminsVehicleApprovalPending = async ({ userId, driverId, vehicle, isEdit = false }) => {
+  const [driverUser, admins] = await Promise.all([
+    User.findById(userId).select('firstName lastName').lean(),
+    User.find({ role: 'admin' }).select('_id').lean()
+  ]);
+  const driverName = driverUser
+    ? `${driverUser.firstName || ''} ${driverUser.lastName || ''}`.trim() || 'A driver'
+    : 'A driver';
+  const ownershipNote = vehicle.ownershipType === 'third_party_owned'
+    ? ` (owned by ${vehicle.ownerFullName || 'third party'})`
+    : '';
+  const vehicleSummary = `${vehicle.make} ${vehicle.model} (${vehicle.plateNumber})${ownershipNote}`;
+  const title = isEdit ? 'Driver vehicle ownership update pending approval' : 'New driver vehicle pending approval';
+  const actionVerb = isEdit ? 'updated ownership details on' : 'added';
+
+  await Promise.all(admins.map((admin) => createNotification(
+    admin._id,
+    'vehicle_approval_pending',
+    title,
+    `${driverName} ${actionVerb} ${vehicleSummary} for ${vehicle.serviceType.replace('_', '-')} service. Approve it before it can accept rides.`,
+    {
+      vehicleId: vehicle._id,
+      driverId,
+      plateNumber: vehicle.plateNumber,
+      serviceType: vehicle.serviceType,
+      ownershipType: vehicle.ownershipType
+    }
+  )));
+  if (isInitialized()) {
+    getIO().to('admins').emit('vehicle_approval_pending', {
+      vehicleId: vehicle._id,
+      driverId,
+      driverName,
+      plateNumber: vehicle.plateNumber,
+      serviceType: vehicle.serviceType,
+      ownershipType: vehicle.ownershipType
+    });
+  }
+};
+
+exports.notifyAdminsVehicleApprovalPending = notifyAdminsVehicleApprovalPending;
+
 exports.registerVehicle = asyncHandler(async (req, res) => {
   const {
     vehicleType, make, model, year, color,
@@ -137,40 +179,7 @@ exports.registerVehicle = asyncHandler(async (req, res) => {
     isActive: false
   });
 
-  const [driverUser, admins] = await Promise.all([
-    User.findById(req.user._id).select('firstName lastName').lean(),
-    User.find({ role: 'admin' }).select('_id').lean()
-  ]);
-  const driverName = driverUser
-    ? `${driverUser.firstName || ''} ${driverUser.lastName || ''}`.trim() || 'A driver'
-    : 'A driver';
-  const ownershipNote = ownership.ownershipType === 'third_party_owned'
-    ? ` (owned by ${ownership.ownerFullName})`
-    : '';
-  const vehicleSummary = `${vehicle.make} ${vehicle.model} (${vehicle.plateNumber})${ownershipNote}`;
-
-  await Promise.all(admins.map((admin) => createNotification(
-    admin._id,
-    'vehicle_approval_pending',
-    'New driver vehicle pending approval',
-    `${driverName} added ${vehicleSummary} for ${vehicle.serviceType.replace('_', '-')} service. Approve it before it can accept rides.`,
-    {
-      vehicleId: vehicle._id,
-      driverId: driver._id,
-      plateNumber: vehicle.plateNumber,
-      serviceType: vehicle.serviceType,
-      ownershipType: vehicle.ownershipType
-    }
-  )));
-  if (isInitialized()) {
-    getIO().to('admins').emit('vehicle_approval_pending', {
-      vehicleId: vehicle._id,
-      driverId: driver._id,
-      driverName,
-      plateNumber: vehicle.plateNumber,
-      serviceType: vehicle.serviceType
-    });
-  }
+  await notifyAdminsVehicleApprovalPending({ userId: req.user._id, driverId: driver._id, vehicle });
 
   logger.info('Vehicle registered', { vehicleId: vehicle._id, driverId: driver._id });
 
@@ -223,6 +232,21 @@ exports.updateVehicle = asyncHandler(async (req, res) => {
   const ownership = normalizeVehicleOwnership(req.body, vehicle);
   if (ownership.error) return res.status(400).json({ error: ownership.error });
 
+  const ownershipChanged = (
+    ownership.ownershipType !== (vehicle.ownershipType || 'self_owned')
+    || ownership.ownerFullName !== (vehicle.ownerFullName || null)
+    || ownership.ownerPhoneNumber !== (vehicle.ownerPhoneNumber || null)
+    || ownership.ownerNationalId !== (vehicle.ownerNationalId || null)
+    || ownership.authorizationLetterPhoto !== (vehicle.authorizationLetterPhoto || null)
+  );
+  const effectiveRegistrationPhoto = registrationPhotoUrl || vehicle.registrationPhoto || driver?.documents?.librePhoto?.data;
+  const missingThirdPartyDocs = ownership.ownershipType === 'third_party_owned'
+    && (!effectiveRegistrationPhoto || !ownership.authorizationLetterPhoto);
+  const needsAdminReapproval = (
+    (ownershipChanged && ownership.ownershipType === 'third_party_owned')
+    || missingThirdPartyDocs
+  );
+
   Object.assign(vehicle, {
     vehicleType,
     make,
@@ -239,7 +263,15 @@ exports.updateVehicle = asyncHandler(async (req, res) => {
   if (registrationPhotoUrl) vehicle.registrationPhoto = registrationPhotoUrl;
   if (vehiclePhotoUrl) vehicle.vehiclePhoto = vehiclePhotoUrl;
   if (insurancePhotoUrl) vehicle.insurancePhoto = insurancePhotoUrl;
+  if (needsAdminReapproval) {
+    vehicle.status = 'inactive';
+    vehicle.isActive = false;
+  }
   await vehicle.save();
+
+  if (needsAdminReapproval) {
+    await notifyAdminsVehicleApprovalPending({ userId: req.user._id, driverId: driver._id, vehicle, isEdit: true });
+  }
 
   res.json({ vehicle });
 });

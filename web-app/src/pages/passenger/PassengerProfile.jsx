@@ -491,7 +491,13 @@ const PassengerProfile = () => {
                 inputMode="numeric"
                 autoComplete="off"
               />
-              {user?.pendingProfileUpdate?.status === 'pending' && (
+              {user?.pendingProfileUpdate?.status === 'pending' && Boolean(
+                user.pendingProfileUpdate.nationalId
+                || user.pendingProfileUpdate.firstName
+                || user.pendingProfileUpdate.lastName
+                || user.pendingProfileUpdate.email
+                || user.pendingProfileUpdate.requestedAt
+              ) && (
                 <div className="profile-review-alert pending">
                   <FaExclamationTriangle />
                   <div>

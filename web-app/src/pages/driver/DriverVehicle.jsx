@@ -48,7 +48,8 @@ const DriverVehicle = () => {
   const [formData, setFormData] = useState({
     make: '', model: '', year: '', plateNumber: '', color: '', vehicleType: 'car',
     capacity: 4, serviceType: user?.serviceType || 'both', registrationExpiry: '',
-    ownershipType: 'self_owned', ownerFullName: '', ownerPhoneNumber: '', ownerNationalId: ''
+    ownershipType: 'self_owned', ownerFullName: '', ownerPhoneNumber: '', ownerNationalId: '',
+    authorizationLetterPhotoUrl: ''
   });
 
   const vehicle = vehicles.find((item) => item._id === selectedVehicleId)
@@ -118,7 +119,8 @@ const DriverVehicle = () => {
       ownershipType: 'self_owned',
       ownerFullName: '',
       ownerPhoneNumber: '',
-      ownerNationalId: ''
+      ownerNationalId: '',
+      authorizationLetterPhotoUrl: ''
     });
     setIsEditing(true);
   };
@@ -139,7 +141,8 @@ const DriverVehicle = () => {
       ownershipType: item.ownershipType || 'self_owned',
       ownerFullName: item.ownerFullName || '',
       ownerPhoneNumber: normalizeEthiopianPhoneNumber(item.ownerPhoneNumber),
-      ownerNationalId: item.ownerNationalId || ''
+      ownerNationalId: item.ownerNationalId || '',
+      authorizationLetterPhotoUrl: item.authorizationLetterPhoto || ''
     });
     setIsEditing(true);
   };
@@ -211,6 +214,25 @@ const DriverVehicle = () => {
     }
   };
 
+  const handleFormAuthLetterUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('Image size must be under 5MB');
+      return;
+    }
+    try {
+      setUploading('formAuthorizationLetterPhoto');
+      const url = await uploadToCloudinary(file, 'dirs-documents');
+      setFormData((previous) => ({ ...previous, authorizationLetterPhotoUrl: url }));
+      toast.success('Owner Authorization Letter uploaded');
+    } catch (err) {
+      toast.error(err.response?.data?.error || err.message || 'Upload failed');
+    } finally {
+      setUploading(null);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     const wasEditing = Boolean(editingVehicleId);
@@ -236,19 +258,28 @@ const DriverVehicle = () => {
         ownerFullName: formData.ownershipType === 'third_party_owned' ? formData.ownerFullName.trim() : undefined,
         ownerPhoneNumber: formData.ownershipType === 'third_party_owned' ? formData.ownerPhoneNumber.trim() : undefined,
         ownerNationalId: formData.ownershipType === 'third_party_owned' ? formData.ownerNationalId.trim() : undefined,
+        authorizationLetterPhotoUrl: formData.ownershipType === 'third_party_owned' && formData.authorizationLetterPhotoUrl
+          ? formData.authorizationLetterPhotoUrl
+          : undefined,
         year: Number(formData.year),
         capacity: Number(formData.capacity)
       };
       const response = editingVehicleId
         ? await vehiclesAPI.updateMine(editingVehicleId, payload)
         : await vehiclesAPI.register(payload);
-      const savedVehicleId = response.data?.vehicle?._id;
+      const savedVehicle = response.data?.vehicle;
+      const savedVehicleId = savedVehicle?._id;
       setIsEditing(false);
       setEditingVehicleId(null);
       await fetchVehicles(savedVehicleId);
-      toast.success(wasEditing
-        ? 'Vehicle updated successfully!'
-        : 'Vehicle submitted. An admin must activate it before it can receive rides.');
+      const pendingApproval = !savedVehicle?.isActive || savedVehicle?.status === 'inactive';
+      toast.success(
+        pendingApproval
+          ? (wasEditing
+            ? 'Vehicle updated and submitted for admin approval.'
+            : 'Vehicle submitted. An admin must activate it before it can receive rides.')
+          : 'Vehicle updated successfully!'
+      );
     } catch (err) {
       setError(err.response?.data?.error || err.response?.data?.message || 'Failed to save vehicle');
     } finally {
@@ -461,6 +492,33 @@ const DriverVehicle = () => {
                     maxLength={16}
                     required
                   />
+                  <div style={{ gridColumn: '1 / -1', padding: '12px', borderRadius: 10, border: '1px solid var(--border-light, #e2e8f0)', background: 'var(--bg, #f8fafc)' }}>
+                    <label style={{ display: 'block', fontSize: 13, fontWeight: 700, marginBottom: 6 }}>
+                      Owner Authorization Letter (Signed consent / Power of attorney)
+                    </label>
+                    <p style={{ margin: '0 0 8px', fontSize: 12, color: 'var(--text-muted, #64748b)' }}>
+                      Upload a photo of the signed letter or rental agreement from the vehicle owner allowing you to drive this car.
+                    </p>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleFormAuthLetterUpload}
+                      disabled={uploading === 'formAuthorizationLetterPhoto'}
+                    />
+                    {uploading === 'formAuthorizationLetterPhoto' && (
+                      <div style={{ fontSize: 12, color: '#2563eb', marginTop: 6 }}>Uploading authorization letter...</div>
+                    )}
+                    {formData.authorizationLetterPhotoUrl && (
+                      <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <img
+                          src={formData.authorizationLetterPhotoUrl}
+                          alt="Owner Authorization Letter"
+                          style={{ width: 64, height: 48, objectFit: 'cover', borderRadius: 6, border: '1px solid #cbd5e1' }}
+                        />
+                        <span style={{ fontSize: 12, fontWeight: 600, color: '#15803d' }}>Authorization letter attached</span>
+                      </div>
+                    )}
+                  </div>
                 </>
               )}
             </div>

@@ -1132,5 +1132,42 @@ describe('Driver no-show, late arrival, and timeout handling', () => {
       .send({ status: 'active', isActive: true });
     expect(approveRes.statusCode).toBe(200);
     expect(approveRes.body.vehicle.isActive).toBe(true);
+
+    // Unmodified driver user does NOT show fake pendingProfileUpdate
+    const driversListRes = await request(app)
+      .get('/api/admin/drivers')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(driversListRes.statusCode).toBe(200);
+    const fetchedDriver = driversListRes.body.drivers.find((d) => String(d.user?._id) === String(d1.user._id));
+    expect(fetchedDriver?.user?.pendingProfileUpdate?.status).not.toBe('pending');
+
+    // Editing an existing active vehicle (d1.vehicle) to third_party_owned sets it inactive & notifies admin
+    const editRes = await request(app)
+      .put(`/api/vehicles/my/${d1.vehicle._id}`)
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({
+        vehicleType: 'car',
+        serviceType: 'intra_city',
+        make: 'Toyota',
+        model: 'Corolla',
+        year: 2020,
+        color: 'White',
+        plateNumber: 'ET-OWN-1',
+        capacity: 4,
+        ownershipType: 'third_party_owned',
+        ownerFullName: 'Abebe Bikila',
+        ownerPhoneNumber: '+251911334455',
+        ownerNationalId: '1122334455667788'
+      });
+    expect(editRes.statusCode).toBe(200);
+    expect(editRes.body.vehicle.status).toBe('inactive');
+    expect(editRes.body.vehicle.isActive).toBe(false);
+
+    const editPendingNotif = await Notification.findOne({
+      recipient: admin._id,
+      type: 'vehicle_approval_pending',
+      'data.vehicleId': d1.vehicle._id
+    });
+    expect(editPendingNotif).toBeTruthy();
   });
 });

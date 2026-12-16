@@ -472,7 +472,11 @@ const DriverManagement = () => {
     );
   }
 
-  const pendingProfileDrivers = drivers.filter(d => d.user?.pendingProfileUpdate?.status === 'pending');
+  const pendingProfileDrivers = drivers.filter((d) => {
+    const pending = d.user?.pendingProfileUpdate;
+    return pending?.status === 'pending'
+      && Boolean(pending.nationalId || pending.firstName || pending.lastName || pending.email || pending.requestedAt);
+  });
   const pendingApprovalVehicles = fleetVehicles.filter(v => !v.isActive || v.status === 'inactive');
 
   const handleReviewDriverProfile = async (driver, decision) => {

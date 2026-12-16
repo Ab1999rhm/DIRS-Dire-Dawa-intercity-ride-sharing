@@ -242,8 +242,8 @@ const userSchema = new mongoose.Schema({
     nationalId: String,
     status: {
       type: String,
-      enum: ['pending', 'approved', 'rejected'],
-      default: 'pending'
+      enum: ['pending', 'approved', 'rejected', null],
+      default: null
     },
     requestedAt: Date,
     reviewedAt: Date,
@@ -289,6 +289,10 @@ userSchema.methods.toJSON = function () {
   const user = this.toObject();
   delete user.password;
   delete user.refreshToken;
+  const pending = user.pendingProfileUpdate;
+  if (pending && !pending.nationalId && !pending.firstName && !pending.lastName && !pending.email && !pending.requestedAt) {
+    delete user.pendingProfileUpdate;
+  }
   return user;
 };
 

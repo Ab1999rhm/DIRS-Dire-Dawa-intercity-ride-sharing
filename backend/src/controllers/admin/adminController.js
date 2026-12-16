@@ -326,11 +326,13 @@ exports.reviewPassengerProfile = asyncHandler(async (req, res) => {
   if (!user || !['passenger', 'driver'].includes(user.role)) {
     return res.status(404).json({ error: 'User not found' });
   }
-  if (user.pendingProfileUpdate?.status !== 'pending') {
+  const pending = user.pendingProfileUpdate;
+  const hasPendingData = Boolean(
+    pending?.nationalId || pending?.firstName || pending?.lastName || pending?.email || pending?.requestedAt
+  );
+  if (pending?.status !== 'pending' || !hasPendingData) {
     return res.status(409).json({ error: 'No pending profile change is available' });
   }
-
-  const pending = user.pendingProfileUpdate;
   if (decision === 'approve') {
     user.firstName = pending.firstName;
     user.lastName = pending.lastName;
