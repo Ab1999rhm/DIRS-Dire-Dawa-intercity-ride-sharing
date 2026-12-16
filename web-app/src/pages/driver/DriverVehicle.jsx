@@ -6,6 +6,7 @@ import { uploadToCloudinary } from '../../services/cloudinary';
 import { Card, Button, Input, Select } from '../../components/common';
 import { FaCar, FaEdit, FaCheck, FaTimes, FaFileUpload, FaFileImage, FaShieldAlt, FaPlus } from 'react-icons/fa';
 import { useToast } from '../../components/common/Toast';
+import { isValidEthiopianPhoneNumber, normalizeEthiopianPhoneNumber, sanitizeEthiopianPhoneInput } from '../../utils/ethiopianPhone';
 import './Driver.css';
 
 const DRIVER_VEHICLE_ICONS = {
@@ -137,7 +138,7 @@ const DriverVehicle = () => {
       registrationExpiry: item.registrationExpiry ? item.registrationExpiry.split('T')[0] : '',
       ownershipType: item.ownershipType || 'self_owned',
       ownerFullName: item.ownerFullName || '',
-      ownerPhoneNumber: item.ownerPhoneNumber || '',
+      ownerPhoneNumber: normalizeEthiopianPhoneNumber(item.ownerPhoneNumber),
       ownerNationalId: item.ownerNationalId || ''
     });
     setIsEditing(true);
@@ -145,6 +146,13 @@ const DriverVehicle = () => {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
+    if (name === 'ownerPhoneNumber') {
+      setFormData((previous) => ({
+        ...previous,
+        ownerPhoneNumber: sanitizeEthiopianPhoneInput(value)
+      }));
+      return;
+    }
     if (name === 'ownerNationalId') {
       setFormData((previous) => ({ ...previous, ownerNationalId: value.replace(/\D/g, '').slice(0, 16) }));
       return;
@@ -211,8 +219,8 @@ const DriverVehicle = () => {
         setError('Vehicle owner full name is required');
         return;
       }
-      if (!/^(\+251|0)?[97]\d{8}$/.test(formData.ownerPhoneNumber.trim())) {
-        setError('Enter a valid Ethiopian phone number for the vehicle owner');
+      if (!isValidEthiopianPhoneNumber(formData.ownerPhoneNumber)) {
+        setError('Enter a valid 10-digit Ethiopian phone number for the vehicle owner');
         return;
       }
       if (!/^\d{16}$/.test(formData.ownerNationalId.trim())) {
@@ -438,7 +446,10 @@ const DriverVehicle = () => {
                     name="ownerPhoneNumber"
                     value={formData.ownerPhoneNumber}
                     onChange={handleChange}
-                    placeholder="+251911223344"
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    placeholder="0911223344"
                     required
                   />
                   <Input

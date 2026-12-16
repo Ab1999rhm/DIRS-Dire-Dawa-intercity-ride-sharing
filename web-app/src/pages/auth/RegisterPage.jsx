@@ -8,6 +8,7 @@ import { authAPI, documentsAPI, vehiclesAPI } from '../../services/api';
 import { uploadToCloudinary } from '../../services/cloudinary';
 import { DireDawaLogo } from '../../components/common/Backgrounds';
 import { useToast } from '../../components/common/Toast';
+import { isValidEthiopianPhoneNumber, sanitizeEthiopianPhoneInput } from '../../utils/ethiopianPhone';
 import './Auth.css';
 
 const toDateInput = (value) => {
@@ -198,6 +199,11 @@ const RegisterPage = () => {
   };
 
   const handleChange = (e) => {
+    if (e.target.name === 'phoneNumber') {
+      setFormData(previous => ({ ...previous, phoneNumber: sanitizeEthiopianPhoneInput(e.target.value) }));
+      setError('');
+      return;
+    }
     setFormData({ ...formData, [e.target.name]: e.target.value });
     setError('');
   };
@@ -207,7 +213,7 @@ const RegisterPage = () => {
     if (!formData.lastName.trim()) return t('auth.lastName') + ' is required';
     if (!/^\d{16}$/.test(formData.nationalId.trim())) return 'FAN (National ID) number must be exactly 16 digits';
     if (!formData.phoneNumber.trim()) return t('auth.phoneRequired');
-    if (!/^(\+251|0)?[97]\d{8}$/.test(formData.phoneNumber.trim())) return t('auth.validPhoneRequired');
+    if (!isValidEthiopianPhoneNumber(formData.phoneNumber)) return t('auth.validPhoneRequired');
     if (!formData.email.trim()) return t('auth.emailRequired');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) return t('auth.validEmailRequired');
     if (!formData.password) return t('auth.passwordRequired');
@@ -551,8 +557,10 @@ const RegisterPage = () => {
                   <FaPhone className="input-icon" />
                   <input
                     type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
                     name="phoneNumber"
-                    placeholder="+251 9XX XXX XXX"
+                    placeholder="0911223344"
                     value={formData.phoneNumber}
                     onChange={handleChange}
                   />

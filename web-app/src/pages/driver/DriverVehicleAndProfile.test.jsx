@@ -186,6 +186,26 @@ describe('DriverVehicle and DriverProfile updates', () => {
     expect(container.textContent).toContain('9876543210987654');
     expect(container.textContent).toContain('Owner Authorization Letter');
 
+    const editButton = [...container.querySelectorAll('button')]
+      .find(button => button.textContent.trim() === 'common.edit');
+    await act(async () => {
+      editButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+    });
+
+    const ownerPhoneInput = container.querySelector('input[name="ownerPhoneNumber"]');
+    expect(ownerPhoneInput.maxLength).toBe(10);
+    expect(ownerPhoneInput.value).toBe('0911223344');
+
+    await act(async () => {
+      const valueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      valueSetter.call(ownerPhoneInput, '071122334455');
+      ownerPhoneInput.dispatchEvent(new Event('input', { bubbles: true }));
+      ownerPhoneInput.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    expect(ownerPhoneInput.value).toBe('0711223344');
+
     act(() => root.unmount());
     container.remove();
   });
