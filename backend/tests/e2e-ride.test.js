@@ -1713,7 +1713,7 @@ describe('Overdue intercity trips', () => {
       role: 'driver',
       isVerified: true
     });
-    await Driver.create({
+    const overdueDriver = await Driver.create({
       user: overdueDriverUser._id,
       licenseNumber: 'DL-OVERDUE-001',
       licenseExpiry: new Date('2028-12-31'),
@@ -1723,9 +1723,27 @@ describe('Overdue intercity trips', () => {
       verificationStatus: 'approved',
       isAvailable: true
     });
+    const overdueVehicle = await Vehicle.create({
+      driver: overdueDriver._id,
+      vehicleType: 'bus',
+      serviceType: 'intercity',
+      make: 'Test',
+      model: 'Coach',
+      year: 2024,
+      color: 'White',
+      plateNumber: 'OVERDUE-VEHICLE-001',
+      capacity: 4,
+      registrationExpiry: new Date('2030-12-31'),
+      insuranceExpiry: new Date('2030-12-31'),
+      registrationPhoto: 'https://example.com/registration.jpg',
+      insurancePhoto: 'https://example.com/insurance.jpg',
+      vehiclePhoto: 'https://example.com/vehicle.jpg',
+      status: 'active',
+      isActive: true
+    });
     const overdueToken = generateTokens(overdueDriverUser._id).accessToken;
     const trip = await VehicleTrip.create({
-      vehicle: new mongoose.Types.ObjectId(),
+      vehicle: overdueVehicle._id,
       driver: overdueDriverUser._id,
       rideType: 'intercity',
       vehicleType: 'bus',

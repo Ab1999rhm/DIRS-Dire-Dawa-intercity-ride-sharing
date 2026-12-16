@@ -12,20 +12,26 @@ import { useAuth } from '../../context/AuthContext';
 import '../passenger/Passenger.css';
 import './IntercityBooking.css';
 
-const seatLayout = (capacity) => {
-  const seats = [];
-  for (let seatNumber = 1, row = 1; seatNumber <= capacity; row++) {
-    const rowSeats = [];
-    for (let col = 1; col <= 4 && seatNumber <= capacity; col++) {
-      if (col === 3) rowSeats.push(null);
-      else {
-        rowSeats.push(`${row}${String.fromCharCode(64 + col)}`);
-        seatNumber++;
-      }
-    }
-    seats.push(rowSeats);
-  }
-  return seats;
+const seatLayout = (seats = []) => {
+  const rows = new Map();
+  seats.forEach((seat, index) => {
+    const match = /^(\d+)([A-Z])$/i.exec(String(seat.seatId || ''));
+    const rowNumber = Number.isInteger(seat.row) && seat.row > 0
+      ? seat.row
+      : (match ? Number(match[1]) : Math.floor(index / 4) + 1);
+    const columnNumber = Number.isInteger(seat.column) && seat.column > 0
+      ? seat.column
+      : (match ? match[2].toUpperCase().charCodeAt(0) - 64 : (index % 4) + 1);
+    if (!rows.has(rowNumber)) rows.set(rowNumber, new Map());
+    rows.get(rowNumber).set(columnNumber, seat);
+  });
+
+  return [...rows.entries()]
+    .sort(([firstRow], [secondRow]) => firstRow - secondRow)
+    .map(([, rowSeats]) => {
+      const lastColumn = Math.max(...rowSeats.keys());
+      return Array.from({ length: lastColumn }, (_, index) => rowSeats.get(index + 1) || null);
+    });
 };
 
 const formatVehicleType = (vehicleType) => String(vehicleType || 'Vehicle')
@@ -248,7 +254,7 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
   }, [loadBookings]);
 
   const layout = useMemo(
-    () => seatLayout(selectedTrip?.capacity || 16),
+    () => seatLayout(selectedTrip?.seats || []),
     [selectedTrip]
   );
   const displayedBookings = useMemo(
@@ -793,13 +799,13 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
                   <div className="intercity-seat-row" key={rowIndex}>
                     {row.map((seat, seatIndex) => seat ? (
                       <button
-                        key={seat}
-                        disabled={selectedTrip.seats?.some(item => item.seatId === seat && item.status !== 'available')}
-                        onClick={() => toggleSeat(seat)}
-                        className={`btn btn-sm intercity-seat-button ${selectedSeats.includes(seat) ? 'btn-primary' : 'btn-ghost'}`}
-                        aria-pressed={selectedSeats.includes(seat)}
+                        key={seat.seatId}
+                        disabled={seat.status !== 'available'}
+                        onClick={() => toggleSeat(seat.seatId)}
+                        className={`btn btn-sm intercity-seat-button ${selectedSeats.includes(seat.seatId) ? 'btn-primary' : 'btn-ghost'}`}
+                        aria-pressed={selectedSeats.includes(seat.seatId)}
                       >
-                        {seat}
+                        {seat.seatId}
                       </button>
                     ) : <span className="intercity-seat-aisle" key={seatIndex} aria-hidden="true" />)}
                   </div>

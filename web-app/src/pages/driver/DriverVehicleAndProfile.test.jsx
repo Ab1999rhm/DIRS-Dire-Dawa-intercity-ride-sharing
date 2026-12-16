@@ -40,10 +40,15 @@ jest.mock('../../components/common/Toast', () => ({
 jest.mock('../../services/api', () => ({
   vehiclesAPI: {
     getCategories: jest.fn(),
-    getMy: jest.fn()
+    getMy: jest.fn(),
+    getMyAssignments: jest.fn(),
+    requestAssignment: jest.fn(),
+    register: jest.fn(),
+    updateMine: jest.fn()
   },
   documentsAPI: {
-    get: jest.fn()
+    get: jest.fn(),
+    uploadVehicle: jest.fn()
   },
   authAPI: {
     updateProfile: jest.fn()
@@ -60,6 +65,7 @@ describe('DriverVehicle and DriverProfile updates', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     vehiclesAPI.getCategories.mockResolvedValue({ data: { categories: [{ name: 'car', displayName: 'Car', serviceType: 'both', capacity: { passengers: 4 } }] } });
+    vehiclesAPI.getMyAssignments.mockResolvedValue({ data: { assignments: [] } });
     documentsAPI.get.mockResolvedValue({ data: {} });
     paymentsAPI.getBanks.mockResolvedValue({ data: { banks: [] } });
     placesAPI.getAll.mockResolvedValue({ data: { places: [] } });
@@ -92,6 +98,56 @@ describe('DriverVehicle and DriverProfile updates', () => {
     const editButtons = [...container.querySelectorAll('button')].filter(btn => btn.textContent.trim() === 'common.edit');
     expect(editButtons).toHaveLength(2);
     expect(container.textContent).toContain('Pending Admin Approval');
+
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  test('lets a driver request an already registered vehicle without creating a duplicate car', async () => {
+    vehiclesAPI.getMy.mockResolvedValue({ data: { vehicles: [] } });
+    vehiclesAPI.getMyAssignments.mockResolvedValue({ data: { assignments: [] } });
+    vehiclesAPI.requestAssignment.mockResolvedValue({ data: { assignment: { _id: 'assignment-1' } } });
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(<MemoryRouter><DriverVehicle /></MemoryRouter>);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const requestButton = [...container.querySelectorAll('button')]
+      .find(button => button.textContent.includes('Request Existing Vehicle'));
+    await act(async () => {
+      requestButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+    });
+
+    const plateInput = container.querySelector('input[name="plateNumber"]');
+    const valueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+    await act(async () => {
+      valueSetter.call(plateInput, 'AA-12345');
+      plateInput.dispatchEvent(new Event('input', { bubbles: true }));
+      plateInput.dispatchEvent(new Event('change', { bubbles: true }));
+      const ownershipInput = container.querySelector('select[name="ownershipType"]');
+      ownershipInput.value = 'self_owned';
+      ownershipInput.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    const form = [...container.querySelectorAll('form')]
+      .find(node => node.textContent.includes('Submit Assignment Request'));
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(vehiclesAPI.requestAssignment).toHaveBeenCalledWith(expect.objectContaining({
+      plateNumber: 'AA-12345',
+      ownershipType: 'self_owned'
+    }));
 
     act(() => root.unmount());
     container.remove();
@@ -185,6 +241,7 @@ describe('DriverVehicle and DriverProfile updates', () => {
     expect(container.textContent).toContain('Kebede Tesfaye');
     expect(container.textContent).toContain('9876543210987654');
     expect(container.textContent).toContain('Owner Authorization Letter');
+    expect(container.textContent).toContain('Owner Fayda ID document');
 
     const editButton = [...container.querySelectorAll('button')]
       .find(button => button.textContent.trim() === 'common.edit');

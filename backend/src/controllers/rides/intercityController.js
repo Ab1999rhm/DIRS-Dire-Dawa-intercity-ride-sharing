@@ -23,20 +23,10 @@ const {
   findIntercityScheduleConflict,
   getProposedTripEndTime
 } = require('../../services/intercityDriverScheduleService');
-
-function makeSeatLayout(capacity) {
-  const seats = [];
-  const seatsPerRow = 4;
-  let seatNumber = 1;
-  for (let row = 1; seatNumber <= capacity; row++) {
-    for (let col = 1; col <= seatsPerRow && seatNumber <= capacity; col++) {
-      if (col === 3) continue;
-      seats.push({ seatId: `${row}${String.fromCharCode(64 + col)}`, status: 'available' });
-      seatNumber++;
-    }
-  }
-  return seats;
-}
+const {
+  getSeatPosition,
+  makeTripSeatLayout
+} = require('../../services/intercitySeatLayoutService');
 
 function ticketPayloads(booking, trip, passenger) {
   if (!booking?.bookingCode || !trip) return null;
@@ -108,6 +98,12 @@ const getEligibleIntercityVehicle = async (vehicleId) => {
   if (!vehicle || !vehicle.isActive || vehicle.status === 'inactive') {
     throw Object.assign(new Error('Active vehicle not found'), { statusCode: 400 });
   }
+  if (
+    vehicle.ownershipType === 'third_party_owned'
+    && vehicle.ownerVerificationStatus !== 'verified'
+  ) {
+    throw Object.assign(new Error('The vehicle owner must be verified before this vehicle can be used'), { statusCode: 403 });
+  }
   const category = await getVehicleCategory(vehicle.vehicleType);
   if (!supportsRideType(category, 'intercity')) {
     throw Object.assign(new Error('The selected vehicle category is not enabled for intercity trips'), { statusCode: 400 });
@@ -140,6 +136,9 @@ exports.createScheduledTrip = asyncHandler(async (req, res) => {
     return res.status(400).json({ error: 'Destination city is required' });
   }
   const { vehicle: vehicleDoc, category } = await getEligibleIntercityVehicle(vehicle);
+  if (!vehicleDoc.driver) {
+    return res.status(400).json({ error: 'Assign this vehicle to an approved driver before scheduling a trip' });
+  }
   const departure = departureTime ? new Date(departureTime) : new Date(departureDate);
   if (!departureDate && !departureTime || Number.isNaN(departure.getTime())) {
     return res.status(400).json({ error: 'Valid departure date/time is required' });
@@ -205,11 +204,6 @@ exports.createScheduledTrip = asyncHandler(async (req, res) => {
   if (scheduleConflict) {
     return res.status(409).json({ error: 'The selected driver is already assigned to an overlapping trip' });
   }
-  if (!vehicleDoc.driver) {
-    vehicleDoc.driver = approvedDriver._id;
-    await vehicleDoc.save();
-  }
-
   const trip = await VehicleTrip.create({
     vehicle: vehicleDoc._id,
     driver: tripDriver,
@@ -227,7 +221,7 @@ exports.createScheduledTrip = asyncHandler(async (req, res) => {
     baggagePolicy,
     holdDurationMinutes: Math.min(120, Math.max(1, Number(holdDurationMinutes) || 60)),
     capacity: vehicleDoc.capacity,
-    seats: makeSeatLayout(vehicleDoc.capacity),
+    seats: makeTripSeatLayout(vehicleDoc.capacity, vehicleDoc.seatLayout),
     status: 'scheduled'
   });
   res.status(201).json({ trip });
@@ -260,7 +254,7 @@ exports.listScheduledTrips = asyncHandler(async (req, res) => {
     query.departureTime = { $gte: start, $lt: dateRange.end };
   }
   const trips = await VehicleTrip.find(query)
-    .populate('vehicle', 'plateNumber make model year color capacity vehicleType photos vehiclePhoto isActive status')
+    .populate('vehicle', 'plateNumber make model year color capacity vehicleType photos vehiclePhoto isActive status ownershipType ownerVerificationStatus')
     .populate('driver', 'firstName lastName profilePhoto averageRating totalRatings')
     .sort({ departureTime: 1 });
   let visibleTrips = trips;
@@ -275,6 +269,7 @@ exports.listScheduledTrips = asyncHandler(async (req, res) => {
       return vehicle
         && vehicle.isActive !== false
         && vehicle.status !== 'inactive'
+        && (vehicle.ownershipType !== 'third_party_owned' || vehicle.ownerVerificationStatus === 'verified')
         && trip.driver
         && availableSeats > 0;
     });
@@ -343,6 +338,7 @@ exports.listScheduledTrips = asyncHandler(async (req, res) => {
         availableSeats,
         seats: doc.seats.map(seat => ({
           seatId: seat.seatId,
+          ...getSeatPosition(seat),
           status: seat.status === 'reserved' && seat.holdExpiresAt && seat.holdExpiresAt <= now
             ? 'available'
             : seat.status
@@ -378,6 +374,7 @@ exports.listMyBookings = asyncHandler(async (req, res) => {
       if (trip) {
         trip.seats = trip.seats.map(seat => ({
           seatId: seat.seatId,
+          ...getSeatPosition(seat),
           status: seat.status === 'reserved' && seat.holdExpiresAt && seat.holdExpiresAt <= now
             ? 'available'
             : seat.status
@@ -561,11 +558,12 @@ exports.updateScheduledTrip = asyncHandler(async (req, res) => {
     vehicleDoc.driver = approvedDriver._id;
     await vehicleDoc.save();
   }
+  const vehicleChanged = String(trip.vehicle) !== String(vehicleDoc._id);
   trip.vehicle = vehicleDoc._id;
   trip.driver = tripDriver;
   trip.vehicleType = vehicleDoc.vehicleType;
-  if (trip.capacity !== vehicleDoc.capacity) {
-    trip.seats = makeSeatLayout(vehicleDoc.capacity);
+  if (vehicleChanged || trip.capacity !== vehicleDoc.capacity) {
+    trip.seats = makeTripSeatLayout(vehicleDoc.capacity, vehicleDoc.seatLayout);
   }
   trip.capacity = vehicleDoc.capacity;
   trip.farePerSeat = fare.farePerSeat;
@@ -1392,7 +1390,19 @@ exports.startScheduledTrip = asyncHandler(async (req, res) => {
   if (req.user.role === 'driver' && String(trip.driver) !== String(req.user._id)) {
     return res.status(403).json({ error: 'You are not assigned to this trip' });
   }
-  const assignedDriver = await Driver.findOne({ user: trip.driver }).select('currentTrip');
+  const [assignedDriver, vehicle] = await Promise.all([
+    Driver.findOne({ user: trip.driver }).select('_id currentTrip'),
+    Vehicle.findById(trip.vehicle)
+  ]);
+  if (
+    !vehicle
+    || !vehicle.isActive
+    || vehicle.status !== 'active'
+    || String(vehicle.driver || '') !== String(assignedDriver?._id || '')
+    || (vehicle.ownershipType === 'third_party_owned' && vehicle.ownerVerificationStatus !== 'verified')
+  ) {
+    return res.status(403).json({ error: 'The trip vehicle is no longer approved for this driver' });
+  }
   if (assignedDriver?.currentTrip) {
     return res.status(409).json({ error: 'Finish the active ride before starting this scheduled trip' });
   }

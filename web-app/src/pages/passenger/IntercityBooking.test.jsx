@@ -396,4 +396,33 @@ describe('IntercityBooking payment recovery', () => {
     expect(customView.container.textContent).toContain('Cancel & Request Full Refund');
     customView.cleanup();
   });
+
+  test('renders configured seat codes and aisle positions from the trip', async () => {
+    const trip = {
+      _id: 'custom-layout-trip',
+      departureCity: 'Dire Dawa',
+      destinationCity: 'Harar',
+      departureTime: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      capacity: 2,
+      availableSeats: 2,
+      farePerSeat: 300,
+      status: 'scheduled',
+      seats: [
+        { seatId: 'LEFT-01', row: 1, column: 1, status: 'available' },
+        { seatId: 'RIGHT-01', row: 1, column: 3, status: 'available' }
+      ]
+    };
+    const view = await renderBookingPage(null, [trip]);
+    const selectTripButton = [...view.container.querySelectorAll('button')]
+      .find(button => button.getAttribute('aria-label')?.includes('Select seats'));
+
+    await act(async () => {
+      selectTripButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    const seatButtons = [...view.container.querySelectorAll('.intercity-seat-button')];
+    expect(seatButtons.map(button => button.textContent)).toEqual(['LEFT-01', 'RIGHT-01']);
+    expect(view.container.querySelectorAll('.intercity-seat-aisle')).toHaveLength(1);
+    view.cleanup();
+  });
 });

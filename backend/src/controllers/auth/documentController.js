@@ -253,7 +253,9 @@ exports.uploadVehicleDocuments = asyncHandler(async (req, res) => {
       plateNumber: `PENDING-${driver._id}`,
       color: 'Unknown',
       year: new Date().getFullYear(),
-      capacity: 4
+      capacity: 4,
+      status: 'inactive',
+      isActive: false
     });
   }
 
@@ -261,36 +263,30 @@ exports.uploadVehicleDocuments = asyncHandler(async (req, res) => {
     vehiclePhotoUrl,
     registrationPhotoUrl,
     insurancePhotoUrl,
+    ownerNationalIdPhotoUrl,
     authorizationLetterPhotoUrl,
     insuranceExpiry,
     registrationExpiry
   } = req.body;
-  const hasDocumentUpdates = [
-    vehiclePhotoUrl,
-    registrationPhotoUrl,
-    insurancePhotoUrl,
-    authorizationLetterPhotoUrl,
-    insuranceExpiry,
-    registrationExpiry
-  ].some(Boolean);
-
   if (vehiclePhotoUrl) vehicle.vehiclePhoto = vehiclePhotoUrl;
   if (registrationPhotoUrl) vehicle.registrationPhoto = registrationPhotoUrl;
   if (insurancePhotoUrl) vehicle.insurancePhoto = insurancePhotoUrl;
+  if (ownerNationalIdPhotoUrl) vehicle.ownerNationalIdPhoto = ownerNationalIdPhotoUrl;
   if (authorizationLetterPhotoUrl) vehicle.authorizationLetterPhoto = authorizationLetterPhotoUrl;
   if (insuranceExpiry) vehicle.insuranceExpiry = insuranceExpiry;
   if (registrationExpiry) vehicle.registrationExpiry = registrationExpiry;
 
-  if (hasDocumentUpdates && driver.verificationStatus !== 'pending') {
-    requireDriverReverification(driver);
-    await driver.save();
-  }
   const shouldRequeueVehicleApproval = Boolean(
-    authorizationLetterPhotoUrl && vehicle.ownershipType === 'third_party_owned'
+    vehicle.ownershipType === 'third_party_owned'
+    && (registrationPhotoUrl || ownerNationalIdPhotoUrl || authorizationLetterPhotoUrl)
   );
   if (shouldRequeueVehicleApproval) {
     vehicle.status = 'inactive';
     vehicle.isActive = false;
+    vehicle.ownerVerificationStatus = 'pending';
+    vehicle.ownerVerifiedAt = null;
+    vehicle.ownerVerifiedBy = null;
+    vehicle.ownerVerificationNotes = null;
   }
   await vehicle.save();
 

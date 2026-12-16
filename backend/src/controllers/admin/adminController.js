@@ -17,6 +17,56 @@ const Place = require('../../models/Place');
 const { dispatchToContacts } = require('../../services/dispatchService');
 const { getVehicleCategory } = require('../../services/vehicleCategoryService');
 const { cancelIntercityVehicleTrip } = require('../../services/intercityCancellationService');
+const { getVehicleExpiryIssue } = require('../../services/vehicleComplianceService');
+
+const getDriverApprovalError = async (driver) => {
+  const vehicles = await Vehicle.find({
+    driver: driver._id,
+    isActive: true,
+    status: 'active'
+  });
+  const requiredDriverDocuments = [
+    driver.licensePhoto,
+    driver.nationalIdPhoto,
+    driver.documents?.librePhoto?.data,
+    driver.documents?.insurancePhoto?.data,
+    driver.documents?.policeClearancePhoto?.data
+  ];
+  const approvedVehicle = vehicles.find((vehicle) => {
+    const ownerIsVerified = vehicle.ownershipType !== 'third_party_owned'
+      || vehicle.ownerVerificationStatus === 'verified';
+    const vehicleDocuments = [
+      vehicle.vehiclePhoto,
+      vehicle.registrationPhoto || driver.documents?.librePhoto?.data,
+      vehicle.insurancePhoto
+    ];
+    const hasVehicleDetails = vehicle.vehicleType
+      && vehicle.make
+      && vehicle.model
+      && vehicle.year
+      && vehicle.color
+      && vehicle.plateNumber
+      && vehicle.capacity;
+    return ownerIsVerified
+      && !getVehicleExpiryIssue(vehicle)
+      && hasVehicleDetails
+      && !vehicleDocuments.some(document => !document || document === 'pending');
+  });
+  if (!approvedVehicle) {
+    return 'Approve at least one vehicle with current registration and insurance dates, and verify its third-party owner before approving this driver.';
+  }
+
+  if (
+    requiredDriverDocuments.some(document => !document || document === 'pending')
+    || !driver.licenseNumber
+    || driver.licenseNumber.startsWith('PENDING-')
+    || !driver.licenseExpiry
+    || !driver.nationalId
+  ) {
+    return 'Cannot approve a driver until all required driver documents and at least one approved vehicle are available.';
+  }
+  return null;
+};
 
 const buildDateFilter = (startDate, endDate) => {
   const f = {};
@@ -178,7 +228,15 @@ exports.getDashboardStats = asyncHandler(async (req, res) => {
 
   // Get vehicle info for online drivers
   const driverIds = onlineDrivers.map(d => d._id);
-  const vehicles = await Vehicle.find({ driver: { $in: driverIds } });
+  const vehicles = await Vehicle.find({
+    driver: { $in: driverIds },
+    isActive: true,
+    status: 'active',
+    $or: [
+      { ownershipType: { $ne: 'third_party_owned' } },
+      { ownerVerificationStatus: 'verified' }
+    ]
+  });
   const vehicleMap = {};
   vehicles.forEach(v => {
     vehicleMap[v.driver.toString()] = v;
@@ -501,11 +559,32 @@ exports.deleteUnverifiedUsers = asyncHandler(async (req, res) => {
 exports.getPendingDriverVerifications = asyncHandler(async (req, res) => {
   const { page = 1, limit = 20 } = req.query;
 
-  const drivers = await Driver.find({ verificationStatus: { $in: ['pending', 'under_review'] } })
+  const driverRecords = await Driver.find({ verificationStatus: { $in: ['pending', 'under_review'] } })
     .populate('user', 'firstName lastName phoneNumber email profilePhoto nationalId')
     .sort({ createdAt: -1 })
     .skip((page - 1) * limit)
     .limit(parseInt(limit));
+
+  const vehicles = driverRecords.length
+    ? await Vehicle.find({ driver: { $in: driverRecords.map(driver => driver._id) } }).sort({ createdAt: -1 })
+    : [];
+  const vehiclesByDriver = new Map();
+  vehicles.forEach((vehicle) => {
+    const driverId = String(vehicle.driver);
+    const driverVehicles = vehiclesByDriver.get(driverId) || [];
+    driverVehicles.push(vehicle);
+    vehiclesByDriver.set(driverId, driverVehicles);
+  });
+  const drivers = driverRecords.map((driver) => {
+    const driverObj = driver.toObject();
+    driverObj.vehicles = vehiclesByDriver.get(String(driver._id)) || [];
+    driverObj.vehicle = driverObj.vehicles.find(vehicle => (
+      vehicle.isActive
+      && vehicle.status === 'active'
+      && (vehicle.ownershipType !== 'third_party_owned' || vehicle.ownerVerificationStatus === 'verified')
+    )) || driverObj.vehicles[0] || null;
+    return driverObj;
+  });
 
   const total = await Driver.countDocuments({ verificationStatus: { $in: ['pending', 'under_review'] } });
 
@@ -544,8 +623,13 @@ exports.getAllDrivers = asyncHandler(async (req, res) => {
 
   const driverIds = drivers.map(d => d._id);
   const vehicles = await Vehicle.find({ driver: { $in: driverIds } });
-  const vehicleMap = new Map();
-  vehicles.forEach(v => vehicleMap.set(v.driver.toString(), v));
+  const vehiclesByDriver = new Map();
+  vehicles.forEach((vehicle) => {
+    const driverId = vehicle.driver.toString();
+    const driverVehicles = vehiclesByDriver.get(driverId) || [];
+    driverVehicles.push(vehicle);
+    vehiclesByDriver.set(driverId, driverVehicles);
+  });
 
   // Compute real trip stats from Trip collection
   const tripStats = await Trip.aggregate([
@@ -627,23 +711,41 @@ exports.getAllDrivers = asyncHandler(async (req, res) => {
   })));
   const driversWithVehicles = drivers.map(d => {
     const driverObj = d.toObject();
-    const vehicle = vehicleMap.get(d._id.toString());
-    if (vehicle) {
-      driverObj.vehicle = {
-        make: vehicle.make,
-        model: vehicle.model,
-        plateNumber: vehicle.plateNumber,
-        type: vehicle.vehicleType,
-        vehicleType: vehicle.vehicleType,
-        color: vehicle.color,
-        year: vehicle.year,
-        capacity: vehicle.capacity,
-        insuranceExpiry: vehicle.insuranceExpiry,
-        registrationExpiry: vehicle.registrationExpiry,
-        vehiclePhoto: vehicle.vehiclePhoto,
-        registrationPhoto: vehicle.registrationPhoto,
-        insurancePhoto: vehicle.insurancePhoto,
-      };
+    const driverVehicles = vehiclesByDriver.get(d._id.toString()) || [];
+    driverObj.vehicles = driverVehicles.map(vehicle => ({
+      _id: vehicle._id,
+      make: vehicle.make,
+      model: vehicle.model,
+      plateNumber: vehicle.plateNumber,
+      type: vehicle.vehicleType,
+      vehicleType: vehicle.vehicleType,
+      color: vehicle.color,
+      year: vehicle.year,
+      capacity: vehicle.capacity,
+      serviceType: vehicle.serviceType,
+      insuranceExpiry: vehicle.insuranceExpiry,
+      registrationExpiry: vehicle.registrationExpiry,
+      vehiclePhoto: vehicle.vehiclePhoto,
+      registrationPhoto: vehicle.registrationPhoto,
+      insurancePhoto: vehicle.insurancePhoto,
+      authorizationLetterPhoto: vehicle.authorizationLetterPhoto,
+      ownershipType: vehicle.ownershipType,
+      ownerFullName: vehicle.ownerFullName,
+      ownerPhoneNumber: vehicle.ownerPhoneNumber,
+      ownerNationalId: vehicle.ownerNationalId,
+      ownerNationalIdPhoto: vehicle.ownerNationalIdPhoto,
+      ownerVerificationStatus: vehicle.ownerVerificationStatus,
+      status: vehicle.status,
+      isActive: vehicle.isActive
+    }));
+    const primaryVehicle = driverVehicles.find(vehicle => (
+      vehicle.isActive
+      && vehicle.status === 'active'
+      && (vehicle.ownershipType !== 'third_party_owned' || vehicle.ownerVerificationStatus === 'verified')
+    ))
+      || driverVehicles[0];
+    if (primaryVehicle) {
+      driverObj.vehicle = driverObj.vehicles.find(vehicle => String(vehicle._id) === String(primaryVehicle._id));
     }
 
     // Override with real trip stats
@@ -725,35 +827,8 @@ exports.verifyDriver = asyncHandler(async (req, res) => {
   }
 
   if (action === 'approve') {
-    const vehicle = await Vehicle.findOne({ driver: driver._id, isActive: true });
-    const requiredDocuments = [
-      driver.licensePhoto,
-      driver.nationalIdPhoto,
-      driver.documents?.librePhoto?.data,
-      driver.documents?.insurancePhoto?.data,
-      driver.documents?.policeClearancePhoto?.data,
-      vehicle?.vehiclePhoto,
-      vehicle?.registrationPhoto,
-      vehicle?.insurancePhoto
-    ];
-    const hasMissingVehicleDetails = !vehicle
-      || !vehicle.vehicleType
-      || !vehicle.make
-      || !vehicle.model
-      || !vehicle.year
-      || !vehicle.color
-      || !vehicle.plateNumber
-      || !vehicle.capacity;
-    if (
-      requiredDocuments.some(document => !document || document === 'pending')
-      || !driver.licenseNumber
-      || driver.licenseNumber.startsWith('PENDING-')
-      || !driver.licenseExpiry
-      || !driver.nationalId
-      || hasMissingVehicleDetails
-    ) {
-      return res.status(400).json({ error: 'Cannot approve a driver until all required documents and vehicle details are submitted.' });
-    }
+    const approvalError = await getDriverApprovalError(driver);
+    if (approvalError) return res.status(400).json({ error: approvalError });
 
     driver.verificationStatus = 'approved';
     driver.verifiedAt = new Date();
@@ -1203,8 +1278,14 @@ exports.getDriverDocuments = asyncHandler(async (req, res) => {
 });
 
 exports.approveDriverDirect = asyncHandler(async (req, res) => {
-  const driver = await Driver.findByIdAndUpdate(req.params.driverId, { verificationStatus: 'approved', verifiedAt: new Date() }, { new: true });
+  const driver = await Driver.findById(req.params.driverId);
   if (!driver) return res.status(404).json({ message: 'Driver not found' });
+  const approvalError = await getDriverApprovalError(driver);
+  if (approvalError) return res.status(400).json({ error: approvalError });
+  driver.verificationStatus = 'approved';
+  driver.verifiedAt = new Date();
+  driver.verifiedBy = req.user._id;
+  await driver.save();
   res.json({ message: 'Driver approved', driver });
 });
 
@@ -1867,9 +1948,14 @@ exports.getActiveDriversLocations = asyncHandler(async (req, res) => {
   });
   
   const driverIds = drivers.map(d => d._id);
-  const vehicles = await Vehicle.find({ 
+  const vehicles = await Vehicle.find({
     driver: { $in: driverIds },
-    isActive: true 
+    isActive: true,
+    status: 'active',
+    $or: [
+      { ownershipType: { $ne: 'third_party_owned' } },
+      { ownerVerificationStatus: 'verified' }
+    ]
   });
   
   const vehicleMap = new Map();
@@ -2140,13 +2226,24 @@ exports.reassignDriver = asyncHandler(async (req, res) => {
     return res.status(409).json({ error: 'Selected driver is currently busy on another trip' });
   }
 
-  const newVehicle = await Vehicle.findOne({ driver: newDriver._id, isActive: true });
+  const newVehicle = await Vehicle.findOne({
+    driver: newDriver._id,
+    isActive: true,
+    status: 'active',
+    $or: [
+      { ownershipType: { $ne: 'third_party_owned' } },
+      { ownerVerificationStatus: 'verified' }
+    ]
+  });
+  if (!newVehicle) {
+    return res.status(400).json({ error: 'The new driver must have an approved vehicle with verified ownership' });
+  }
   const oldDriverId = trip.driver;
   const oldDriver = oldDriverId ? await Driver.findById(oldDriverId).select('user') : null;
 
   // Update trip with new driver and reset arrival tracking
   trip.driver = newDriverId;
-  if (newVehicle) trip.vehicle = newVehicle._id;
+  trip.vehicle = newVehicle._id;
   trip.acceptedAt = new Date();
   trip.estimatedArrivalAt = new Date(Date.now() + 10 * 60_000);
   trip.lateWarningSentAt = null;
@@ -2155,7 +2252,7 @@ exports.reassignDriver = asyncHandler(async (req, res) => {
   if (trip.rideRequest) {
     await RideRequest.findByIdAndUpdate(trip.rideRequest, {
       driver: newDriverId,
-      ...(newVehicle ? { vehicle: newVehicle._id } : {})
+      vehicle: newVehicle._id
     });
   }
 
@@ -2978,17 +3075,17 @@ exports.updateDriverSafetyChecks = asyncHandler(async (req, res) => {
 exports.approveDriverVerification = asyncHandler(async (req, res) => {
   const { driverId } = req.params;
   const { notes } = req.body;
-  
-  const driver = await Driver.findByIdAndUpdate(
-    driverId,
-    {
-      verificationStatus: 'approved',
-      verificationNotes: notes,
-      verifiedAt: new Date()
-    },
-    { new: true }
-  );
-  
+  const driver = await Driver.findById(driverId);
+  if (!driver) return res.status(404).json({ error: 'Driver not found' });
+  const approvalError = await getDriverApprovalError(driver);
+  if (approvalError) return res.status(400).json({ error: approvalError });
+
+  driver.verificationStatus = 'approved';
+  driver.verificationNotes = notes;
+  driver.verifiedAt = new Date();
+  driver.verifiedBy = req.user._id;
+  await driver.save();
+
   await createNotification(driver.user, 'verification_approved', 'Verification Approved',
     'Your driver verification has been approved. You can now start accepting rides.');
   

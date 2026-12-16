@@ -40,20 +40,24 @@ const getDriverDocs = (driver) => {
 };
 
 const hasRequiredDriverDocuments = (driver) => {
-  const vehicle = driver.vehicle;
+  const vehicles = driver.vehicles?.length ? driver.vehicles : [driver.vehicle].filter(Boolean);
+  const hasApprovedVehicle = vehicles.some(vehicle => (
+    vehicle.isActive
+    && vehicle.status === 'active'
+    && (vehicle.ownershipType !== 'third_party_owned' || vehicle.ownerVerificationStatus === 'verified')
+    && vehicle.make
+    && vehicle.model
+    && vehicle.year
+    && vehicle.color
+    && vehicle.plateNumber
+    && vehicle.capacity
+    && (vehicle.vehicleType || vehicle.type)
+  ));
   return getDriverDocs(driver).every(doc => doc.url)
     && Boolean(driver.licenseNumber && !driver.licenseNumber.startsWith('PENDING-'))
     && Boolean(driver.licenseExpiry)
     && Boolean(driver.nationalId || driver.user?.nationalId)
-    && Boolean(
-      vehicle?.make
-      && vehicle.model
-      && vehicle.year
-      && vehicle.color
-      && vehicle.plateNumber
-      && vehicle.capacity
-      && (vehicle.vehicleType || vehicle.type)
-    );
+    && hasApprovedVehicle;
 };
 
 const AdminDrivers = () => {
@@ -118,7 +122,7 @@ const AdminDrivers = () => {
       toast.success(`Driver ${action === 'approve' ? 'approved ✅' : `rejected — "${reason}"`}`);
       setInspectDriver(null);
     } catch (err) {
-      toast.error(err.response?.data?.message || `Failed to ${action} driver`);
+      toast.error(err.response?.data?.error || err.response?.data?.message || `Failed to ${action} driver`);
     } finally {
       setSubmitting(false);
     }

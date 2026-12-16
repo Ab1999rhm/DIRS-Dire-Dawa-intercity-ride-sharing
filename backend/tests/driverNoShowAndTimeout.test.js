@@ -1021,7 +1021,12 @@ describe('Driver no-show, late arrival, and timeout handling', () => {
         year: 2021,
         color: 'Silver',
         plateNumber: 'ET-NEW-777',
-        capacity: 4
+        capacity: 4,
+        registrationExpiry: '2030-12-31',
+        insuranceExpiry: '2030-12-31',
+        registrationPhotoUrl: 'https://example.com/new-car-registration.jpg',
+        vehiclePhotoUrl: 'https://example.com/new-car.jpg',
+        insurancePhotoUrl: 'https://example.com/new-car-insurance.jpg'
       });
     expect(addCarRes.statusCode).toBe(201);
     expect(addCarRes.body.vehicle.status).toBe('inactive');
@@ -1099,7 +1104,10 @@ describe('Driver no-show, late arrival, and timeout handling', () => {
         ownershipType: 'third_party_owned',
         ownerFullName: 'Kebede Tesfaye',
         ownerPhoneNumber: '+251911223344',
-        ownerNationalId: '9876543210987654'
+        ownerNationalId: '9876543210987654',
+        insuranceExpiry: '2030-12-31',
+        vehiclePhotoUrl: 'https://example.com/third-party-car.jpg',
+        insurancePhotoUrl: 'https://example.com/third-party-insurance.jpg'
       });
     expect(createRes.statusCode).toBe(201);
     expect(createRes.body.vehicle.ownershipType).toBe('third_party_owned');
@@ -1120,10 +1128,18 @@ describe('Driver no-show, late arrival, and timeout handling', () => {
       .set('Authorization', `Bearer ${driverToken}`)
       .send({
         registrationPhotoUrl: 'https://example.com/libre.jpg',
+        registrationExpiry: '2030-12-31',
+        ownerNationalIdPhotoUrl: 'https://example.com/owner-id.jpg',
         authorizationLetterPhotoUrl: 'https://example.com/auth-letter.jpg'
       });
     expect(docRes.statusCode).toBe(200);
     expect(docRes.body.vehicle.authorizationLetterPhoto).toBe('https://example.com/auth-letter.jpg');
+
+    const verifyOwnerRes = await request(app)
+      .put(`/api/vehicles/admin/${vehicleId}/owner-verification`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ action: 'verify' });
+    expect(verifyOwnerRes.statusCode).toBe(200);
 
     // Admin can now approve/activate the vehicle
     const approveRes = await request(app)

@@ -54,6 +54,14 @@ const vehicleSchema = new mongoose.Schema({
     min: 1,
     max: 30
   },
+  seatLayout: {
+    type: [{
+      seatId: { type: String, required: true, trim: true },
+      row: { type: Number, required: true, min: 1, max: 30 },
+      column: { type: Number, required: true, min: 1, max: 9 }
+    }],
+    default: []
+  },
   serviceType: {
     type: String,
     enum: ['intra_city', 'intercity', 'both'],
@@ -85,7 +93,31 @@ const vehicleSchema = new mongoose.Schema({
     trim: true,
     default: null
   },
+  ownerNationalIdPhoto: {
+    type: String,
+    default: null
+  },
   authorizationLetterPhoto: {
+    type: String,
+    default: null
+  },
+  ownerVerificationStatus: {
+    type: String,
+    enum: ['not_required', 'pending', 'verified', 'rejected'],
+    default: function () {
+      return this.ownershipType === 'third_party_owned' ? 'pending' : 'not_required';
+    }
+  },
+  ownerVerifiedAt: {
+    type: Date,
+    default: null
+  },
+  ownerVerifiedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
+  },
+  ownerVerificationNotes: {
     type: String,
     default: null
   },

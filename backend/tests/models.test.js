@@ -3,6 +3,7 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 const User = require('../src/models/User');
 const Driver = require('../src/models/Driver');
 const Vehicle = require('../src/models/Vehicle');
+const VehicleAssignment = require('../src/models/VehicleAssignment');
 const RideRequest = require('../src/models/RideRequest');
 const Trip = require('../src/models/Trip');
 const Payment = require('../src/models/Payment');
@@ -87,6 +88,60 @@ describe('Database Models', () => {
       const savedVehicle = await vehicle.save();
       expect(savedVehicle._id).toBeDefined();
       expect(savedVehicle.make).toEqual('Toyota');
+    });
+
+    it('requires owner verification for third-party vehicles and skips it for self-owned vehicles', () => {
+      const thirdPartyVehicle = new Vehicle({
+        ownershipType: 'third_party_owned',
+        vehicleType: 'car',
+        make: 'Toyota',
+        model: 'Corolla',
+        year: 2020,
+        color: 'White',
+        plateNumber: 'TP-OWNER-1',
+        capacity: 4
+      });
+      const selfOwnedVehicle = new Vehicle({
+        ownershipType: 'self_owned',
+        vehicleType: 'car',
+        make: 'Toyota',
+        model: 'Corolla',
+        year: 2020,
+        color: 'White',
+        plateNumber: 'SELF-OWNER-1',
+        capacity: 4
+      });
+
+      expect(thirdPartyVehicle.ownerVerificationStatus).toBe('pending');
+      expect(selfOwnedVehicle.ownerVerificationStatus).toBe('not_required');
+    });
+
+    it('stores vehicle assignment review and history states', async () => {
+      const assignment = new VehicleAssignment({
+        vehicle: new mongoose.Types.ObjectId(),
+        driver: driverId,
+        previousDriver: new mongoose.Types.ObjectId(),
+        ownershipType: 'third_party_owned',
+        status: 'pending_owner_review'
+      });
+
+      await expect(assignment.validate()).resolves.toBeUndefined();
+      expect(assignment.status).toBe('pending_owner_review');
+    });
+
+    it('allows only one pending assignment request per vehicle', async () => {
+      await VehicleAssignment.init();
+      const vehicleId = new mongoose.Types.ObjectId();
+      const assignment = {
+        vehicle: vehicleId,
+        pendingVehicle: vehicleId,
+        driver: driverId,
+        ownershipType: 'self_owned',
+        status: 'pending_admin_review'
+      };
+
+      await VehicleAssignment.create(assignment);
+      await expect(VehicleAssignment.create(assignment)).rejects.toMatchObject({ code: 11000 });
     });
   });
 

@@ -1,5 +1,5 @@
-const mongoose = require('mongoose');
 const Vehicle = require('../../models/Vehicle');
+const VehicleAssignment = require('../../models/VehicleAssignment');
 const Driver = require('../../models/Driver');
 const User = require('../../models/User');
 const Trip = require('../../models/Trip');
@@ -7,12 +7,23 @@ const RideRequest = require('../../models/RideRequest');
 const VehicleTrip = require('../../models/VehicleTrip');
 const { getVehicleCategories, getVehicleCategory } = require('../../services/vehicleCategoryService');
 const { createNotification } = require('../../services/notificationService');
+const { getVehicleExpiryIssue } = require('../../services/vehicleComplianceService');
+const { normalizeVehicleSeatLayout } = require('../../services/intercitySeatLayoutService');
 const { getIO, isInitialized } = require('../../sockets/socketManager');
 const logger = require('../../config/logger');
 const { asyncHandler } = require('../../middleware/errorHandler');
 
 const ETHIOPIAN_PHONE_REGEX = /^(\+251|0)?[97]\d{8}$/;
 const FAYDA_ID_REGEX = /^\d{16}$/;
+const dateValueChanged = (nextValue, currentValue) => {
+  if (nextValue === undefined) return false;
+  if (!nextValue || !currentValue) return Boolean(nextValue) !== Boolean(currentValue);
+  const nextDate = new Date(nextValue);
+  const currentDate = new Date(currentValue);
+  return Number.isNaN(nextDate.getTime())
+    || Number.isNaN(currentDate.getTime())
+    || nextDate.getTime() !== currentDate.getTime();
+};
 
 const normalizeVehicleOwnership = (payload = {}, existingVehicle = null) => {
   const rawType = payload.ownershipType !== undefined
@@ -30,6 +41,7 @@ const normalizeVehicleOwnership = (payload = {}, existingVehicle = null) => {
       ownerFullName: null,
       ownerPhoneNumber: null,
       ownerNationalId: null,
+      ownerNationalIdPhoto: null,
       authorizationLetterPhoto: null
     };
   }
@@ -43,6 +55,11 @@ const normalizeVehicleOwnership = (payload = {}, existingVehicle = null) => {
   const ownerNationalId = String(
     payload.ownerNationalId !== undefined ? payload.ownerNationalId : (existingVehicle?.ownerNationalId || '')
   ).replace(/\s+/g, '');
+  const ownerNationalIdPhoto = (
+    payload.ownerNationalIdPhotoUrl
+    || payload.ownerNationalIdPhoto
+    || (existingVehicle?.ownerNationalIdPhoto || null)
+  );
   const authorizationLetterPhoto = (
     payload.authorizationLetterPhotoUrl
     || (payload.authorizationLetterPhoto !== undefined
@@ -66,8 +83,40 @@ const normalizeVehicleOwnership = (payload = {}, existingVehicle = null) => {
     ownerFullName,
     ownerPhoneNumber,
     ownerNationalId,
+    ownerNationalIdPhoto,
     authorizationLetterPhoto
   };
+};
+
+const hasVehicleTripConflict = async (vehicleId) => {
+  const [trip, vehicleTrip] = await Promise.all([
+    Trip.exists({
+      vehicle: vehicleId,
+      status: { $in: ['driver_arriving', 'driver_arrived', 'in_progress'] }
+    }),
+    VehicleTrip.exists({
+      vehicle: vehicleId,
+      $or: [
+        { status: { $in: ['boarding', 'in_progress'] } },
+        { status: 'scheduled', departureTime: { $gte: new Date() } }
+      ]
+    })
+  ]);
+  return Boolean(trip || vehicleTrip);
+};
+
+const getAssignmentOwnerDetails = (payload = {}) => {
+  const ownership = normalizeVehicleOwnership(payload);
+  if (ownership.error) return ownership;
+  if (ownership.ownershipType === 'third_party_owned') {
+    if (!ownership.ownerNationalIdPhoto) {
+      return { error: "Upload the vehicle owner's Fayda ID document before requesting this vehicle" };
+    }
+    if (!ownership.authorizationLetterPhoto) {
+      return { error: "Upload the owner's signed authorization for this driver and vehicle" };
+    }
+  }
+  return ownership;
 };
 
 const getCompatibleVehicleSettings = async ({ vehicleType, serviceType, capacity }) => {
@@ -175,6 +224,7 @@ exports.registerVehicle = asyncHandler(async (req, res) => {
     vehiclePhoto: vehiclePhotoUrl || req.files?.vehiclePhoto?.[0]?.path,
     insurancePhoto: insurancePhotoUrl || req.files?.insurancePhoto?.[0]?.path,
     ...ownership,
+    ownerVerificationStatus: ownership.ownershipType === 'third_party_owned' ? 'pending' : 'not_required',
     status: 'inactive',
     isActive: false
   });
@@ -237,14 +287,23 @@ exports.updateVehicle = asyncHandler(async (req, res) => {
     || ownership.ownerFullName !== (vehicle.ownerFullName || null)
     || ownership.ownerPhoneNumber !== (vehicle.ownerPhoneNumber || null)
     || ownership.ownerNationalId !== (vehicle.ownerNationalId || null)
+    || ownership.ownerNationalIdPhoto !== (vehicle.ownerNationalIdPhoto || null)
     || ownership.authorizationLetterPhoto !== (vehicle.authorizationLetterPhoto || null)
   );
   const effectiveRegistrationPhoto = registrationPhotoUrl || vehicle.registrationPhoto || driver?.documents?.librePhoto?.data;
   const missingThirdPartyDocs = ownership.ownershipType === 'third_party_owned'
     && (!effectiveRegistrationPhoto || !ownership.authorizationLetterPhoto);
+  const complianceDataChanged = (
+    dateValueChanged(registrationExpiry, vehicle.registrationExpiry)
+    || dateValueChanged(insuranceExpiry, vehicle.insuranceExpiry)
+    || (registrationPhotoUrl && registrationPhotoUrl !== vehicle.registrationPhoto)
+    || (vehiclePhotoUrl && vehiclePhotoUrl !== vehicle.vehiclePhoto)
+    || (insurancePhotoUrl && insurancePhotoUrl !== vehicle.insurancePhoto)
+  );
   const needsAdminReapproval = (
-    (ownershipChanged && ownership.ownershipType === 'third_party_owned')
+    ownershipChanged
     || missingThirdPartyDocs
+    || complianceDataChanged
   );
 
   Object.assign(vehicle, {
@@ -264,6 +323,19 @@ exports.updateVehicle = asyncHandler(async (req, res) => {
   if (vehiclePhotoUrl) vehicle.vehiclePhoto = vehiclePhotoUrl;
   if (insurancePhotoUrl) vehicle.insurancePhoto = insurancePhotoUrl;
   if (needsAdminReapproval) {
+    vehicle.status = 'inactive';
+    vehicle.isActive = false;
+  }
+  if (ownership.ownershipType === 'self_owned') {
+    vehicle.ownerVerificationStatus = 'not_required';
+    vehicle.ownerVerifiedAt = null;
+    vehicle.ownerVerifiedBy = null;
+    vehicle.ownerVerificationNotes = null;
+  } else if (ownershipChanged) {
+    vehicle.ownerVerificationStatus = 'pending';
+    vehicle.ownerVerifiedAt = null;
+    vehicle.ownerVerifiedBy = null;
+    vehicle.ownerVerificationNotes = null;
     vehicle.status = 'inactive';
     vehicle.isActive = false;
   }
@@ -290,7 +362,12 @@ exports.getVehicleById = asyncHandler(async (req, res) => {
     return res.status(404).json({ error: 'Vehicle not found' });
   }
 
-  res.json({ vehicle });
+  const vehicleResponse = vehicle.toObject();
+  if (req.user.role !== 'admin') {
+    delete vehicleResponse.ownerNationalId;
+    delete vehicleResponse.ownerNationalIdPhoto;
+  }
+  res.json({ vehicle: vehicleResponse });
 });
 
 exports.adminListVehicles = asyncHandler(async (req, res) => {
@@ -305,8 +382,288 @@ exports.adminListVehicles = asyncHandler(async (req, res) => {
       select: 'user verificationStatus nationalId documents',
       populate: { path: 'user', select: 'firstName lastName phoneNumber' }
     })
+    .populate('ownerVerifiedBy', 'firstName lastName')
     .sort({ createdAt: -1 });
   res.json({ vehicles });
+});
+
+exports.getMyVehicleAssignments = asyncHandler(async (req, res) => {
+  const driver = await Driver.findOne({ user: req.user._id }).select('_id');
+  if (!driver) return res.status(404).json({ error: 'Driver profile not found' });
+
+  const assignments = await VehicleAssignment.find({ driver: driver._id })
+    .select('vehicle driver previousDriver status assignedAt endedAt createdAt rejectionReason')
+    .populate('vehicle', 'make model plateNumber vehicleType')
+    .populate('previousDriver', 'user')
+    .sort({ createdAt: -1 });
+  res.json({ assignments });
+});
+
+exports.requestVehicleAssignment = asyncHandler(async (req, res) => {
+  const driver = await Driver.findOne({ user: req.user._id });
+  if (!driver) return res.status(404).json({ error: 'Driver profile not found' });
+  if (driver.isSuspended || driver.isBanned) {
+    return res.status(403).json({ error: 'Suspended or banned drivers cannot request vehicle assignments' });
+  }
+
+  const plateNumber = String(req.body.plateNumber || '').trim();
+  if (!plateNumber) return res.status(400).json({ error: 'Enter the vehicle plate number' });
+  const escapedPlateNumber = plateNumber.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const vehicle = await Vehicle.findOne({ plateNumber: new RegExp(`^${escapedPlateNumber}$`, 'i') });
+  if (!vehicle) return res.status(404).json({ error: 'No registered vehicle matches that plate number' });
+  if (!vehicle.isActive || vehicle.status !== 'active') {
+    return res.status(409).json({ error: 'This vehicle is not approved and active for assignment requests' });
+  }
+  if (
+    vehicle.ownershipType === 'third_party_owned'
+    && vehicle.ownerVerificationStatus !== 'verified'
+  ) {
+    return res.status(409).json({ error: 'The current vehicle owner must be verified before requesting reassignment' });
+  }
+  if (String(vehicle.driver || '') === String(driver._id)) {
+    return res.status(409).json({ error: 'This vehicle is already assigned to your driver profile' });
+  }
+
+  const hasPendingAssignment = await VehicleAssignment.exists({
+    vehicle: vehicle._id,
+    status: { $in: ['pending_owner_review', 'pending_admin_review'] }
+  });
+  if (hasPendingAssignment) {
+    return res.status(409).json({ error: 'This vehicle already has an assignment request awaiting review' });
+  }
+  if (await hasVehicleTripConflict(vehicle._id)) {
+    return res.status(409).json({ error: 'This vehicle cannot be reassigned while it has active or scheduled trips' });
+  }
+
+  const ownership = getAssignmentOwnerDetails(req.body);
+  if (ownership.error) return res.status(400).json({ error: ownership.error });
+  let assignment;
+  try {
+    assignment = await VehicleAssignment.create({
+      vehicle: vehicle._id,
+      pendingVehicle: vehicle._id,
+      driver: driver._id,
+      previousDriver: vehicle.driver || null,
+      ...ownership,
+      status: ownership.ownershipType === 'third_party_owned'
+        ? 'pending_owner_review'
+        : 'pending_admin_review'
+    });
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({ error: 'This vehicle already has an assignment request awaiting review' });
+    }
+    throw error;
+  }
+
+  const admins = await User.find({ role: 'admin' }).select('_id').lean();
+  await Promise.all(admins.map((admin) => createNotification(
+    admin._id,
+    'vehicle_assignment_pending',
+    'Vehicle assignment request',
+    `A driver requested assignment to vehicle ${vehicle.plateNumber}.`,
+    { assignmentId: assignment._id, vehicleId: vehicle._id, driverId: driver._id }
+  )));
+
+  res.status(201).json({ assignment });
+});
+
+exports.adminListVehicleAssignments = asyncHandler(async (req, res) => {
+  const filter = {};
+  if (req.query.status) filter.status = req.query.status;
+  const assignments = await VehicleAssignment.find(filter)
+    .populate({
+      path: 'vehicle',
+      select: 'make model year color plateNumber vehicleType serviceType capacity ownershipType ownerFullName ownerPhoneNumber ownerNationalId ownerNationalIdPhoto authorizationLetterPhoto registrationExpiry registrationPhoto insuranceExpiry insurancePhoto vehiclePhoto status isActive driver',
+      populate: {
+        path: 'driver',
+        select: 'user verificationStatus documents',
+        populate: { path: 'user', select: 'firstName lastName phoneNumber' }
+      }
+    })
+    .populate({
+      path: 'driver',
+      select: 'user verificationStatus nationalId nationalIdPhoto',
+      populate: { path: 'user', select: 'firstName lastName phoneNumber' }
+    })
+    .populate({
+      path: 'previousDriver',
+      select: 'user verificationStatus',
+      populate: { path: 'user', select: 'firstName lastName phoneNumber' }
+    })
+    .populate('ownerVerifiedBy reviewedBy', 'firstName lastName')
+    .sort({ createdAt: -1 });
+  res.json({ assignments });
+});
+
+exports.reviewVehicleOwner = asyncHandler(async (req, res) => {
+  const { action, reason } = req.body;
+  const vehicle = await Vehicle.findById(req.params.id);
+  if (!vehicle) return res.status(404).json({ error: 'Vehicle not found' });
+  if (vehicle.ownershipType !== 'third_party_owned') {
+    return res.status(400).json({ error: 'Owner verification only applies to third-party vehicles' });
+  }
+
+  if (action === 'verify') {
+    const assignedDriver = vehicle.driver
+      ? await Driver.findById(vehicle.driver).select('documents').lean()
+      : null;
+    const hasRegistration = Boolean(vehicle.registrationPhoto || assignedDriver?.documents?.librePhoto?.data);
+    if (
+      !vehicle.ownerFullName
+      || !vehicle.ownerPhoneNumber
+      || !vehicle.ownerNationalId
+      || !vehicle.ownerNationalIdPhoto
+      || !vehicle.authorizationLetterPhoto
+      || !hasRegistration
+    ) {
+      return res.status(400).json({
+        error: 'Owner ID, registration, and signed authorization documents must be uploaded before owner verification'
+      });
+    }
+    vehicle.ownerVerificationStatus = 'verified';
+    vehicle.ownerVerifiedAt = new Date();
+    vehicle.ownerVerifiedBy = req.user._id;
+    vehicle.ownerVerificationNotes = reason || null;
+  } else if (action === 'reject') {
+    if (!String(reason || '').trim()) {
+      return res.status(400).json({ error: 'Provide a reason for rejecting owner verification' });
+    }
+    vehicle.ownerVerificationStatus = 'rejected';
+    vehicle.ownerVerifiedAt = null;
+    vehicle.ownerVerifiedBy = req.user._id;
+    vehicle.ownerVerificationNotes = String(reason).trim();
+    vehicle.status = 'inactive';
+    vehicle.isActive = false;
+  } else {
+    return res.status(400).json({ error: 'Choose verify or reject for owner review' });
+  }
+
+  await vehicle.save();
+  res.json({ message: action === 'verify' ? 'Vehicle owner verified' : 'Vehicle owner verification rejected', vehicle });
+});
+
+exports.reviewVehicleAssignment = asyncHandler(async (req, res) => {
+  const { action, reason } = req.body;
+  const assignment = await VehicleAssignment.findById(req.params.assignmentId);
+  if (!assignment) return res.status(404).json({ error: 'Vehicle assignment request not found' });
+  const vehicle = await Vehicle.findById(assignment.vehicle);
+  if (!vehicle) return res.status(404).json({ error: 'Vehicle not found' });
+
+  if (action === 'verify_owner') {
+    if (assignment.status !== 'pending_owner_review') {
+      return res.status(409).json({ error: 'This assignment is not awaiting owner verification' });
+    }
+    const currentDriver = vehicle.driver
+      ? await Driver.findById(vehicle.driver).select('documents').lean()
+      : null;
+    const hasRegistrationDocument = Boolean(
+      vehicle.registrationPhoto || currentDriver?.documents?.librePhoto?.data
+    );
+    if (
+      !assignment.ownerFullName
+      || !assignment.ownerPhoneNumber
+      || !assignment.ownerNationalId
+      || !assignment.ownerNationalIdPhoto
+      || !assignment.authorizationLetterPhoto
+      || !hasRegistrationDocument
+    ) {
+      return res.status(400).json({ error: 'Owner identity, registration (Libre), and signed authorization documents are required' });
+    }
+    assignment.ownerVerifiedAt = new Date();
+    assignment.ownerVerifiedBy = req.user._id;
+    assignment.status = 'pending_admin_review';
+  } else if (action === 'reject') {
+    if (!['pending_owner_review', 'pending_admin_review'].includes(assignment.status)) {
+      return res.status(409).json({ error: 'This assignment is no longer awaiting review' });
+    }
+    if (!String(reason || '').trim()) {
+      return res.status(400).json({ error: 'Provide a reason for rejecting this assignment' });
+    }
+    assignment.status = 'rejected';
+    assignment.pendingVehicle = undefined;
+    assignment.rejectionReason = String(reason).trim();
+    assignment.reviewedBy = req.user._id;
+    assignment.reviewedAt = new Date();
+  } else if (action === 'approve') {
+    if (assignment.status !== 'pending_admin_review') {
+      return res.status(409).json({ error: 'Verify the owner before approving this assignment' });
+    }
+    if (
+      assignment.ownershipType === 'third_party_owned'
+      && (!assignment.ownerVerifiedAt || !assignment.ownerVerifiedBy)
+    ) {
+      return res.status(409).json({ error: 'The third-party owner must be verified before assignment approval' });
+    }
+    if (String(vehicle.driver || '') !== String(assignment.previousDriver || '')) {
+      return res.status(409).json({ error: 'The vehicle assignment changed while this request was pending; refresh and review again' });
+    }
+    if (!vehicle.isActive || vehicle.status !== 'active') {
+      return res.status(409).json({ error: 'The vehicle is no longer approved and active; review the vehicle before assigning it' });
+    }
+    const expiryIssue = getVehicleExpiryIssue(vehicle);
+    if (expiryIssue) return res.status(409).json({ error: expiryIssue });
+    const currentDriver = vehicle.driver
+      ? await Driver.findById(vehicle.driver).select('documents').lean()
+      : null;
+    const hasRegistrationDocument = Boolean(
+      vehicle.registrationPhoto || currentDriver?.documents?.librePhoto?.data
+    );
+    if (!vehicle.vehiclePhoto || !hasRegistrationDocument || !vehicle.insurancePhoto) {
+      return res.status(409).json({
+        error: 'Vehicle photo, registration (Libre), and insurance documents are required before reassignment'
+      });
+    }
+    if (await hasVehicleTripConflict(vehicle._id)) {
+      return res.status(409).json({ error: 'The vehicle cannot be reassigned while it has active or scheduled trips' });
+    }
+    const driver = await Driver.findById(assignment.driver);
+    if (!driver || driver.isSuspended || driver.isBanned) {
+      return res.status(409).json({ error: 'The requested driver is not eligible for vehicle assignment' });
+    }
+
+    const activeAssignment = await VehicleAssignment.findOne({ vehicle: vehicle._id, status: 'active' });
+    if (activeAssignment) {
+      activeAssignment.status = 'ended';
+      activeAssignment.endedAt = new Date();
+      await activeAssignment.save();
+    } else if (vehicle.driver) {
+      await VehicleAssignment.create({
+        vehicle: vehicle._id,
+        driver: vehicle.driver,
+        ownershipType: vehicle.ownershipType || 'self_owned',
+        status: 'ended',
+        assignedAt: vehicle.createdAt,
+        endedAt: new Date()
+      });
+    }
+
+    vehicle.driver = assignment.driver;
+    vehicle.ownershipType = assignment.ownershipType;
+    vehicle.ownerFullName = assignment.ownerFullName;
+    vehicle.ownerPhoneNumber = assignment.ownerPhoneNumber;
+    vehicle.ownerNationalId = assignment.ownerNationalId;
+    vehicle.ownerNationalIdPhoto = assignment.ownerNationalIdPhoto;
+    vehicle.authorizationLetterPhoto = assignment.authorizationLetterPhoto;
+    vehicle.ownerVerificationStatus = assignment.ownershipType === 'third_party_owned' ? 'verified' : 'not_required';
+    vehicle.ownerVerifiedAt = assignment.ownershipType === 'third_party_owned' ? assignment.ownerVerifiedAt : null;
+    vehicle.ownerVerifiedBy = assignment.ownershipType === 'third_party_owned' ? assignment.ownerVerifiedBy : null;
+    vehicle.ownerVerificationNotes = null;
+    vehicle.status = 'active';
+    vehicle.isActive = true;
+    await vehicle.save();
+
+    assignment.status = 'active';
+    assignment.pendingVehicle = undefined;
+    assignment.reviewedBy = req.user._id;
+    assignment.reviewedAt = new Date();
+    assignment.assignedAt = new Date();
+    await assignment.save();
+  } else {
+    return res.status(400).json({ error: 'Choose verify_owner, approve, or reject' });
+  }
+
+  res.json({ message: 'Vehicle assignment review updated', assignment, vehicle });
 });
 
 exports.adminRegisterVehicle = asyncHandler(async (req, res) => {
@@ -326,33 +683,73 @@ exports.adminRegisterVehicle = asyncHandler(async (req, res) => {
   if (Number(data.capacity) > Number(category.capacity.passengers)) {
     return res.status(400).json({ error: `Vehicle capacity cannot exceed ${category.capacity.passengers} seats for this category` });
   }
+  const seatLayout = normalizeVehicleSeatLayout(data.seatLayout || [], Number(data.capacity));
+  if (seatLayout.error) return res.status(400).json({ error: seatLayout.error });
 
   const ownership = normalizeVehicleOwnership(data);
   if (ownership.error) return res.status(400).json({ error: ownership.error });
+  const thirdPartyOwnerReviewPending = ownership.ownershipType === 'third_party_owned';
+  const vehiclePhoto = data.vehiclePhoto || (Array.isArray(data.photos) ? data.photos[0] : data.vehiclePhotoUrl);
+  const hasRequiredVehicleDocuments = Boolean(
+    vehiclePhoto
+    && data.registrationPhoto
+    && data.insurancePhoto
+    && data.vehicleType
+    && data.make
+    && data.model
+    && data.year
+    && data.color
+    && data.plateNumber
+    && data.capacity
+  );
+  const shouldActivate = !thirdPartyOwnerReviewPending
+    && hasRequiredVehicleDocuments
+    && (!data.driver || !getVehicleExpiryIssue(data))
+    && data.isActive !== false
+    && data.status !== 'inactive';
 
   const vehicle = await Vehicle.create({
     ...data,
+    seatLayout: seatLayout.seatLayout,
     ...ownership,
     driver: data.driver || null,
     serviceType,
     plateNumber: String(data.plateNumber).trim(),
-    status: data.status || (data.isActive === false ? 'inactive' : 'active'),
-    isActive: data.isActive !== false && data.status !== 'inactive',
+    ownerVerificationStatus: thirdPartyOwnerReviewPending ? 'pending' : 'not_required',
+    status: shouldActivate ? 'active' : 'inactive',
+    isActive: shouldActivate,
     photos: Array.isArray(data.photos) ? data.photos : (data.vehiclePhotoUrl ? [data.vehiclePhotoUrl] : []),
-    vehiclePhoto: data.vehiclePhoto || (Array.isArray(data.photos) ? data.photos[0] : data.vehiclePhotoUrl)
+    vehiclePhoto
   });
+  if (vehicle.driver && vehicle.isActive && vehicle.status === 'active') {
+    await VehicleAssignment.create({
+      vehicle: vehicle._id,
+      driver: vehicle.driver,
+      ownershipType: vehicle.ownershipType,
+      ownerFullName: vehicle.ownerFullName,
+      ownerPhoneNumber: vehicle.ownerPhoneNumber,
+      ownerNationalId: vehicle.ownerNationalId,
+      ownerNationalIdPhoto: vehicle.ownerNationalIdPhoto,
+      authorizationLetterPhoto: vehicle.authorizationLetterPhoto,
+      status: 'active',
+      assignedAt: new Date()
+    });
+  }
   res.status(201).json({ vehicle });
 });
 
 exports.adminUpdateVehicle = asyncHandler(async (req, res) => {
   const vehicle = await Vehicle.findById(req.params.id);
   if (!vehicle) return res.status(404).json({ error: 'Vehicle not found' });
+  if (Object.prototype.hasOwnProperty.call(req.body, 'driver')) {
+    return res.status(400).json({ error: 'Use the vehicle assignment review workflow to change its driver' });
+  }
 
   const editableFields = [
     'vehicleType', 'serviceType', 'make', 'model', 'year', 'color',
-    'plateNumber', 'capacity', 'driver', 'photos', 'vehiclePhoto',
+    'plateNumber', 'capacity', 'seatLayout', 'photos', 'vehiclePhoto',
     'registrationExpiry', 'registrationPhoto', 'insuranceExpiry', 'insurancePhoto',
-    'ownershipType', 'ownerFullName', 'ownerPhoneNumber', 'ownerNationalId', 'authorizationLetterPhoto',
+    'ownershipType', 'ownerFullName', 'ownerPhoneNumber', 'ownerNationalId', 'ownerNationalIdPhoto', 'authorizationLetterPhoto',
     'status', 'isActive'
   ];
   const update = Object.fromEntries(
@@ -391,12 +788,16 @@ exports.adminUpdateVehicle = asyncHandler(async (req, res) => {
     }
   }
 
-  if (update.driver) {
-    if (!mongoose.isValidObjectId(update.driver) || !await Driver.exists({ _id: update.driver })) {
-      return res.status(400).json({ error: 'Select a valid driver' });
-    }
-  } else if (Object.prototype.hasOwnProperty.call(update, 'driver')) {
-    update.driver = null;
+  if (Object.prototype.hasOwnProperty.call(update, 'seatLayout')) {
+    const seatLayout = normalizeVehicleSeatLayout(update.seatLayout, capacity);
+    if (seatLayout.error) return res.status(400).json({ error: seatLayout.error });
+    update.seatLayout = seatLayout.seatLayout;
+  } else if (
+    Object.prototype.hasOwnProperty.call(update, 'capacity')
+    && vehicle.seatLayout?.length
+    && vehicle.seatLayout.length !== capacity
+  ) {
+    update.seatLayout = [];
   }
 
   if (update.status) update.isActive = update.status === 'active';
@@ -409,23 +810,80 @@ exports.adminUpdateVehicle = asyncHandler(async (req, res) => {
   const ownership = normalizeVehicleOwnership(update, vehicle);
   if (ownership.error) return res.status(400).json({ error: ownership.error });
 
-  const nextDriverId = Object.prototype.hasOwnProperty.call(update, 'driver') ? update.driver : vehicle.driver;
-  const ownerDriver = nextDriverId
-    ? await Driver.findById(nextDriverId).select('user documents').lean()
+  const ownerDetailsChanged = (
+    ownership.ownershipType !== (vehicle.ownershipType || 'self_owned')
+    || ownership.ownerFullName !== (vehicle.ownerFullName || null)
+    || ownership.ownerPhoneNumber !== (vehicle.ownerPhoneNumber || null)
+    || ownership.ownerNationalId !== (vehicle.ownerNationalId || null)
+    || ownership.ownerNationalIdPhoto !== (vehicle.ownerNationalIdPhoto || null)
+    || ownership.authorizationLetterPhoto !== (vehicle.authorizationLetterPhoto || null)
+  );
+  const ownerDriver = vehicle.driver
+    ? await Driver.findById(vehicle.driver).select('user documents').lean()
     : null;
   const willBeActive = update.status !== undefined
     ? update.status === 'active'
     : (update.isActive !== undefined ? Boolean(update.isActive) : (vehicle.isActive && vehicle.status !== 'inactive'));
 
+  if (willBeActive) {
+    const expiryIssue = vehicle.driver
+      ? getVehicleExpiryIssue({
+        registrationExpiry: update.registrationExpiry ?? vehicle.registrationExpiry,
+        insuranceExpiry: update.insuranceExpiry ?? vehicle.insuranceExpiry
+      })
+      : null;
+    if (expiryIssue) return res.status(400).json({ error: expiryIssue });
+
+    const hasLibrePhoto = Boolean(
+      update.registrationPhoto ?? vehicle.registrationPhoto ?? ownerDriver?.documents?.librePhoto?.data
+    );
+    if (
+      !vehicle.vehicleType
+      || !vehicle.make
+      || !vehicle.model
+      || !vehicle.year
+      || !vehicle.color
+      || !vehicle.plateNumber
+      || !vehicle.capacity
+      || !(update.vehiclePhoto || vehicle.vehiclePhoto)
+      || !hasLibrePhoto
+      || !(update.insurancePhoto || vehicle.insurancePhoto)
+    ) {
+      return res.status(400).json({
+        error: 'Vehicle details, photo, registration, and insurance documents are required before activation'
+      });
+    }
+  }
+
   if (willBeActive && ownership.ownershipType === 'third_party_owned') {
     const hasLibrePhoto = Boolean(
       update.registrationPhoto ?? vehicle.registrationPhoto ?? ownerDriver?.documents?.librePhoto?.data
     );
-    if (!hasLibrePhoto || !ownership.authorizationLetterPhoto) {
+    if (
+      ownerDetailsChanged
+      || vehicle.ownerVerificationStatus !== 'verified'
+      || !ownership.ownerNationalIdPhoto
+      || !hasLibrePhoto
+      || !ownership.authorizationLetterPhoto
+    ) {
       return res.status(400).json({
-        error: 'Third-party owned vehicles require both a registration (Libre) photo and an owner authorization letter before activation'
+        error: 'Third-party vehicles require verified owner identity, Fayda ID, registration (Libre), and signed authorization before activation'
       });
     }
+  }
+
+  if (ownership.ownershipType === 'self_owned') {
+    vehicle.ownerVerificationStatus = 'not_required';
+    vehicle.ownerVerifiedAt = null;
+    vehicle.ownerVerifiedBy = null;
+    vehicle.ownerVerificationNotes = null;
+  } else if (ownerDetailsChanged) {
+    vehicle.ownerVerificationStatus = 'pending';
+    vehicle.ownerVerifiedAt = null;
+    vehicle.ownerVerifiedBy = null;
+    vehicle.ownerVerificationNotes = null;
+    vehicle.status = 'inactive';
+    vehicle.isActive = false;
   }
 
   const wasInactive = !vehicle.isActive || vehicle.status === 'inactive';
@@ -437,7 +895,28 @@ exports.adminUpdateVehicle = asyncHandler(async (req, res) => {
     capacity,
     updatedAt: new Date()
   });
+  if (!vehicle.registrationPhoto && ownerDriver?.documents?.librePhoto?.data) {
+    vehicle.registrationPhoto = ownerDriver.documents.librePhoto.data;
+  }
   await vehicle.save();
+
+  if (wasInactive && vehicle.isActive && vehicle.status === 'active' && vehicle.driver) {
+    const activeAssignment = await VehicleAssignment.exists({ vehicle: vehicle._id, status: 'active' });
+    if (!activeAssignment) {
+      await VehicleAssignment.create({
+        vehicle: vehicle._id,
+        driver: vehicle.driver,
+        ownershipType: vehicle.ownershipType,
+        ownerFullName: vehicle.ownerFullName,
+        ownerPhoneNumber: vehicle.ownerPhoneNumber,
+        ownerNationalId: vehicle.ownerNationalId,
+        ownerNationalIdPhoto: vehicle.ownerNationalIdPhoto,
+        authorizationLetterPhoto: vehicle.authorizationLetterPhoto,
+        status: 'active',
+        assignedAt: new Date()
+      });
+    }
+  }
 
   if (wasInactive && vehicle.isActive && vehicle.status === 'active' && vehicle.driver) {
     if (ownerDriver?.user) {

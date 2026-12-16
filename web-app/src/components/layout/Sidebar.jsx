@@ -7,7 +7,7 @@ import {
   FaMapMarkerAlt, FaRoute, FaShieldAlt, FaHeadset, FaChartLine, FaBell,
   FaBolt, FaTag, FaHome, FaUser, FaChevronLeft, FaChevronRight,
   FaSiren, FaNewspaper, FaWrench, FaChartBar, FaChartPie,
-  FaUserShield, FaUserTie, FaUserGraduate, FaCarSide, FaCarCrash,
+  FaUserTie, FaUserGraduate, FaCarSide, FaCarCrash,
   FaBullseye, FaFlag, FaGlobe, FaCheckCircle, FaDatabase,
   FaTools, FaServer, FaLock, FaPalette, FaPhone, FaBus
 } from 'react-icons/fa';
@@ -16,7 +16,7 @@ import { adminAPI, notificationsAPI } from '../../services/api';
 import './Sidebar.css';
 
 const Sidebar = ({ mobileOpen, onClose }) => {
-  const { user, logout } = useAuth();
+  const { user, logout, notifications } = useAuth();
   const { t } = useLanguage();
   const location = useLocation();
   const [isCollapsed, setIsCollapsed] = useState(false);
@@ -51,7 +51,7 @@ const Sidebar = ({ mobileOpen, onClose }) => {
     let mounted = true;
     const fetchNotifications = async () => {
       try {
-        const res = await notificationsAPI.get({ isRead: false, limit: 100 });
+        const res = await notificationsAPI.get({ unreadOnly: true, limit: 100 });
         const notifs = Array.isArray(res.data) ? res.data : (res.data?.notifications || []);
         if (!mounted) return;
         const counts = {};
@@ -77,7 +77,7 @@ const Sidebar = ({ mobileOpen, onClose }) => {
     fetchNotifications();
     const interval = setInterval(fetchNotifications, 15000);
     return () => { mounted = false; clearInterval(interval); };
-  }, []);
+  }, [notifications]);
 
   useEffect(() => {
     if (mobileOpen) {
@@ -104,8 +104,7 @@ const Sidebar = ({ mobileOpen, onClose }) => {
       label: t('admin.operations') || 'Operations',
       color: '#059669',
       items: [
-        { path: '/admin/driver-management', icon: <FaCarSide />, label: t('admin.driverManagement'), badge: null },
-        { path: '/admin/drivers', icon: <FaUserShield />, label: t('admin.driverVerification') || 'Driver Verification', badge: null },
+        { path: '/admin/driver-management', icon: <FaCarSide />, label: 'Driver & Vehicle Approvals', badge: null },
         { path: '/admin/passenger-management', icon: <FaUsers />, label: t('admin.passengerManagement'), badge: null },
         { path: '/admin/users', icon: <FaUsers />, label: t('admin.allUsers') || 'All Users', badge: null },
         { path: '/admin/trip-management', icon: <FaRoute />, label: t('admin.tripManagement'), badge: null },

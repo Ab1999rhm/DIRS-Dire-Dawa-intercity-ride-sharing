@@ -2,6 +2,8 @@ const mongoose = require('mongoose');
 
 const seatSchema = new mongoose.Schema({
   seatId: { type: String, required: true },
+  row: { type: Number, min: 1, max: 30, default: null },
+  column: { type: Number, min: 1, max: 9, default: null },
   status: {
     type: String,
     enum: ['available', 'reserved', 'booked', 'occupied', 'expired'],

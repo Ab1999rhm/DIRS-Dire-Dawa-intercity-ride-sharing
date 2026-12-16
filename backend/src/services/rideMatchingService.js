@@ -224,7 +224,12 @@ const findNearbyDrivers = async (pickupCoordinates, rideType, dropoffInfo = null
   }).populate('user');
   const vehicles = await Vehicle.find({
     driver: { $in: drivers.map(driver => driver._id) },
-    isActive: true
+    isActive: true,
+    status: 'active',
+    $or: [
+      { ownershipType: { $ne: 'third_party_owned' } },
+      { ownerVerificationStatus: 'verified' }
+    ]
   });
   const vehiclesByDriver = new Map();
   for (const vehicle of vehicles) {

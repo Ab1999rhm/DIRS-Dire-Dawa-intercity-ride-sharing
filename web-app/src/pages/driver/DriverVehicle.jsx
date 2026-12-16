@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { vehiclesAPI, documentsAPI } from '../../services/api';
 import { uploadToCloudinary } from '../../services/cloudinary';
 import { Card, Button, Input, Select } from '../../components/common';
-import { FaCar, FaEdit, FaCheck, FaTimes, FaFileUpload, FaFileImage, FaShieldAlt, FaPlus } from 'react-icons/fa';
+import { FaCar, FaEdit, FaCheck, FaTimes, FaFileUpload, FaFileImage, FaShieldAlt, FaPlus, FaHandshake } from 'react-icons/fa';
 import { useToast } from '../../components/common/Toast';
 import { isValidEthiopianPhoneNumber, normalizeEthiopianPhoneNumber, sanitizeEthiopianPhoneInput } from '../../utils/ethiopianPhone';
 import './Driver.css';
@@ -23,18 +23,30 @@ const DriverVehicle = () => {
   const toast = useToast();
 
   const [vehicles, setVehicles] = useState([]);
+  const [vehicleAssignments, setVehicleAssignments] = useState([]);
   const [selectedVehicleId, setSelectedVehicleId] = useState(null);
   const [editingVehicleId, setEditingVehicleId] = useState(null);
   const [vehicleCategories, setVehicleCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isEditing, setIsEditing] = useState(false);
+  const [showAssignmentForm, setShowAssignmentForm] = useState(false);
+  const [assignmentDraft, setAssignmentDraft] = useState({
+    plateNumber: '',
+    ownershipType: 'third_party_owned',
+    ownerFullName: '',
+    ownerPhoneNumber: '',
+    ownerNationalId: '',
+    ownerNationalIdPhotoUrl: '',
+    authorizationLetterPhotoUrl: ''
+  });
   const [submitting, setSubmitting] = useState(false);
   const [documents, setDocuments] = useState({
     vehiclePhoto: null,
     registrationPhoto: null,
     insurancePhoto: null,
-    authorizationLetterPhoto: null
+    authorizationLetterPhoto: null,
+    ownerNationalIdPhoto: null
   });
   const [uploading, setUploading] = useState(null);
 
@@ -42,12 +54,13 @@ const DriverVehicle = () => {
     vehiclePhoto: useRef(null),
     registrationPhoto: useRef(null),
     insurancePhoto: useRef(null),
-    authorizationLetterPhoto: useRef(null)
+    authorizationLetterPhoto: useRef(null),
+    ownerNationalIdPhoto: useRef(null)
   };
 
   const [formData, setFormData] = useState({
     make: '', model: '', year: '', plateNumber: '', color: '', vehicleType: 'car',
-    capacity: 4, serviceType: user?.serviceType || 'both', registrationExpiry: '',
+    capacity: 4, serviceType: user?.serviceType || 'both', registrationExpiry: '', insuranceExpiry: '',
     ownershipType: 'self_owned', ownerFullName: '', ownerPhoneNumber: '', ownerNationalId: '',
     authorizationLetterPhotoUrl: ''
   });
@@ -67,6 +80,7 @@ const DriverVehicle = () => {
 
   useEffect(() => {
     fetchVehicles();
+    fetchVehicleAssignments();
     vehiclesAPI.getCategories()
       .then((res) => setVehicleCategories(res.data?.categories || []))
       .catch((err) => setError(err.response?.data?.error || 'Failed to load vehicle categories'));
@@ -77,9 +91,10 @@ const DriverVehicle = () => {
       vehiclePhoto: vehicle?.vehiclePhoto || null,
       registrationPhoto: vehicle?.registrationPhoto || null,
       insurancePhoto: vehicle?.insurancePhoto || null,
-      authorizationLetterPhoto: vehicle?.authorizationLetterPhoto || null
+      authorizationLetterPhoto: vehicle?.authorizationLetterPhoto || null,
+      ownerNationalIdPhoto: vehicle?.ownerNationalIdPhoto || null
     });
-  }, [vehicle?._id, vehicle?.vehiclePhoto, vehicle?.registrationPhoto, vehicle?.insurancePhoto, vehicle?.authorizationLetterPhoto]);
+  }, [vehicle?._id, vehicle?.vehiclePhoto, vehicle?.registrationPhoto, vehicle?.insurancePhoto, vehicle?.authorizationLetterPhoto, vehicle?.ownerNationalIdPhoto]);
 
   const fetchVehicles = async (preferredId = null) => {
     try {
@@ -101,6 +116,15 @@ const DriverVehicle = () => {
     }
   };
 
+  const fetchVehicleAssignments = async () => {
+    try {
+      const res = await vehiclesAPI.getMyAssignments();
+      setVehicleAssignments(res.data?.assignments || []);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to load vehicle assignment requests');
+    }
+  };
+
   const startAddVehicle = () => {
     const serviceType = user?.serviceType || 'both';
     const category = categoriesForService(serviceType)[0] || vehicleCategories.find((item) => item.isActive !== false);
@@ -116,6 +140,7 @@ const DriverVehicle = () => {
       capacity: Number(category?.capacity?.passengers) || 4,
       serviceType,
       registrationExpiry: '',
+      insuranceExpiry: '',
       ownershipType: 'self_owned',
       ownerFullName: '',
       ownerPhoneNumber: '',
@@ -138,6 +163,7 @@ const DriverVehicle = () => {
       capacity: item.capacity || 4,
       serviceType: item.serviceType || 'both',
       registrationExpiry: item.registrationExpiry ? item.registrationExpiry.split('T')[0] : '',
+      insuranceExpiry: item.insuranceExpiry ? item.insuranceExpiry.split('T')[0] : '',
       ownershipType: item.ownershipType || 'self_owned',
       ownerFullName: item.ownerFullName || '',
       ownerPhoneNumber: normalizeEthiopianPhoneNumber(item.ownerPhoneNumber),
@@ -233,6 +259,85 @@ const DriverVehicle = () => {
     }
   };
 
+  const handleAssignmentDocumentUpload = async (key, e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('Image size must be under 5MB');
+      return;
+    }
+    try {
+      setUploading(key);
+      const url = await uploadToCloudinary(file, 'dirs-documents');
+      setAssignmentDraft(previous => ({ ...previous, [`${key}Url`]: url }));
+      toast.success(key === 'ownerNationalIdPhoto' ? 'Owner ID uploaded' : 'Authorization letter uploaded');
+    } catch (err) {
+      toast.error(err.response?.data?.error || err.message || 'Upload failed');
+    } finally {
+      setUploading(null);
+      e.target.value = '';
+    }
+  };
+
+  const handleRequestAssignment = async (e) => {
+    e.preventDefault();
+    if (!assignmentDraft.plateNumber.trim()) {
+      setError('Enter the registered vehicle plate number');
+      return;
+    }
+    if (assignmentDraft.ownershipType === 'third_party_owned') {
+      if (!assignmentDraft.ownerFullName.trim() || !isValidEthiopianPhoneNumber(assignmentDraft.ownerPhoneNumber)) {
+        setError('Enter the third-party owner name and a valid phone number');
+        return;
+      }
+      if (!/^\d{16}$/.test(assignmentDraft.ownerNationalId.trim())) {
+        setError("Enter the owner's 16-digit Fayda ID");
+        return;
+      }
+      if (!assignmentDraft.ownerNationalIdPhotoUrl || !assignmentDraft.authorizationLetterPhotoUrl) {
+        setError("Upload the owner's Fayda ID and signed authorization letter");
+        return;
+      }
+    }
+    try {
+      setSubmitting(true);
+      setError(null);
+      await vehiclesAPI.requestAssignment({
+        ...assignmentDraft,
+        plateNumber: assignmentDraft.plateNumber.trim(),
+        ownerPhoneNumber: assignmentDraft.ownerPhoneNumber.trim(),
+        ownerNationalId: assignmentDraft.ownerNationalId.trim()
+      });
+      setAssignmentDraft({
+        plateNumber: '',
+        ownershipType: 'third_party_owned',
+        ownerFullName: '',
+        ownerPhoneNumber: '',
+        ownerNationalId: '',
+        ownerNationalIdPhotoUrl: '',
+        authorizationLetterPhotoUrl: ''
+      });
+      setShowAssignmentForm(false);
+      await fetchVehicleAssignments();
+      toast.success('Vehicle assignment request submitted for admin review');
+    } catch (err) {
+      setError(err.response?.data?.error || err.response?.data?.message || 'Failed to request vehicle assignment');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const updateAssignmentDraft = (name, value) => {
+    setAssignmentDraft(previous => ({
+      ...previous,
+      [name]: name === 'ownerPhoneNumber'
+        ? sanitizeEthiopianPhoneInput(value)
+        : name === 'ownerNationalId'
+          ? value.replace(/\D/g, '').slice(0, 16)
+          : value
+    }));
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     const wasEditing = Boolean(editingVehicleId);
@@ -320,7 +425,12 @@ const DriverVehicle = () => {
               <h2 className="section-title" style={{ margin: 0 }}>My Vehicles ({vehicles.length})</h2>
               <p style={{ margin: '4px 0 0', color: 'var(--text-muted)' }}>Manage each vehicle assigned to your driver account.</p>
             </div>
-            <Button onClick={startAddVehicle} icon={<FaPlus />}>Add Vehicle</Button>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <Button onClick={() => setShowAssignmentForm(value => !value)} icon={<FaHandshake />}>
+                Request Existing Vehicle
+              </Button>
+              <Button onClick={startAddVehicle} icon={<FaPlus />}>Add Vehicle</Button>
+            </div>
           </div>
           <div style={{ display: 'grid', gap: 10 }}>
             {vehicles.map((item) => (
@@ -344,12 +454,115 @@ const DriverVehicle = () => {
                 >
                   <strong>{item.make} {item.model}</strong>
                   <span style={{ display: 'block', color: 'var(--text-muted)', fontSize: 13 }}>
-                    {item.plateNumber} · {getTypeLabel(item.vehicleType)} · {item.serviceType?.replace('_', '-') || 'both'} · {item.ownershipType === 'third_party_owned' ? `Owner: ${item.ownerFullName || 'Third-party'}` : 'Self-owned'} · {item.isActive && item.status !== 'inactive' ? 'Approved (Active)' : 'Pending Admin Approval'}
+                    {item.plateNumber} · {getTypeLabel(item.vehicleType)} · {item.serviceType?.replace('_', '-') || 'both'} · {item.ownershipType === 'third_party_owned' ? `Owner: ${item.ownerFullName || 'Third-party'} (${item.ownerVerificationStatus || 'pending owner review'})` : 'Self-owned'} · {item.isActive && item.status !== 'inactive' ? 'Approved (Active)' : 'Pending Admin Approval'}
                   </span>
                 </button>
                 <Button variant="ghost" size="sm" onClick={() => startEditVehicle(item)} icon={<FaEdit />}>
                   {t('common.edit')}
                 </Button>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      {showAssignmentForm && !isEditing && (
+        <Card padding="lg">
+          <h2 className="section-title">Request an Existing Vehicle</h2>
+          <p style={{ color: 'var(--text-muted)' }}>
+            Enter the plate number of an already registered car. Do not register the same car again.
+          </p>
+          <form onSubmit={handleRequestAssignment}>
+            <div className="form-grid">
+              <Input
+                label="Registered Plate Number"
+                name="plateNumber"
+                value={assignmentDraft.plateNumber}
+                onChange={(event) => updateAssignmentDraft('plateNumber', event.target.value)}
+                required
+              />
+              <Select
+                label="Ownership"
+                name="ownershipType"
+                value={assignmentDraft.ownershipType}
+                onChange={(event) => updateAssignmentDraft('ownershipType', event.target.value)}
+                options={[
+                  { value: 'self_owned', label: 'I own this car' },
+                  { value: 'third_party_owned', label: 'Someone else owns this car' }
+                ]}
+                required
+              />
+              {assignmentDraft.ownershipType === 'third_party_owned' && (
+                <>
+                  <Input
+                    label="Owner Full Name"
+                    name="ownerFullName"
+                    value={assignmentDraft.ownerFullName}
+                    onChange={(event) => updateAssignmentDraft('ownerFullName', event.target.value)}
+                    required
+                  />
+                  <Input
+                    label="Owner Phone Number"
+                    name="ownerPhoneNumber"
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={assignmentDraft.ownerPhoneNumber}
+                    onChange={(event) => updateAssignmentDraft('ownerPhoneNumber', event.target.value)}
+                    required
+                  />
+                  <Input
+                    label="Owner Fayda ID (16 digits)"
+                    name="ownerNationalId"
+                    maxLength={16}
+                    value={assignmentDraft.ownerNationalId}
+                    onChange={(event) => updateAssignmentDraft('ownerNationalId', event.target.value)}
+                    required
+                  />
+                  <label>
+                    Owner Fayda ID document
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(event) => handleAssignmentDocumentUpload('ownerNationalIdPhoto', event)}
+                      disabled={uploading === 'ownerNationalIdPhoto'}
+                      required={!assignmentDraft.ownerNationalIdPhotoUrl}
+                    />
+                    {assignmentDraft.ownerNationalIdPhotoUrl && <span> ID document uploaded</span>}
+                  </label>
+                  <label>
+                    Signed authorization letter for this driver and car
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(event) => handleAssignmentDocumentUpload('authorizationLetterPhoto', event)}
+                      disabled={uploading === 'authorizationLetterPhoto'}
+                      required={!assignmentDraft.authorizationLetterPhotoUrl}
+                    />
+                    {assignmentDraft.authorizationLetterPhotoUrl && <span> Authorization uploaded</span>}
+                  </label>
+                </>
+              )}
+            </div>
+            <div className="form-actions">
+              <Button type="button" variant="ghost" onClick={() => setShowAssignmentForm(false)}>Cancel</Button>
+              <Button type="submit" loading={submitting}>Submit Assignment Request</Button>
+            </div>
+          </form>
+        </Card>
+      )}
+
+      {vehicleAssignments.length > 0 && !isEditing && (
+        <Card padding="lg">
+          <h2 className="section-title">Vehicle Assignment Requests and History</h2>
+          <div style={{ display: 'grid', gap: 10 }}>
+            {vehicleAssignments.map((assignment) => (
+              <div key={assignment._id} style={{ border: '1px solid var(--border-light, #e2e8f0)', borderRadius: 10, padding: 12 }}>
+                <strong>{assignment.vehicle?.make} {assignment.vehicle?.model} · {assignment.vehicle?.plateNumber}</strong>
+                <div style={{ color: 'var(--text-muted)', fontSize: 13, marginTop: 4 }}>
+                  Status: {assignment.status.replace(/_/g, ' ')}
+                  {assignment.rejectionReason ? ` · Reason: ${assignment.rejectionReason}` : ''}
+                </div>
               </div>
             ))}
           </div>
@@ -362,9 +575,10 @@ const DriverVehicle = () => {
             <FaCar size={48} color="var(--text-muted)" />
             <h3>{t('driver.noVehicle')}</h3>
             <p>{t('driver.registerVehicle')}</p>
-            <Button onClick={startAddVehicle} icon={<FaPlus />}>
-              {t('driver.addVehicle')}
-            </Button>
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <Button onClick={() => setShowAssignmentForm(true)} icon={<FaHandshake />}>Request Existing Vehicle</Button>
+              <Button onClick={startAddVehicle} icon={<FaPlus />}>{t('driver.addVehicle')}</Button>
+            </div>
           </div>
         </Card>
       ) : isEditing ? (
@@ -450,6 +664,15 @@ const DriverVehicle = () => {
                 type="date"
                 value={formData.registrationExpiry}
                 onChange={handleChange}
+                required
+              />
+              <Input
+                label="Insurance Expiry"
+                name="insuranceExpiry"
+                type="date"
+                value={formData.insuranceExpiry}
+                onChange={handleChange}
+                required
               />
               <Select
                 label="Vehicle Ownership"
@@ -573,13 +796,17 @@ const DriverVehicle = () => {
               <span className="info-label">Ownership</span>
               <span className="info-value">
                 {vehicle.ownershipType === 'third_party_owned'
-                  ? `Owned by ${vehicle.ownerFullName || 'Third party'}${vehicle.ownerPhoneNumber ? ` (${vehicle.ownerPhoneNumber})` : ''}${vehicle.ownerNationalId ? ` · Fayda: ${vehicle.ownerNationalId}` : ''}`
+                  ? `Owned by ${vehicle.ownerFullName || 'Third party'}${vehicle.ownerPhoneNumber ? ` (${vehicle.ownerPhoneNumber})` : ''}${vehicle.ownerNationalId ? ` · Fayda: ${vehicle.ownerNationalId}` : ''} · Owner review: ${vehicle.ownerVerificationStatus || 'pending'}`
                   : 'Self-owned by driver'}
               </span>
             </div>
           </div>
 
-          {vehicle.ownershipType === 'third_party_owned' && (!documents.registrationPhoto || !documents.authorizationLetterPhoto) && (
+          {vehicle.ownershipType === 'third_party_owned' && (
+            !documents.registrationPhoto
+            || !documents.ownerNationalIdPhoto
+            || !documents.authorizationLetterPhoto
+          ) && (
             <div style={{
               marginTop: 14,
               padding: '10px 14px',
@@ -589,7 +816,7 @@ const DriverVehicle = () => {
               color: '#92400e',
               fontSize: 13
             }}>
-              Third-party vehicle: upload both the <strong>Registration / Libre</strong> photo and the signed <strong>Owner Authorization Letter</strong> below so an admin can approve this vehicle.
+              Third-party vehicle: an admin must review the owner's Fayda ID document, <strong>Registration / Libre</strong>, and signed <strong>Owner Authorization Letter</strong> before approving the vehicle.
             </div>
           )}
 
@@ -612,7 +839,10 @@ const DriverVehicle = () => {
                 { key: 'registrationPhoto', title: t('driver.registration') || 'Registration / Libre' },
                 { key: 'insurancePhoto', title: t('driver.insurance') || 'Insurance' },
                 ...(vehicle.ownershipType === 'third_party_owned'
-                  ? [{ key: 'authorizationLetterPhoto', title: 'Owner Authorization Letter' }]
+                  ? [
+                    { key: 'ownerNationalIdPhoto', title: 'Owner Fayda ID document' },
+                    { key: 'authorizationLetterPhoto', title: 'Owner Authorization Letter' }
+                  ]
                   : [])
               ].map(({ key, title }) => {
                 const hasImage = Boolean(documents[key]);

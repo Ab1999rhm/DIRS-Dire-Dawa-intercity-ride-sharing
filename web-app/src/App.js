@@ -37,7 +37,6 @@ const DriverVehicle = React.lazy(() => import('./pages/driver/DriverVehicle'));
 const DriverProfile = React.lazy(() => import('./pages/driver/DriverProfile'));
 const AdminDashboard = React.lazy(() => import('./pages/admin/AdminDashboard'));
 const AdminUsers = React.lazy(() => import('./pages/admin/AdminUsers'));
-const AdminDrivers = React.lazy(() => import('./pages/admin/AdminDrivers'));
 const AdminTrips = React.lazy(() => import('./pages/admin/AdminTrips'));
 const AdminIntercity = React.lazy(() => import('./pages/admin/AdminIntercity'));
 const AdminSOS = React.lazy(() => import('./pages/admin/AdminSOS'));
@@ -270,7 +269,7 @@ const AdminRoutes = React.memo(() => (
     <Routes>
       <Route index element={<AdminDashboard />} />
       <Route path="users" element={<AdminUsers />} />
-      <Route path="drivers" element={<AdminDrivers />} />
+      <Route path="drivers" element={<Navigate to="/admin/driver-management" replace />} />
       <Route path="trips" element={<AdminTrips />} />
       <Route path="intercity" element={<AdminIntercity />} />
       <Route path="sos" element={<AdminSOS />} />

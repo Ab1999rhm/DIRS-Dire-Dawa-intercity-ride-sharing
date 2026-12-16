@@ -7,12 +7,18 @@ function emitIntercitySeatUpdate(trip) {
   if (!trip || !socketManager.isInitialized()) return;
 
   const now = new Date();
-  const seats = trip.seats.map(seat => ({
-    seatId: seat.seatId,
-    status: seat.status === 'reserved' && seat.holdExpiresAt && seat.holdExpiresAt <= now
-      ? 'available'
-      : seat.status
-  }));
+  const seats = trip.seats.map(seat => {
+    const position = seat.row && seat.column
+      ? { row: seat.row, column: seat.column }
+      : {};
+    return {
+      seatId: seat.seatId,
+      ...position,
+      status: seat.status === 'reserved' && seat.holdExpiresAt && seat.holdExpiresAt <= now
+        ? 'available'
+        : seat.status
+    };
+  });
   socketManager.getIO().to('passengers').emit('intercity_seats_updated', {
     tripId: String(trip._id),
     status: trip.status,

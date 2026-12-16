@@ -238,21 +238,64 @@ describe('intercity booking settlement', () => {
       year: 2022,
       color: 'White',
       plateNumber: 'FLEET-EDIT-1',
-      capacity: 4
+      capacity: 4,
+      status: 'inactive',
+      isActive: false
     });
     const token = generateTokens(admin._id).accessToken;
 
     const editResponse = await request(app)
       .put(`/api/vehicles/admin/${vehicle._id}`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ model: 'Updated model', plateNumber: 'FLEET-EDIT-2', capacity: 5 });
+      .send({
+        model: 'Updated model',
+        plateNumber: 'FLEET-EDIT-2',
+        capacity: 5,
+        seatLayout: [
+          { seatId: 'Front-L', row: 1, column: 1 },
+          { seatId: 'Front-R', row: 1, column: 3 },
+          { seatId: 'Back-1', row: 2, column: 1 },
+          { seatId: 'Back-2', row: 2, column: 2 },
+          { seatId: 'Back-3', row: 2, column: 3 }
+        ]
+      });
 
     expect(editResponse.statusCode).toBe(200);
     expect(editResponse.body.vehicle).toMatchObject({
       model: 'Updated model',
       plateNumber: 'FLEET-EDIT-2',
-      capacity: 5
+      capacity: 5,
+      seatLayout: [
+        { seatId: 'Front-L', row: 1, column: 1 },
+        { seatId: 'Front-R', row: 1, column: 3 },
+        { seatId: 'Back-1', row: 2, column: 1 },
+        { seatId: 'Back-2', row: 2, column: 2 },
+        { seatId: 'Back-3', row: 2, column: 3 }
+      ]
     });
+
+    const invalidLayoutResponse = await request(app)
+      .put(`/api/vehicles/admin/${vehicle._id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        seatLayout: [
+          { seatId: 'Duplicate', row: 1, column: 1 },
+          { seatId: 'duplicate', row: 1, column: 2 },
+          { seatId: 'Back-1', row: 2, column: 1 },
+          { seatId: 'Back-2', row: 2, column: 2 },
+          { seatId: 'Back-3', row: 2, column: 3 }
+        ]
+      });
+    expect(invalidLayoutResponse.statusCode).toBe(400);
+    expect(invalidLayoutResponse.body.error).toMatch(/codes must be unique/i);
+
+    const resizeResponse = await request(app)
+      .put(`/api/vehicles/admin/${vehicle._id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ capacity: 4 });
+    expect(resizeResponse.statusCode).toBe(200);
+    expect(resizeResponse.body.vehicle.capacity).toBe(4);
+    expect(resizeResponse.body.vehicle.seatLayout).toEqual([]);
 
     const deleteResponse = await request(app)
       .delete(`/api/vehicles/admin/${vehicle._id}`)
@@ -404,6 +447,8 @@ describe('intercity booking settlement', () => {
 
     expect(scheduleResponse.statusCode).toBe(201);
     const trip = scheduleResponse.body.trip;
+    expect(trip.seats.slice(0, 4).map(seat => seat.seatId)).toEqual(['1A', '1B', '1C', '1D']);
+    expect(trip.seats.slice(0, 4).map(seat => seat.column)).toEqual([1, 2, 4, 5]);
     expect(trip.farePricing.pricingConfig).toBe(String(tariff._id));
     expect(trip.farePricing.source).toBe('tariff');
     expect(trip.farePerSeat).toBe(trip.farePricing.fareBreakdown.totalFare);
@@ -450,7 +495,26 @@ describe('intercity booking settlement', () => {
     })));
     const vehicles = await Promise.all([
       Vehicle.create({ driver: driverProfiles[0]._id, vehicleType: 'vip_bus', make: 'Test', model: 'Coach A', year: 2024, color: 'White', plateNumber: 'SCHEDULE-1', capacity: 24, serviceType: 'intercity' }),
-      Vehicle.create({ driver: driverProfiles[1]._id, vehicleType: 'minibus', make: 'Test', model: 'Coach B', year: 2024, color: 'Blue', plateNumber: 'SCHEDULE-2', capacity: 16, serviceType: 'intercity' }),
+      Vehicle.create({
+        driver: driverProfiles[1]._id,
+        vehicleType: 'minibus',
+        make: 'Test',
+        model: 'Coach B',
+        year: 2024,
+        color: 'Blue',
+        plateNumber: 'SCHEDULE-2',
+        capacity: 16,
+        serviceType: 'intercity',
+        seatLayout: Array.from({ length: 16 }, (_, index) => {
+          const row = Math.floor(index / 3) + 1;
+          const position = index % 3;
+          return {
+            seatId: `B${row}${String.fromCharCode(65 + position)}`,
+            row,
+            column: position < 2 ? position + 1 : 4
+          };
+        })
+      }),
       Vehicle.create({ driver: driverProfiles[0]._id, vehicleType: 'vip_bus', make: 'Test', model: 'Coach C', year: 2024, color: 'Red', plateNumber: 'SCHEDULE-3', capacity: 24, serviceType: 'intercity' })
     ]);
     const token = generateTokens(admin._id).accessToken;
@@ -521,6 +585,8 @@ describe('intercity booking settlement', () => {
     expect(String(updateResponse.body.trip.driver)).toBe(String(drivers[1]._id));
     expect(updateResponse.body.trip.capacity).toBe(16);
     expect(updateResponse.body.trip.seats).toHaveLength(16);
+    expect(updateResponse.body.trip.seats[0]).toMatchObject({ seatId: 'B1A', row: 1, column: 1 });
+    expect(updateResponse.body.trip.seats[2]).toMatchObject({ seatId: 'B1C', row: 1, column: 4 });
     expect(updateResponse.body.trip.farePerSeat).toBe(650);
     expect(updateResponse.body.trip.destinationCity).toBe('Jijiga');
   });

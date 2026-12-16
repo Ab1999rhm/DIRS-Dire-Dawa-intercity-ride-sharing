@@ -17,12 +17,146 @@ import { useToast } from '../../components/common/Toast';
 import { getRatingValue } from '../../utils/ratingDisplay';
 import './Admin.css';
 
+const getAddisDateOnly = (date = new Date()) => {
+  const parts = new Intl.DateTimeFormat('en', {
+    timeZone: 'Africa/Addis_Ababa',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(date);
+  const part = (type) => parts.find((item) => item.type === type)?.value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
+};
+
+const getExpiryStatus = (value) => {
+  if (!value) return { status: 'missing', label: 'Not provided' };
+  const parsedDate = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(parsedDate.getTime())) return { status: 'invalid', label: 'Invalid date' };
+  const date = parsedDate.toISOString().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { status: 'invalid', label: 'Invalid date' };
+
+  const daysUntilExpiry = (
+    new Date(`${date}T00:00:00Z`).getTime()
+    - new Date(`${getAddisDateOnly()}T00:00:00Z`).getTime()
+  ) / 86400000;
+  const formattedDate = (() => {
+    const [year, month, day] = date.split('-').map(Number);
+    return new Date(year, month - 1, day).toLocaleDateString();
+  })();
+
+  if (daysUntilExpiry < 0) return { status: 'expired', label: `Expired ${formattedDate}` };
+  if (daysUntilExpiry <= 30) return { status: 'expiring', label: `Expiring soon · ${formattedDate}` };
+  return { status: 'valid', label: `Valid until ${formattedDate}` };
+};
+
+const getVehicleExpiryIssue = (vehicle) => {
+  const registration = getExpiryStatus(vehicle.registrationExpiry);
+  if (registration.status === 'missing' || registration.status === 'invalid') {
+    return 'Registration expiry date is required before approval';
+  }
+  if (registration.status === 'expired') return 'Vehicle registration has expired';
+
+  const insurance = getExpiryStatus(vehicle.insuranceExpiry);
+  if (insurance.status === 'missing' || insurance.status === 'invalid') {
+    return 'Insurance expiry date is required before approval';
+  }
+  if (insurance.status === 'expired') return 'Vehicle insurance has expired';
+  return null;
+};
+
+const maskFaydaId = (value) => {
+  if (!value) return '—';
+  const id = String(value);
+  return `${'*'.repeat(Math.max(0, id.length - 4))}${id.slice(-4)}`;
+};
+
+const parseVehicleSeatLayout = (value) => {
+  const rows = String(value || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  if (!rows.length) return [];
+  return rows.flatMap((line, rowIndex) => {
+    const sides = line.split('|');
+    if (sides.length > 2) throw new Error(`Row ${rowIndex + 1} can contain only one aisle separator`);
+    const leftSeats = sides[0].split(/[\s,]+/).filter(Boolean);
+    const rightSeats = sides.length === 2 ? sides[1].split(/[\s,]+/).filter(Boolean) : [];
+    if (!leftSeats.length && !rightSeats.length) throw new Error(`Enter seats for row ${rowIndex + 1}`);
+    return [
+      ...leftSeats.map((seatId, index) => ({ seatId, row: rowIndex + 1, column: index + 1 })),
+      ...rightSeats.map((seatId, index) => ({
+        seatId,
+        row: rowIndex + 1,
+        column: leftSeats.length + index + 2
+      }))
+    ];
+  });
+};
+
+const formatVehicleSeatLayout = (layout = []) => {
+  if (!Array.isArray(layout) || !layout.length) return '';
+  const rows = new Map();
+  layout.forEach(seat => {
+    if (!rows.has(seat.row)) rows.set(seat.row, []);
+    rows.get(seat.row).push(seat);
+  });
+  return [...rows.entries()]
+    .sort(([firstRow], [secondRow]) => firstRow - secondRow)
+    .map(([, seats]) => {
+      const orderedSeats = seats.slice().sort((first, second) => first.column - second.column);
+      const aisleIndex = orderedSeats.findIndex((seat, index) => (
+        index > 0 && seat.column > orderedSeats[index - 1].column + 1
+      ));
+      if (aisleIndex === -1) return orderedSeats.map(seat => seat.seatId).join(' ');
+      return `${orderedSeats.slice(0, aisleIndex).map(seat => seat.seatId).join(' ')} | ${orderedSeats.slice(aisleIndex).map(seat => seat.seatId).join(' ')}`;
+    })
+    .join('\n');
+};
+
+const getDriverApprovalIssue = (driver) => {
+  const vehicles = driver.vehicles?.length ? driver.vehicles : [driver.vehicle].filter(Boolean);
+  const hasApprovedVehicle = vehicles.some((vehicle) => (
+    vehicle.isActive
+    && vehicle.status === 'active'
+    && (vehicle.ownershipType !== 'third_party_owned' || vehicle.ownerVerificationStatus === 'verified')
+    && !getVehicleExpiryIssue(vehicle)
+    && vehicle.vehicleType
+    && vehicle.make
+    && vehicle.model
+    && vehicle.year
+    && vehicle.color
+    && vehicle.plateNumber
+    && vehicle.capacity
+    && vehicle.vehiclePhoto
+    && (vehicle.registrationPhoto || driver.documents?.librePhoto?.data)
+    && vehicle.insurancePhoto
+  ));
+  if (!hasApprovedVehicle) {
+    return 'At least one fully documented, active vehicle with current expiry dates and verified third-party ownership is required.';
+  }
+
+  const requiredDriverDocuments = [
+    driver.licensePhoto,
+    driver.nationalIdPhoto,
+    driver.documents?.librePhoto?.data,
+    driver.documents?.insurancePhoto?.data,
+    driver.documents?.policeClearancePhoto?.data
+  ];
+  if (
+    requiredDriverDocuments.some((document) => !document || document === 'pending')
+    || !driver.licenseNumber
+    || driver.licenseNumber.startsWith('PENDING-')
+    || !driver.licenseExpiry
+    || !driver.nationalId
+  ) {
+    return 'Required driver identity documents and license details are incomplete.';
+  }
+  return null;
+};
+
 const DriverManagement = () => {
   const { t } = useLanguage();
   const toast = useToast();
 
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('drivers');
+  const [activeTab, setActiveTab] = useState('approvals');
   const [driverWithdrawals, setDriverWithdrawals] = useState([]);
   const [driverWithdrawalsLoading, setDriverWithdrawalsLoading] = useState(false);
   const [drivers, setDrivers] = useState([]);
@@ -60,25 +194,50 @@ const DriverManagement = () => {
   const [selectedDriverTrips, setSelectedDriverTrips] = useState([]);
   const [showTripsModal, setShowTripsModal] = useState(false);
   const [fleetVehicles, setFleetVehicles] = useState([]);
+  const [vehicleAssignments, setVehicleAssignments] = useState([]);
+  const [revealedOwnerIds, setRevealedOwnerIds] = useState({});
+  const [seatLayoutDrafts, setSeatLayoutDrafts] = useState({});
+  const [approvalDataErrors, setApprovalDataErrors] = useState({});
 
   const fetchFleetVehicles = useCallback(async () => {
     try {
       const res = await vehiclesAPI.adminList({});
       setFleetVehicles(res.data?.vehicles || []);
-    } catch (_) {
+      setApprovalDataErrors((current) => ({ ...current, vehicles: null }));
+    } catch (err) {
+      console.error('Failed to fetch driver vehicles for review:', err);
       setFleetVehicles([]);
+      setApprovalDataErrors((current) => ({
+        ...current,
+        vehicles: err.response?.data?.error || 'Failed to load vehicle review data'
+      }));
+    }
+  }, []);
+  const fetchVehicleAssignments = useCallback(async () => {
+    try {
+      const res = await vehiclesAPI.adminListAssignments({});
+      setVehicleAssignments(res.data?.assignments || []);
+      setApprovalDataErrors((current) => ({ ...current, assignments: null }));
+    } catch (err) {
+      console.error('Failed to fetch vehicle assignments:', err);
+      setVehicleAssignments([]);
+      setApprovalDataErrors((current) => ({
+        ...current,
+        assignments: err.response?.data?.error || 'Failed to load vehicle assignment review data'
+      }));
     }
   }, []);
 
   useEffect(() => {
     fetchDrivers();
     fetchFleetVehicles();
+    fetchVehicleAssignments();
     fetchDisputes();
     fetchLostItems();
     fetchDriverIssues();
     fetchDriverAnalytics();
     fetchDriverWithdrawals();
-  }, [fetchFleetVehicles]);
+  }, [fetchFleetVehicles, fetchVehicleAssignments]);
 
   const fetchDriverWithdrawals = async (status = 'pending') => {
     try {
@@ -131,9 +290,14 @@ const DriverManagement = () => {
         return { ...driver, status };
       });
       setDrivers(list);
+      setApprovalDataErrors((current) => ({ ...current, drivers: null }));
     } catch (err) {
       console.error('Failed to fetch drivers:', err);
       setDrivers([]);
+      setApprovalDataErrors((current) => ({
+        ...current,
+        drivers: err.response?.data?.error || 'Failed to load driver approval data'
+      }));
     } finally {
       setLoading(false);
     }
@@ -255,7 +419,7 @@ const DriverManagement = () => {
       }
     } catch (err) {
       console.error('Failed to approve driver:', err);
-      toast.error('Failed to approve driver');
+      toast.error(err.response?.data?.error || 'Failed to approve driver');
     }
   };
   const handleReject = async (id, reason) => {
@@ -477,7 +641,20 @@ const DriverManagement = () => {
     return pending?.status === 'pending'
       && Boolean(pending.nationalId || pending.firstName || pending.lastName || pending.email || pending.requestedAt);
   });
-  const pendingApprovalVehicles = fleetVehicles.filter(v => !v.isActive || v.status === 'inactive');
+  const driverVehicles = fleetVehicles.filter((vehicle) => Boolean(vehicle.driver));
+  const pendingApprovalVehicles = driverVehicles.filter(v => (
+    !v.isActive
+    || v.status === 'inactive'
+    || (v.ownershipType === 'third_party_owned' && v.ownerVerificationStatus !== 'verified')
+    || Boolean(getVehicleExpiryIssue(v))
+  ));
+  const pendingApprovalDrivers = drivers.filter((driver) => (
+    driver.verificationStatus === 'pending'
+    || driver.verificationStatus === 'under_review'
+  ));
+  const pendingAssignmentReviews = vehicleAssignments.filter(assignment => (
+    ['pending_owner_review', 'pending_admin_review'].includes(assignment.status)
+  ));
 
   const handleReviewDriverProfile = async (driver, decision) => {
     const targetUserId = driver.user?._id || driver.user?.id;
@@ -504,17 +681,73 @@ const DriverManagement = () => {
       });
       toast.success(nextStatus === 'active' ? 'Vehicle approved for service' : 'Vehicle set inactive');
       await fetchFleetVehicles();
+      await fetchVehicleAssignments();
       fetchDrivers();
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to update vehicle approval');
     }
   };
 
+  const handleSaveVehicleSeatLayout = async (vehicle) => {
+    try {
+      const seatLayout = parseVehicleSeatLayout(
+        seatLayoutDrafts[vehicle._id] ?? formatVehicleSeatLayout(vehicle.seatLayout)
+      );
+      if (seatLayout.length && seatLayout.length !== Number(vehicle.capacity)) {
+        toast.error(`Enter exactly ${vehicle.capacity} seat codes, or leave the map blank to use automatic numbering.`);
+        return;
+      }
+      await vehiclesAPI.adminUpdate(vehicle._id, { seatLayout });
+      toast.success(seatLayout.length
+        ? 'Seat map saved for future trips'
+        : 'Automatic seat layout enabled for future trips');
+      await fetchFleetVehicles();
+    } catch (error) {
+      toast.error(error.response?.data?.error || error.message || 'Failed to save vehicle seat layout');
+    }
+  };
+
+  const handleReviewVehicleOwner = async (vehicle, action) => {
+    let reason = '';
+    if (action === 'reject') {
+      reason = window.prompt('Reason for rejecting owner verification:');
+      if (reason === null) return;
+    }
+    try {
+      await vehiclesAPI.reviewOwner(vehicle._id, action, reason);
+      toast.success(action === 'verify' ? 'Vehicle owner verified' : 'Owner verification rejected');
+      await fetchFleetVehicles();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to review vehicle owner');
+    }
+  };
+
+  const handleReviewVehicleAssignment = async (assignment, action) => {
+    let reason = '';
+    if (action === 'reject') {
+      reason = window.prompt('Reason for rejecting this vehicle assignment:');
+      if (reason === null) return;
+    }
+    try {
+      await vehiclesAPI.reviewAssignment(assignment._id, action, reason);
+      toast.success(
+        action === 'verify_owner'
+          ? 'Assignment owner verified; request is ready for final review'
+          : action === 'approve'
+            ? 'Vehicle assigned to the new driver'
+            : 'Vehicle assignment rejected'
+      );
+      await Promise.all([fetchFleetVehicles(), fetchVehicleAssignments()]);
+      fetchDrivers();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to review vehicle assignment');
+    }
+  };
+
   const tabs = [
+    { id: 'approvals', label: `Approvals${pendingApprovalDrivers.length + pendingApprovalVehicles.length + pendingAssignmentReviews.length ? ` (${pendingApprovalDrivers.length + pendingApprovalVehicles.length + pendingAssignmentReviews.length})` : ''}`, icon: <FaCheckCircle /> },
     { id: 'drivers', label: 'Drivers', icon: <FaCar /> },
-    { id: 'verification', label: 'Verification', icon: <FaFileAlt /> },
     { id: 'profile-review', label: `Profile Review${pendingProfileDrivers.length ? ` (${pendingProfileDrivers.length})` : ''}`, icon: <FaIdCard /> },
-    { id: 'vehicles', label: `Vehicle Approvals${pendingApprovalVehicles.length ? ` (${pendingApprovalVehicles.length})` : ''}`, icon: <FaCarSide /> },
     { id: 'performance', label: 'Performance', icon: <FaChartLine /> },
     { id: 'financial', label: 'Financial', icon: <FaMoneyBillWave /> },
     { id: 'support', label: 'Support', icon: <FaHandshake /> },
@@ -671,17 +904,24 @@ const DriverManagement = () => {
         </>
       )}
 
-      {/* ===== VERIFICATION TAB ===== */}
-      {activeTab === 'verification' && (
+      {/* ===== CONSOLIDATED APPROVALS TAB ===== */}
+      {activeTab === 'approvals' && (
         <>
+          {Object.entries(approvalDataErrors).map(([key, message]) => message && (
+            <div key={key} role="alert" className="error-banner" style={{ marginBottom: 10 }}>
+              {message}
+            </div>
+          ))}
           <div className="admin-section-title" style={{ color: '#f59e0b', display: 'flex', alignItems: 'center', gap: 8 }}>
-            <FaFileAlt /> Pending Verifications
+            <FaFileAlt /> Driver Identity Approvals
             <span style={{ background: '#fef3c7', color: '#d97706', fontSize: 11, fontWeight: 700, padding: '2px 10px', borderRadius: 12 }}>
-              {drivers.filter(d => d.verificationStatus === 'pending' || d.verificationStatus === 'under_review').length}
+              {pendingApprovalDrivers.length}
             </span>
           </div>
           <div className="admin-activity-list">
-            {drivers.filter(d => d.verificationStatus === 'pending' || d.verificationStatus === 'under_review').map(driver => (
+            {pendingApprovalDrivers.map((driver) => {
+              const approvalIssue = getDriverApprovalIssue(driver);
+              return (
               <div key={driver._id} style={{ background: '#fffbeb', borderLeft: '4px solid #f59e0b', borderRadius: 12, padding: 16, marginBottom: 12 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
                   <div style={{ width: 40, height: 40, borderRadius: '50%', background: '#f59e0b15', color: '#f59e0b', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -692,7 +932,12 @@ const DriverManagement = () => {
                     <div style={{ fontSize: 12, color: '#6b7280' }}>{driver.user?.phoneNumber || driver.phoneNumber}</div>
                   </div>
                   <div style={{ display: 'flex', gap: 6 }} onClick={e => e.stopPropagation()}>
-                    <button onClick={() => handleApprove(driver._id)} style={{ padding: '8px 14px', fontSize: 12, borderRadius: 8, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#10b981', color: 'white', fontWeight: 600 }}>
+                    <button
+                      onClick={() => handleApprove(driver._id)}
+                      disabled={Boolean(approvalIssue)}
+                      title={approvalIssue || 'Approve driver'}
+                      style={{ padding: '8px 14px', fontSize: 12, borderRadius: 8, border: 'none', cursor: approvalIssue ? 'not-allowed' : 'pointer', opacity: approvalIssue ? 0.55 : 1, display: 'inline-flex', alignItems: 'center', gap: 4, background: '#10b981', color: 'white', fontWeight: 600 }}
+                    >
                       <FaCheckCircle /> Approve
                     </button>
                     <button onClick={() => handleReject(driver._id, 'Documents not verified')} style={{ padding: '8px 14px', fontSize: 12, borderRadius: 8, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#ef4444', color: 'white', fontWeight: 600 }}>
@@ -726,48 +971,20 @@ const DriverManagement = () => {
                     </div>
                   ))}
                 </div>
+                {approvalIssue && (
+                  <div style={{ marginTop: 10, fontSize: 12, fontWeight: 600, color: '#b91c1c' }}>
+                    Approval blocked: {approvalIssue}
+                  </div>
+                )}
               </div>
-            ))}
-            {drivers.filter(d => d.verificationStatus === 'pending' || d.verificationStatus === 'under_review').length === 0 && (
+              );
+            })}
+            {pendingApprovalDrivers.length === 0 && (
               <div style={{ padding: '40px 20px', textAlign: 'center', color: '#6b7280' }}>
                 <FaCheckCircle style={{ fontSize: 40, color: '#10b981', marginBottom: 12 }} />
                 <p>All driver verifications are complete</p>
               </div>
             )}
-          </div>
-          <div className="admin-section-title" style={{ marginTop: 24 }}><FaFileAlt /> Document Status Overview</div>
-          <div className="admin-activity-list">
-            {drivers.filter(d => d.verificationStatus !== 'pending' && d.verificationStatus !== 'under_review').map(driver => (
-              <div key={driver._id} className="admin-activity-item" style={{ borderLeft: `3px solid ${driver.verificationStatus === 'approved' ? '#10b981' : '#ef4444'}`, borderRadius: 10, padding: 14, marginBottom: 8 }}>
-                <div className="admin-activity-info" style={{ flex: 1 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                    <div style={{ fontWeight: 600 }}>{driver.user?.firstName || driver.firstName} {driver.user?.lastName || driver.lastName}</div>
-                    <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 10, background: driver.verificationStatus === 'approved' ? '#dcfce7' : '#fef2f2', color: driver.verificationStatus === 'approved' ? '#15803d' : '#dc2626', fontWeight: 600 }}>
-                      {driver.verificationStatus}
-                    </span>
-                    {driver.isSuspended && <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 10, background: '#fef3c7', color: '#92400e', fontWeight: 600 }}>Suspended</span>}
-                    {driver.isBanned && <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 10, background: '#7f1d1d15', color: '#7f1d1d', fontWeight: 600 }}>Banned</span>}
-                  </div>
-                  <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
-                    {[
-                      ['License', driver.licensePhoto],
-                      ['National ID', driver.nationalIdPhoto],
-                      ['Vehicle Photo', driver.vehicle?.vehiclePhoto],
-                      ['Registration', driver.vehicle?.registrationPhoto],
-                      ['Vehicle Libre', driver.documents?.librePhoto?.data],
-                      ['Insurance', driver.documents?.insurancePhoto?.data],
-                    ].map(([label, photoData]) => {
-                      const hasDoc = Boolean(photoData);
-                      return (
-                        <span key={label} style={{ fontSize: 10, padding: '3px 10px', borderRadius: 8, background: hasDoc ? '#dcfce715' : '#f3f4f6', color: hasDoc ? '#15803d' : '#9ca3af', fontWeight: 600 }}>
-                          {label}: {hasDoc ? 'On file' : 'Not uploaded'}
-                        </span>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            ))}
           </div>
         </>
       )}
@@ -1091,27 +1308,44 @@ const DriverManagement = () => {
         </>
       )}
 
-      {activeTab === 'vehicles' && (
+      {activeTab === 'approvals' && (
         <>
-          <div className="admin-section-title"><FaCarSide /> Driver Vehicle Approvals ({pendingApprovalVehicles.length} pending)</div>
-          {fleetVehicles.length === 0 ? (
+          <div className="admin-section-title"><FaCarSide /> Vehicle Approvals and Driver Assignments ({pendingApprovalVehicles.length + pendingAssignmentReviews.length} pending review)</div>
+          {driverVehicles.length === 0 ? (
             <div style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
-              No vehicles registered yet.
+              No driver vehicles registered yet.
             </div>
           ) : (
             <div className="admin-activity-list">
-              {fleetVehicles
+              {driverVehicles
                 .slice()
                 .sort((a, b) => Number(a.isActive && a.status !== 'inactive') - Number(b.isActive && b.status !== 'inactive'))
                 .map((vehicle) => {
-                  const isApproved = vehicle.isActive && vehicle.status !== 'inactive';
                   const assignedDriverUser = vehicle.driver?.user;
                   const isThirdParty = vehicle.ownershipType === 'third_party_owned';
+                  const ownerVerified = !isThirdParty || vehicle.ownerVerificationStatus === 'verified';
+                  const isOperationallyActive = vehicle.isActive && vehicle.status === 'active';
+                  const expiryIssue = getVehicleExpiryIssue(vehicle);
+                  const registrationExpiry = getExpiryStatus(vehicle.registrationExpiry);
+                  const insuranceExpiry = getExpiryStatus(vehicle.insuranceExpiry);
+                  const isApproved = isOperationallyActive && ownerVerified && !expiryIssue;
                   const libreUrl = vehicle.registrationPhoto || vehicle.driver?.documents?.librePhoto?.data;
-                  const missingThirdPartyDocs = isThirdParty && (!libreUrl || !vehicle.authorizationLetterPhoto);
+                  const missingVehicleDocuments = (
+                    !libreUrl
+                    || !vehicle.vehiclePhoto
+                    || !vehicle.insurancePhoto
+                  );
+                  const missingThirdPartyDocs = isThirdParty && (
+                    !libreUrl
+                    || !vehicle.ownerNationalIdPhoto
+                    || !vehicle.authorizationLetterPhoto
+                  );
                   const docLinks = [
                     { label: 'Libre / Registration', url: libreUrl },
-                    ...(isThirdParty ? [{ label: 'Authorization Letter', url: vehicle.authorizationLetterPhoto }] : []),
+                    ...(isThirdParty ? [
+                      { label: 'Owner Fayda ID', url: vehicle.ownerNationalIdPhoto },
+                      { label: 'Authorization Letter', url: vehicle.authorizationLetterPhoto }
+                    ] : []),
                     { label: 'Vehicle Photo', url: vehicle.vehiclePhoto },
                     { label: 'Insurance', url: vehicle.insurancePhoto }
                   ];
@@ -1121,7 +1355,7 @@ const DriverManagement = () => {
                         <div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                             <span style={{ fontWeight: 700, fontSize: 15 }}>
-                              {vehicle.make} {vehicle.model} ({vehicle.plateNumber})
+                              {vehicle.make} {vehicle.model} {vehicle.year ? `(${vehicle.year})` : ''} · {vehicle.plateNumber}
                             </span>
                             <span style={{
                               fontSize: 11,
@@ -1135,9 +1369,9 @@ const DriverManagement = () => {
                             </span>
                           </div>
                           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-                            {vehicle.vehicleType} · {(vehicle.serviceType || 'both').replace('_', '-')} · {vehicle.capacity} seats
-                            {assignedDriverUser ? ` · Driver: ${assignedDriverUser.firstName || ''} ${assignedDriverUser.lastName || ''}`.trim() : ''}
-                            {vehicle.driver?.nationalId ? ` (Fayda: ${vehicle.driver.nationalId})` : ''}
+                            {vehicle.color || 'Color not provided'} · {vehicle.vehicleType} · {(vehicle.serviceType || 'both').replace('_', '-')} · {vehicle.capacity} seats
+                            {assignedDriverUser ? ` · Driver: ${assignedDriverUser.firstName || ''} ${assignedDriverUser.lastName || ''} (${assignedDriverUser.phoneNumber || 'no phone'})` : ' · No driver assigned'}
+                            {vehicle.driver?.verificationStatus ? ` · Driver verification: ${vehicle.driver.verificationStatus}` : ''}
                           </div>
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -1149,28 +1383,78 @@ const DriverManagement = () => {
                             background: isApproved ? '#dcfce7' : '#fef3c7',
                             color: isApproved ? '#15803d' : '#92400e'
                           }}>
-                            {isApproved ? 'Approved (Active)' : 'Pending Approval'}
+                            {isApproved ? 'Approved (Active)' : isOperationallyActive ? 'Active · Review required' : 'Pending Approval'}
                           </span>
-                          {!isApproved ? (
-                            <button
-                              className="admin-management-action is-success"
-                              disabled={missingThirdPartyDocs}
-                              title={missingThirdPartyDocs ? 'Driver must upload Libre and Owner Authorization Letter first' : 'Approve Vehicle'}
-                              style={missingThirdPartyDocs ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
-                              onClick={() => handleUpdateVehicleApproval(vehicle, 'active')}
-                            >
-                              <FaCheckCircle /> Approve Vehicle
-                            </button>
-                          ) : (
+                          {isThirdParty && vehicle.ownerVerificationStatus !== 'verified' && (
+                            <>
+                              <button
+                                className="admin-management-action is-success"
+                                disabled={missingThirdPartyDocs}
+                                title={missingThirdPartyDocs ? 'Owner ID, registration, and authorization must be uploaded first' : 'Verify owner identity and authorization'}
+                                style={missingThirdPartyDocs ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
+                                onClick={() => handleReviewVehicleOwner(vehicle, 'verify')}
+                              >
+                                <FaUserCheck /> Verify Owner
+                              </button>
+                              <button
+                                className="admin-management-action is-danger"
+                                onClick={() => handleReviewVehicleOwner(vehicle, 'reject')}
+                              >
+                                <FaTimesCircle /> Reject Owner
+                              </button>
+                            </>
+                          )}
+                          {isOperationallyActive ? (
                             <button
                               className="admin-management-action is-danger"
                               onClick={() => handleUpdateVehicleApproval(vehicle, 'inactive')}
                             >
                               <FaTimesCircle /> Deactivate
                             </button>
+                          ) : (
+                              <button
+                                className="admin-management-action is-success"
+                                disabled={missingVehicleDocuments || missingThirdPartyDocs || !ownerVerified || Boolean(expiryIssue)}
+                                title={expiryIssue || (!ownerVerified ? 'Verify the third-party owner first' : missingThirdPartyDocs ? 'Owner ID, Libre, and authorization documents are required' : missingVehicleDocuments ? 'Vehicle photo, Libre, and insurance documents are required' : 'Approve Vehicle')}
+                                style={missingVehicleDocuments || missingThirdPartyDocs || !ownerVerified || expiryIssue ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
+                                onClick={() => handleUpdateVehicleApproval(vehicle, 'active')}
+                              >
+                                <FaCheckCircle /> Approve Vehicle
+                              </button>
                           )}
                         </div>
                       </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 8, marginTop: 12, fontSize: 12 }}>
+                        <div><strong>Registration expires:</strong> <span style={{ color: ['missing', 'invalid', 'expired'].includes(registrationExpiry.status) ? '#b91c1c' : registrationExpiry.status === 'expiring' ? '#b45309' : '#15803d' }}>{registrationExpiry.label}</span></div>
+                        <div><strong>Insurance expires:</strong> <span style={{ color: ['missing', 'invalid', 'expired'].includes(insuranceExpiry.status) ? '#b91c1c' : insuranceExpiry.status === 'expiring' ? '#b45309' : '#15803d' }}>{insuranceExpiry.label}</span></div>
+                      </div>
+
+                      <details style={{ marginTop: 12 }}>
+                        <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Configure seat map for future trips</summary>
+                        <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                          Enter one row per line; separate the aisle with |. Example: 1A 1B | 1C 1D.
+                          Leave blank to use automatic 2+2 seat numbering. Existing trips are unchanged.
+                        </p>
+                        <textarea
+                          aria-label={`Seat map for ${vehicle.plateNumber}`}
+                          rows={4}
+                          value={seatLayoutDrafts[vehicle._id] ?? formatVehicleSeatLayout(vehicle.seatLayout)}
+                          onChange={event => setSeatLayoutDrafts(current => ({
+                            ...current,
+                            [vehicle._id]: event.target.value
+                          }))}
+                          placeholder={'1A 1B | 1C 1D\n2A 2B | 2C 2D'}
+                          style={{ width: '100%', boxSizing: 'border-box', marginTop: 4, padding: 8 }}
+                        />
+                        <button
+                          type="button"
+                          className="admin-management-action is-success"
+                          onClick={() => handleSaveVehicleSeatLayout(vehicle)}
+                        >
+                          Save seat map
+                        </button>
+                      </details>
 
                       {isThirdParty && (
                         <div style={{
@@ -1186,11 +1470,26 @@ const DriverManagement = () => {
                         }}>
                           <div><strong>Owner Name:</strong> {vehicle.ownerFullName || '—'}</div>
                           <div><strong>Owner Phone:</strong> {vehicle.ownerPhoneNumber || '—'}</div>
-                          <div><strong>Owner Fayda ID:</strong> {vehicle.ownerNationalId || '—'}</div>
+                          <div>
+                            <strong>Owner Fayda ID:</strong> {revealedOwnerIds[vehicle._id] ? vehicle.ownerNationalId || '—' : maskFaydaId(vehicle.ownerNationalId)}
+                            {vehicle.ownerNationalId && (
+                              <button
+                                type="button"
+                                onClick={() => setRevealedOwnerIds((current) => ({ ...current, [vehicle._id]: !current[vehicle._id] }))}
+                                style={{ marginLeft: 8, border: 0, background: 'transparent', color: '#2563eb', cursor: 'pointer' }}
+                              >
+                                {revealedOwnerIds[vehicle._id] ? 'Hide' : 'Reveal'}
+                              </button>
+                            )}
+                          </div>
+                          <div><strong>Owner Review:</strong> {vehicle.ownerVerificationStatus || 'pending'}</div>
+                          {vehicle.ownerVerifiedAt && <div><strong>Owner reviewed:</strong> {new Date(vehicle.ownerVerifiedAt).toLocaleString()}</div>}
+                          {vehicle.ownerVerifiedBy && <div><strong>Reviewed by:</strong> {vehicle.ownerVerifiedBy.firstName} {vehicle.ownerVerifiedBy.lastName}</div>}
+                          {vehicle.ownerVerificationNotes && <div><strong>Review note:</strong> {vehicle.ownerVerificationNotes}</div>}
                         </div>
                       )}
 
-                      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 10, fontSize: 12 }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginTop: 12 }}>
                         {docLinks.map((doc) => (
                           doc.url ? (
                             <a
@@ -1198,13 +1497,14 @@ const DriverManagement = () => {
                               href={doc.url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              style={{ color: '#2563eb', fontWeight: 600, textDecoration: 'underline' }}
+                              style={{ color: '#2563eb', fontWeight: 600, textDecoration: 'none', border: '1px solid #dbeafe', borderRadius: 8, overflow: 'hidden', background: '#fff' }}
                             >
-                              View {doc.label}
+                              <img src={doc.url} alt={doc.label} style={{ width: '100%', height: 92, objectFit: 'cover', display: 'block' }} />
+                              <span style={{ display: 'block', padding: '7px 8px' }}>View {doc.label}</span>
                             </a>
                           ) : (
-                            <span key={doc.label} style={{ color: isThirdParty && (doc.label.includes('Libre') || doc.label.includes('Authorization')) ? '#b45309' : 'var(--text-muted)' }}>
-                              {doc.label}: Not uploaded
+                            <span key={doc.label} style={{ color: '#b91c1c', border: '1px dashed #fca5a5', borderRadius: 8, padding: 10, fontSize: 12 }}>
+                              {doc.label}: Missing
                             </span>
                           )
                         ))}
@@ -1212,12 +1512,181 @@ const DriverManagement = () => {
 
                       {missingThirdPartyDocs && !isApproved && (
                         <div style={{ marginTop: 8, fontSize: 12, fontWeight: 600, color: '#b45309' }}>
-                          Waiting for Libre (Registration) and Owner Authorization Letter before approval.
+                          Waiting for owner ID, Libre (Registration), and signed Owner Authorization Letter.
+                        </div>
+                      )}
+                      {missingVehicleDocuments && !isApproved && (
+                        <div style={{ marginTop: 8, fontSize: 12, fontWeight: 600, color: '#b45309' }}>
+                          Vehicle photo, registration (Libre), and insurance must be uploaded before approval.
+                        </div>
+                      )}
+                      {expiryIssue && (
+                        <div style={{ marginTop: 8, fontSize: 12, fontWeight: 700, color: '#b91c1c' }}>
+                          {expiryIssue}
+                        </div>
+                      )}
+                      {isThirdParty && vehicle.ownerVerificationStatus === 'rejected' && !isApproved && (
+                        <div style={{ marginTop: 8, fontSize: 12, fontWeight: 600, color: '#b91c1c' }}>
+                          Owner verification was rejected: {vehicle.ownerVerificationNotes || 'Review the submitted documents again.'}
                         </div>
                       )}
                     </div>
                   );
                 })}
+            </div>
+          )}
+
+          <div className="admin-section-title" style={{ marginTop: 28 }}>
+            <FaExchangeAlt /> Driver-to-Vehicle Assignment Requests
+          </div>
+          {vehicleAssignments.length === 0 ? (
+            <p style={{ color: 'var(--text-muted)' }}>No vehicle assignment requests or history yet.</p>
+          ) : (
+            <div className="admin-activity-list">
+              {vehicleAssignments.map((assignment) => {
+                const requestedDriver = assignment.driver?.user;
+                const previousDriver = assignment.previousDriver?.user;
+                const ownerFields = assignment.ownershipType === 'third_party_owned';
+                const assignmentOwnerKey = `assignment-${assignment._id}`;
+                const assignmentVehicle = assignment.vehicle || {};
+                const assignmentRegistrationExpiry = getExpiryStatus(assignmentVehicle.registrationExpiry);
+                const assignmentInsuranceExpiry = getExpiryStatus(assignmentVehicle.insuranceExpiry);
+                const assignmentExpiryIssue = getVehicleExpiryIssue(assignmentVehicle);
+                const assignmentRegistrationPhoto = assignmentVehicle.registrationPhoto
+                  || assignmentVehicle.driver?.documents?.librePhoto?.data;
+                const assignmentMissingVehicleDocuments = (
+                  !assignmentVehicle.vehiclePhoto
+                  || !assignmentRegistrationPhoto
+                  || !assignmentVehicle.insurancePhoto
+                );
+                const assignmentMissingOwnerDocuments = ownerFields && (
+                  !assignment.ownerNationalIdPhoto || !assignment.authorizationLetterPhoto || !assignmentRegistrationPhoto
+                );
+                return (
+                  <div key={assignment._id} style={{ padding: 16, marginBottom: 12, border: '1px solid var(--border-light)', borderRadius: 14, background: 'var(--card)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                      <div>
+                        <strong>{assignmentVehicle.make} {assignmentVehicle.model} {assignmentVehicle.year ? `(${assignmentVehicle.year})` : ''} · {assignmentVehicle.plateNumber}</strong>
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                          Requested driver: {requestedDriver ? `${requestedDriver.firstName || ''} ${requestedDriver.lastName || ''}`.trim() : 'Unknown'}
+                          {requestedDriver?.phoneNumber ? ` (${requestedDriver.phoneNumber})` : ''}
+                          {previousDriver ? ` · Previous driver: ${previousDriver.firstName || ''} ${previousDriver.lastName || ''} (${previousDriver.phoneNumber || 'no phone'})` : ''}
+                          {' · '}{ownerFields ? `Third-party owner: ${assignment.ownerFullName || '—'}` : 'Self-owned by requesting driver'}
+                        </div>
+                        <div style={{ fontSize: 12, marginTop: 4 }}>
+                          Status: {assignment.status.replace(/_/g, ' ')}
+                          {' · '}Driver verification: {assignment.driver?.verificationStatus || 'pending'}
+                          {assignment.driver?.nationalId ? ` · Driver Fayda ID: ${revealedOwnerIds[`driver-${assignment._id}`] ? assignment.driver.nationalId : maskFaydaId(assignment.driver.nationalId)}` : ''}
+                          {assignment.driver?.nationalId && (
+                            <button
+                              type="button"
+                              onClick={() => setRevealedOwnerIds((current) => ({ ...current, [`driver-${assignment._id}`]: !current[`driver-${assignment._id}`] }))}
+                              style={{ marginLeft: 6, border: 0, background: 'transparent', color: '#2563eb', cursor: 'pointer' }}
+                            >
+                              {revealedOwnerIds[`driver-${assignment._id}`] ? 'Hide' : 'Reveal'}
+                            </button>
+                          )}
+                          {assignment.driver?.nationalIdPhoto && (
+                            <> · <a href={assignment.driver.nationalIdPhoto} target="_blank" rel="noopener noreferrer">View driver ID</a></>
+                          )}
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        {assignment.status === 'pending_owner_review' && (
+                          <button
+                            className="admin-management-action is-success"
+                            disabled={assignmentMissingOwnerDocuments}
+                            title={assignmentMissingOwnerDocuments ? 'Owner ID, registration, and signed authorization must be uploaded first' : 'Verify owner identity and authorization'}
+                            onClick={() => handleReviewVehicleAssignment(assignment, 'verify_owner')}
+                          >
+                            <FaUserCheck /> Verify Owner
+                          </button>
+                        )}
+                        {assignment.status === 'pending_admin_review' && (
+                          <button
+                            className="admin-management-action is-success"
+                            disabled={Boolean(assignmentExpiryIssue) || assignmentMissingVehicleDocuments}
+                            title={assignmentExpiryIssue || (assignmentMissingVehicleDocuments ? 'Vehicle photo, Libre, and insurance documents are required' : 'Approve assignment')}
+                            onClick={() => handleReviewVehicleAssignment(assignment, 'approve')}
+                          >
+                            <FaCheckCircle /> Approve Assignment
+                          </button>
+                        )}
+                        {['pending_owner_review', 'pending_admin_review'].includes(assignment.status) && (
+                          <button className="admin-management-action is-danger" onClick={() => handleReviewVehicleAssignment(assignment, 'reject')}>
+                            <FaTimesCircle /> Reject
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8, marginTop: 12, fontSize: 12 }}>
+                      <div><strong>Color:</strong> {assignmentVehicle.color || '—'}</div>
+                      <div><strong>Type:</strong> {assignmentVehicle.vehicleType || '—'}</div>
+                      <div><strong>Service:</strong> {(assignmentVehicle.serviceType || 'both').replace('_', '-')}</div>
+                      <div><strong>Capacity:</strong> {assignmentVehicle.capacity || '—'} seats</div>
+                      <div><strong>Registration expires:</strong> {assignmentRegistrationExpiry.label}</div>
+                      <div><strong>Insurance expires:</strong> {assignmentInsuranceExpiry.label}</div>
+                      <div><strong>Request submitted:</strong> {assignment.createdAt ? new Date(assignment.createdAt).toLocaleString() : '—'}</div>
+                      {assignment.ownerVerifiedAt && <div><strong>Owner verified:</strong> {new Date(assignment.ownerVerifiedAt).toLocaleString()}</div>}
+                      {assignment.ownerVerifiedBy && <div><strong>Owner reviewed by:</strong> {assignment.ownerVerifiedBy.firstName} {assignment.ownerVerifiedBy.lastName}</div>}
+                      {assignment.reviewedAt && <div><strong>Admin reviewed:</strong> {new Date(assignment.reviewedAt).toLocaleString()}</div>}
+                      {assignment.reviewedBy && <div><strong>Reviewed by:</strong> {assignment.reviewedBy.firstName} {assignment.reviewedBy.lastName}</div>}
+                      {assignment.assignedAt && <div><strong>Assigned:</strong> {new Date(assignment.assignedAt).toLocaleString()}</div>}
+                    </div>
+                    {assignmentExpiryIssue && (
+                      <div style={{ marginTop: 8, color: '#b91c1c', fontSize: 12, fontWeight: 700 }}>
+                        {assignmentExpiryIssue}
+                      </div>
+                    )}
+                    {assignmentMissingVehicleDocuments && (
+                      <div style={{ marginTop: 8, color: '#b91c1c', fontSize: 12, fontWeight: 700 }}>
+                        Vehicle photo, registration (Libre), and insurance documents are required before reassignment.
+                      </div>
+                    )}
+                    {assignmentMissingOwnerDocuments && (
+                      <div style={{ marginTop: 8, color: '#b91c1c', fontSize: 12, fontWeight: 700 }}>
+                        Owner ID, registration (Libre), and signed authorization are required before owner review.
+                      </div>
+                    )}
+                    {ownerFields && (
+                      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 10, fontSize: 12 }}>
+                        <span><strong>Owner phone:</strong> {assignment.ownerPhoneNumber || '—'}</span>
+                        <span>
+                          <strong>Owner Fayda ID:</strong> {revealedOwnerIds[assignmentOwnerKey] ? assignment.ownerNationalId || '—' : maskFaydaId(assignment.ownerNationalId)}
+                          {assignment.ownerNationalId && (
+                            <button
+                              type="button"
+                              onClick={() => setRevealedOwnerIds((current) => ({ ...current, [assignmentOwnerKey]: !current[assignmentOwnerKey] }))}
+                              style={{ marginLeft: 6, border: 0, background: 'transparent', color: '#2563eb', cursor: 'pointer' }}
+                            >
+                              {revealedOwnerIds[assignmentOwnerKey] ? 'Hide' : 'Reveal'}
+                            </button>
+                          )}
+                        </span>
+                        {assignment.ownerFullName && <span><strong>Owner name:</strong> {assignment.ownerFullName}</span>}
+                        {assignment.ownerNationalIdPhoto && <a href={assignment.ownerNationalIdPhoto} target="_blank" rel="noopener noreferrer">View owner ID</a>}
+                        {assignment.authorizationLetterPhoto && <a href={assignment.authorizationLetterPhoto} target="_blank" rel="noopener noreferrer">View authorization</a>}
+                      </div>
+                    )}
+                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 10, fontSize: 12 }}>
+                      {[
+                        ['Vehicle Photo', assignmentVehicle.vehiclePhoto],
+                        ['Registration / Libre', assignmentRegistrationPhoto],
+                        ['Insurance', assignmentVehicle.insurancePhoto]
+                      ].map(([label, url]) => (
+                        url
+                          ? <a key={label} href={url} target="_blank" rel="noopener noreferrer">{`View ${label}`}</a>
+                          : <span key={label} style={{ color: '#b91c1c' }}>{label}: Missing</span>
+                      ))}
+                    </div>
+                    {assignment.rejectionReason && (
+                      <div style={{ marginTop: 8, color: '#b91c1c', fontSize: 12 }}>
+                        Rejected: {assignment.rejectionReason}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </>
@@ -1250,8 +1719,20 @@ const DriverManagement = () => {
             {detailTab === 'overview' && (
               <div className="driver-detail">
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: '#f9fafb', marginBottom: 6 }}><span className="detail-key">Phone</span><span className="detail-val">{selectedDriver.user?.phoneNumber || selectedDriver.phoneNumber}</span></div>
-                <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: 'white', marginBottom: 6 }}><span className="detail-key">Vehicle</span><span className="detail-val">{selectedDriver.vehicle ? `${selectedDriver.vehicle.make} ${selectedDriver.vehicle.model} (${selectedDriver.vehicle.type})` : 'No vehicle registered'}</span></div>
-                <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: '#f9fafb', marginBottom: 6 }}><span className="detail-key">Plate</span><span className="detail-val">{selectedDriver.vehicle?.plateNumber}</span></div>
+                <div style={{ margin: '10px 0 14px' }}>
+                  <strong style={{ display: 'block', marginBottom: 8 }}>Registered vehicles ({selectedDriver.vehicles?.length || 0})</strong>
+                  {selectedDriver.vehicles?.length ? selectedDriver.vehicles.map(vehicle => (
+                    <div key={vehicle._id} style={{ padding: 10, marginBottom: 6, borderRadius: 8, background: 'white', border: '1px solid #e5e7eb' }}>
+                      <strong>{vehicle.make} {vehicle.model} · {vehicle.plateNumber}</strong>
+                      <div style={{ marginTop: 4, fontSize: 12, color: '#6b7280' }}>
+                        {vehicle.ownershipType === 'third_party_owned'
+                          ? `Third-party owner: ${vehicle.ownerFullName || 'Not provided'} · Owner review: ${vehicle.ownerVerificationStatus || 'pending'}`
+                          : 'Self-owned'}
+                        {' · '}{vehicle.isActive && vehicle.status === 'active' ? 'Approved and active' : 'Pending / inactive'}
+                      </div>
+                    </div>
+                  )) : <span style={{ color: '#6b7280', fontSize: 12 }}>No vehicle registered</span>}
+                </div>
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: 'white', marginBottom: 6 }}><span className="detail-key">Status</span><span className="detail-val" style={{ color: getStatusColor(selectedDriver.status), fontWeight: 600 }}>{selectedDriver.status}</span></div>
                 <div className="detail-row" style={{ padding: '10px 12px', borderRadius: 8, background: '#f9fafb', marginBottom: 6 }}><span className="detail-key">Rating</span><span className="detail-val">{getDriverRating(selectedDriver) ? `⭐ ${getDriverRating(selectedDriver).toFixed(1)}` : 'No ratings yet'}</span></div>
                 <div style={{ margin: '10px 0 14px' }}>

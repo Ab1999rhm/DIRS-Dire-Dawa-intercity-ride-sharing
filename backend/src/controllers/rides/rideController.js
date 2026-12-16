@@ -700,7 +700,15 @@ exports.acceptRideRequest = asyncHandler(async (req, res) => {
     return res.status(403).json({ error: 'Driver not verified' });
   }
 
-  const vehicle = await Vehicle.findOne({ driver: driver._id, isActive: true });
+  const vehicle = await Vehicle.findOne({
+    driver: driver._id,
+    isActive: true,
+    status: 'active',
+    $or: [
+      { ownershipType: { $ne: 'third_party_owned' } },
+      { ownerVerificationStatus: 'verified' }
+    ]
+  });
   if (!vehicle) {
     return res.status(400).json({ error: 'No active vehicle found' });
   }
@@ -2035,7 +2043,15 @@ exports.getDriverStats = asyncHandler(async (req, res) => {
     .sort({ createdAt: -1 })
     .limit(5);
 
-  const vehicle = await Vehicle.findOne({ driver: driver._id, isActive: true });
+  const vehicle = await Vehicle.findOne({
+    driver: driver._id,
+    isActive: true,
+    status: 'active',
+    $or: [
+      { ownershipType: { $ne: 'third_party_owned' } },
+      { ownerVerificationStatus: 'verified' }
+    ]
+  });
 
   res.json({
     todayTrips,

@@ -90,7 +90,7 @@ const Navbar = ({ onMenuToggle }) => {
       return [
         { path: '/admin', label: 'Dashboard', icon: <FaShieldAlt /> },
         { path: '/admin/users', label: 'Users', icon: <FaUser /> },
-        { path: '/admin/drivers', label: 'Drivers', icon: <FaCar /> },
+        { path: '/admin/driver-management', label: 'Driver & Vehicle Approvals', icon: <FaCar /> },
       ];
     }
     return [
