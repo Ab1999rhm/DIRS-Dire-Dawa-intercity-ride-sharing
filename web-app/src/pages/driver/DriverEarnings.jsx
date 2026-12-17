@@ -195,16 +195,17 @@ const DriverEarnings = () => {
 
         <div className="input-group" style={{ marginBottom: 16 }}>
           <label>Amount (min 100 ETB)</label>
-          <div className="input-wrapper">
-            <FaMoneyBillWave className="input-icon" />
+          <div className="input-wrapper driver-withdraw-amount-wrapper">
+            <FaMoneyBillWave className="input-icon driver-withdraw-amount-icon" />
             <input
+              className="driver-withdraw-amount-input"
               type="number"
               placeholder="Enter amount"
               value={withdrawAmount}
               onChange={e => setWithdrawAmount(e.target.value)}
               min="100"
               max={availableBalance}
-              style={{ width: '100%', padding: '12px', border: 'none', background: 'transparent', outline: 'none' }}
+              style={{ border: 'none', background: 'transparent', outline: 'none' }}
             />
           </div>
         </div>
