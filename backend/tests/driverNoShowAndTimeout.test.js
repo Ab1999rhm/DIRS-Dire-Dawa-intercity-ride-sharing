@@ -819,6 +819,12 @@ describe('Driver no-show, late arrival, and timeout handling', () => {
     expect(driverTripsRes.statusCode).toBe(200);
     expect(driverTripsRes.body.tripStartWindowMinutes).toBe(45);
 
+    // Keep the start/payout portion valid across midnight; the overdue ticket checks above use the original departure time.
+    await VehicleTrip.updateOne(
+      { _id: vTrip._id },
+      { $set: { departureTime: new Date(Date.now() + 10 * 60_000) } }
+    );
+
     // Start clears delayStatus, complete marks RideRequests completed and pays driver for both paid seats
     const startRes = await request(app)
       .post(`/api/rides/intercity/trips/${vTrip._id}/start`)
