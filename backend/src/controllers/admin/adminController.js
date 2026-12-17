@@ -18,6 +18,10 @@ const { dispatchToContacts } = require('../../services/dispatchService');
 const { getVehicleCategory } = require('../../services/vehicleCategoryService');
 const { cancelIntercityVehicleTrip } = require('../../services/intercityCancellationService');
 const { getVehicleExpiryIssue } = require('../../services/vehicleComplianceService');
+const {
+  findIntercityScheduleConflict,
+  withDriverScheduleLocks
+} = require('../../services/intercityDriverScheduleService');
 
 const getDriverApprovalError = async (driver) => {
   const vehicles = await Vehicle.find({
@@ -2223,63 +2227,107 @@ exports.reassignDriver = asyncHandler(async (req, res) => {
   const { tripId } = req.params;
   const { newDriverId } = req.body;
 
-  const trip = await Trip.findById(tripId);
+  let trip = await Trip.findById(tripId);
   if (!trip) {
     return res.status(404).json({ error: 'Trip not found' });
   }
+  const originalTripUpdatedAt = trip.updatedAt?.getTime();
+  const oldDriverId = trip.driver;
   if (['completed', 'cancelled'].includes(trip.status)) {
     return res.status(409).json({ error: 'Cannot reassign a completed or cancelled trip' });
   }
 
-  const newDriver = await Driver.findById(newDriverId).populate('user');
+  let newDriver = await Driver.findById(newDriverId).populate('user');
   if (!newDriver || !newDriver.user) {
     return res.status(404).json({ error: 'New driver not found' });
   }
   if (newDriver.verificationStatus !== 'approved' || newDriver.isSuspended || newDriver.isBanned) {
     return res.status(400).json({ error: 'New driver must be approved and active' });
   }
-  if (newDriver.currentTrip && String(newDriver._id) !== String(trip.driver)) {
-    return res.status(409).json({ error: 'Selected driver is currently busy on another trip' });
-  }
-
-  const newVehicle = await Vehicle.findOne({
-    driver: newDriver._id,
-    isActive: true,
-    status: 'active',
-    $or: [
-      { ownershipType: { $ne: 'third_party_owned' } },
-      { ownerVerificationStatus: 'verified' }
-    ]
-  });
-  if (!newVehicle) {
-    return res.status(400).json({ error: 'The new driver must have an approved vehicle with verified ownership' });
-  }
-  const oldDriverId = trip.driver;
   const oldDriver = oldDriverId ? await Driver.findById(oldDriverId).select('user') : null;
 
-  // Update trip with new driver and reset arrival tracking
-  trip.driver = newDriverId;
-  trip.vehicle = newVehicle._id;
-  trip.acceptedAt = new Date();
-  trip.estimatedArrivalAt = new Date(Date.now() + 10 * 60_000);
-  trip.lateWarningSentAt = null;
-  await trip.save();
-
-  if (trip.rideRequest) {
-    await RideRequest.findByIdAndUpdate(trip.rideRequest, {
-      driver: newDriverId,
-      vehicle: newVehicle._id
+  const result = await withDriverScheduleLocks([oldDriver?.user, newDriver.user._id], async () => {
+    const [currentTrip, currentDriver] = await Promise.all([
+      Trip.findById(tripId),
+      Driver.findById(newDriver._id).populate('user')
+    ]);
+    if (
+      !currentTrip
+      || currentTrip.updatedAt?.getTime() !== originalTripUpdatedAt
+      || ['completed', 'cancelled'].includes(currentTrip.status)
+    ) {
+      return { status: 409, error: 'The trip changed while it was being reassigned. Refresh and try again.' };
+    }
+    if (!currentDriver || !currentDriver.user) {
+      return { status: 404, error: 'New driver not found' };
+    }
+    if (currentDriver.verificationStatus !== 'approved' || currentDriver.isSuspended || currentDriver.isBanned) {
+      return { status: 400, error: 'New driver must be approved and active' };
+    }
+    if (currentDriver.currentTrip && String(currentDriver._id) !== String(currentTrip.driver)) {
+      return { status: 409, error: 'Selected driver is currently busy on another trip' };
+    }
+    const rideRequest = currentTrip.rideRequest
+      ? await RideRequest.findById(currentTrip.rideRequest).select('route')
+      : null;
+    const rideDurationSeconds = Number(rideRequest?.route?.duration);
+    const rideDurationMinutes = Math.max(
+      Number.isFinite(rideDurationSeconds) && rideDurationSeconds > 0
+        ? rideDurationSeconds / 60
+        : 60,
+      1
+    );
+    const scheduleConflict = await findIntercityScheduleConflict({
+      driverUserId: currentDriver.user._id,
+      startTime: new Date(),
+      endTime: new Date(Date.now() + (rideDurationMinutes + 30) * 60_000)
     });
-  }
+    if (scheduleConflict) {
+      return { status: 409, error: 'Selected driver has an intercity trip scheduled during this ride' };
+    }
+    const newVehicle = await Vehicle.findOne({
+      driver: currentDriver._id,
+      isActive: true,
+      status: 'active',
+      $or: [
+        { ownershipType: { $ne: 'third_party_owned' } },
+        { ownerVerificationStatus: 'verified' }
+      ]
+    });
+    if (!newVehicle) {
+      return { status: 400, error: 'The new driver must have an approved vehicle with verified ownership' };
+    }
 
-  // Update driver availability & currentTrip references
-  if (oldDriverId && String(oldDriverId) !== String(newDriverId)) {
-    await Driver.findByIdAndUpdate(oldDriverId, { isAvailable: true, currentTrip: null });
-  }
-  await Driver.findByIdAndUpdate(newDriverId, {
-    isAvailable: false,
-    currentTrip: trip.rideRequest || trip._id
+    currentTrip.driver = currentDriver._id;
+    currentTrip.vehicle = newVehicle._id;
+    currentTrip.acceptedAt = new Date();
+    currentTrip.estimatedArrivalAt = new Date(Date.now() + 10 * 60_000);
+    currentTrip.lateWarningSentAt = null;
+    await currentTrip.save();
+
+    if (currentTrip.rideRequest) {
+      await RideRequest.findByIdAndUpdate(currentTrip.rideRequest, {
+        driver: currentDriver._id,
+        vehicle: newVehicle._id
+      });
+    }
+
+    if (oldDriverId && String(oldDriverId) !== String(currentDriver._id)) {
+      await Driver.findOneAndUpdate(
+        { _id: oldDriverId, currentTrip: currentTrip.rideRequest || currentTrip._id },
+        { $set: { isAvailable: true, currentTrip: null } }
+      );
+    }
+    await Driver.findByIdAndUpdate(currentDriver._id, {
+      isAvailable: false,
+      currentTrip: currentTrip.rideRequest || currentTrip._id
+    });
+    return { trip: currentTrip, newDriver: currentDriver, newVehicle };
   });
+  if (result.error) return res.status(result.status).json({ error: result.error });
+  trip = result.trip;
+  newDriver = result.newDriver;
+  const newVehicle = result.newVehicle;
 
   // Notify parties
   if (oldDriver?.user && String(oldDriverId) !== String(newDriverId)) {

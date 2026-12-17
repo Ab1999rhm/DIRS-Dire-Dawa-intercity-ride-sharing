@@ -19,7 +19,10 @@ const {
   normalizeRideType,
 } = require('../../services/pricingService');
 const { getVehicleCategory, supportsRideType } = require('../../services/vehicleCategoryService');
-const { findIntercityScheduleConflict } = require('../../services/intercityDriverScheduleService');
+const {
+  findIntercityScheduleConflict,
+  withDriverScheduleLocks
+} = require('../../services/intercityDriverScheduleService');
 const { getRoadRoute } = require('../../services/routingService');
 const {
   createLiveShareToken,
@@ -748,47 +751,56 @@ exports.acceptRideRequest = asyncHandler(async (req, res) => {
   const expectedRideEndTime = new Date(
     Date.now() + (estimatedRideDurationMinutes + 30) * 60_000
   );
-  const scheduleConflict = await findIntercityScheduleConflict({
-    driverUserId: req.user._id,
-    startTime: new Date(),
-    endTime: expectedRideEndTime
-  });
-  if (scheduleConflict) {
-    return res.status(409).json({ error: 'You have an intercity trip scheduled during this ride. Finish or reschedule it before accepting.' });
-  }
-
-  const lockedDriver = await Driver.findOneAndUpdate(
-    {
-      _id: driver._id,
-      isAvailable: true,
-      currentTrip: null,
-      isSuspended: { $ne: true },
-      isBanned: { $ne: true }
-    },
-    { $set: { isAvailable: false, currentTrip: rideRequestId } },
-    { new: true }
-  );
-  if (!lockedDriver) {
-    return res.status(409).json({ error: 'Driver is no longer available' });
-  }
-
-  const rideRequest = await RideRequest.findOneAndUpdate(
-    requestFilter,
-    { $set: { driver: driver._id, vehicle: vehicle._id, status: 'accepted', driverSelectionPending: false, expiresAt: null } },
-    { new: true }
-  );
-
-  if (!rideRequest) {
-    await Driver.updateOne(
-      { _id: driver._id, currentTrip: rideRequestId },
-      { $set: { isAvailable: true, currentTrip: null } }
-    );
-    const existingRequest = await RideRequest.findById(rideRequestId).select('selectedDriver driverSelectionPending');
-    if (existingRequest?.selectedDriver && existingRequest.selectedDriver.toString() !== driver._id.toString()) {
-      return res.status(403).json({ error: 'This ride request was assigned to another driver' });
+  const acceptance = await withDriverScheduleLocks([req.user._id], async () => {
+    const scheduleConflict = await findIntercityScheduleConflict({
+      driverUserId: req.user._id,
+      startTime: new Date(),
+      endTime: expectedRideEndTime
+    });
+    if (scheduleConflict) {
+      return {
+        status: 409,
+        error: 'You have an intercity trip scheduled during this ride. Finish or reschedule it before accepting.'
+      };
     }
-    return res.status(400).json({ error: 'Ride request no longer available' });
-  }
+
+    const lockedDriver = await Driver.findOneAndUpdate(
+      {
+        _id: driver._id,
+        isAvailable: true,
+        currentTrip: null,
+        isSuspended: { $ne: true },
+        isBanned: { $ne: true }
+      },
+      { $set: { isAvailable: false, currentTrip: rideRequestId } },
+      { new: true }
+    );
+    if (!lockedDriver) {
+      return { status: 409, error: 'Driver is no longer available' };
+    }
+
+    const acceptedRequest = await RideRequest.findOneAndUpdate(
+      requestFilter,
+      { $set: { driver: driver._id, vehicle: vehicle._id, status: 'accepted', driverSelectionPending: false, expiresAt: null } },
+      { new: true }
+    );
+
+    if (!acceptedRequest) {
+      await Driver.updateOne(
+        { _id: driver._id, currentTrip: rideRequestId },
+        { $set: { isAvailable: true, currentTrip: null } }
+      );
+      const existingRequest = await RideRequest.findById(rideRequestId).select('selectedDriver driverSelectionPending');
+      if (existingRequest?.selectedDriver && existingRequest.selectedDriver.toString() !== driver._id.toString()) {
+        return { status: 403, error: 'This ride request was assigned to another driver' };
+      }
+      return { status: 400, error: 'Ride request no longer available' };
+    }
+
+    return { rideRequest: acceptedRequest };
+  });
+  if (acceptance.error) return res.status(acceptance.status).json({ error: acceptance.error });
+  const rideRequest = acceptance.rideRequest;
 
   // === SHARED RIDE: Create VehicleTrip if shared vehicle type ===
   let vehicleTrip = null;

@@ -21,7 +21,8 @@ const Rating = require('../../models/Rating');
 const { getVehicleCategory, supportsRideType } = require('../../services/vehicleCategoryService');
 const {
   findIntercityScheduleConflict,
-  getProposedTripEndTime
+  getProposedTripEndTime,
+  withDriverScheduleLocks
 } = require('../../services/intercityDriverScheduleService');
 const {
   getSeatPosition,
@@ -185,9 +186,6 @@ exports.createScheduledTrip = asyncHandler(async (req, res) => {
   if (vehicleDoc.driver && String(vehicleDoc.driver) !== String(approvedDriver._id)) {
     return res.status(400).json({ error: 'The selected driver must be assigned to the selected vehicle' });
   }
-  if (approvedDriver.currentTrip) {
-    return res.status(409).json({ error: 'The selected driver is currently assigned to an active ride' });
-  }
   const proposedEndTime = getProposedTripEndTime({
     departureTime: departure,
     estimatedArrivalTime,
@@ -196,35 +194,54 @@ exports.createScheduledTrip = asyncHandler(async (req, res) => {
   if (!proposedEndTime) {
     return res.status(400).json({ error: 'An estimated arrival time is required when the route duration is unavailable' });
   }
-  const scheduleConflict = await findIntercityScheduleConflict({
-    driverUserId: tripDriver,
-    startTime: departure,
-    endTime: proposedEndTime
+  const result = await withDriverScheduleLocks([tripDriver], async () => {
+    const currentDriver = await Driver.findOne({
+      user: tripDriver,
+      verificationStatus: 'approved',
+      isSuspended: { $ne: true },
+      isBanned: { $ne: true }
+    });
+    if (!currentDriver) {
+      return { status: 400, error: 'Only approved active drivers can operate trips' };
+    }
+    if (vehicleDoc.driver && String(vehicleDoc.driver) !== String(currentDriver._id)) {
+      return { status: 400, error: 'The selected driver must be assigned to the selected vehicle' };
+    }
+    if (currentDriver.currentTrip) {
+      return { status: 409, error: 'The selected driver is currently assigned to an active ride' };
+    }
+    const scheduleConflict = await findIntercityScheduleConflict({
+      driverUserId: tripDriver,
+      startTime: departure,
+      endTime: proposedEndTime
+    });
+    if (scheduleConflict) {
+      return { status: 409, error: 'The selected driver is already assigned to an overlapping trip' };
+    }
+    const trip = await VehicleTrip.create({
+      vehicle: vehicleDoc._id,
+      driver: tripDriver,
+      rideType: 'intercity',
+      vehicleType: vehicleDoc.vehicleType,
+      departureCity,
+      destinationCity,
+      departureTerminal,
+      destinationTerminal,
+      departureDate: departure,
+      departureTime: departure,
+      estimatedArrivalTime: estimatedArrivalTime ? new Date(estimatedArrivalTime) : null,
+      farePerSeat: fare.farePerSeat,
+      farePricing: fare.farePricing,
+      baggagePolicy,
+      holdDurationMinutes: Math.min(120, Math.max(1, Number(holdDurationMinutes) || 60)),
+      capacity: vehicleDoc.capacity,
+      seats: makeTripSeatLayout(vehicleDoc.capacity, vehicleDoc.seatLayout),
+      status: 'scheduled'
+    });
+    return { trip };
   });
-  if (scheduleConflict) {
-    return res.status(409).json({ error: 'The selected driver is already assigned to an overlapping trip' });
-  }
-  const trip = await VehicleTrip.create({
-    vehicle: vehicleDoc._id,
-    driver: tripDriver,
-    rideType: 'intercity',
-    vehicleType: vehicleDoc.vehicleType,
-    departureCity,
-    destinationCity,
-    departureTerminal,
-    destinationTerminal,
-    departureDate: departure,
-    departureTime: departure,
-    estimatedArrivalTime: estimatedArrivalTime ? new Date(estimatedArrivalTime) : null,
-    farePerSeat: fare.farePerSeat,
-    farePricing: fare.farePricing,
-    baggagePolicy,
-    holdDurationMinutes: Math.min(120, Math.max(1, Number(holdDurationMinutes) || 60)),
-    capacity: vehicleDoc.capacity,
-    seats: makeTripSeatLayout(vehicleDoc.capacity, vehicleDoc.seatLayout),
-    status: 'scheduled'
-  });
-  res.status(201).json({ trip });
+  if (result.error) return res.status(result.status).json({ error: result.error });
+  res.status(201).json({ trip: result.trip });
 });
 
 exports.quoteScheduledTripFare = asyncHandler(quoteIntercityTrip);
@@ -454,17 +471,43 @@ exports.listAdminBookings = asyncHandler(async (req, res) => {
   })
     .select('-passengerTickets.nationalId -passengerTickets.ticketToken')
     .populate('passenger', 'firstName lastName phoneNumber')
-    .populate('vehicleTrip', 'departureCity destinationCity departureTime status')
+    .populate({
+      path: 'vehicleTrip',
+      select: 'departureCity destinationCity departureTime status driver',
+      populate: { path: 'driver', select: 'firstName lastName averageRating' }
+    })
     .populate('paymentId', 'status method amount refundedAmount')
     .sort({ createdAt: -1 })
     .limit(500);
-  res.json({ bookings });
+  const driverIds = [...new Set(
+    bookings.map(booking => booking.vehicleTrip?.driver?._id).filter(Boolean).map(String)
+  )];
+  const ratings = driverIds.length
+    ? await Rating.aggregate([
+      { $match: { ratee: { $in: driverIds.map(id => new mongoose.Types.ObjectId(id)) } } },
+      { $group: { _id: '$ratee', averageRating: { $avg: '$rating' } } }
+    ])
+    : [];
+  const ratingsByDriver = new Map(
+    ratings.map(({ _id, averageRating }) => [String(_id), Number(averageRating.toFixed(1))])
+  );
+  res.json({
+    bookings: bookings.map(booking => {
+      const data = booking.toObject();
+      const driver = data.vehicleTrip?.driver;
+      const rating = ratingsByDriver.get(String(driver?._id)) ?? Number(driver?.averageRating);
+      data.driverAverageRating = Number.isFinite(rating) && rating > 0 ? rating : null;
+      return data;
+    })
+  });
 });
 
 exports.updateScheduledTrip = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.tripId)) return res.status(400).json({ error: 'Invalid trip ID' });
   const trip = await VehicleTrip.findById(req.params.tripId);
   if (!trip) return res.status(404).json({ error: 'Trip not found' });
+  const originalTripUpdatedAt = trip.updatedAt?.getTime();
+  const originalDriverUserId = trip.driver;
   if (!['scheduled', 'boarding'].includes(trip.status)) {
     return res.status(409).json({ error: 'Only scheduled or boarding trips can be updated' });
   }
@@ -494,9 +537,6 @@ exports.updateScheduledTrip = asyncHandler(async (req, res) => {
   }
   if (vehicleDoc.driver && String(vehicleDoc.driver) !== String(approvedDriver._id)) {
     return res.status(400).json({ error: 'The selected driver must be assigned to the selected vehicle' });
-  }
-  if (approvedDriver.currentTrip) {
-    return res.status(409).json({ error: 'The selected driver is currently assigned to an active ride' });
   }
   const editableFields = [
     'departureCity',
@@ -545,31 +585,58 @@ exports.updateScheduledTrip = asyncHandler(async (req, res) => {
   if (!proposedEndTime) {
     return res.status(400).json({ error: 'An estimated arrival time is required when the route duration is unavailable' });
   }
-  const scheduleConflict = await findIntercityScheduleConflict({
-    driverUserId: tripDriver,
-    startTime: trip.departureTime,
-    endTime: proposedEndTime,
-    excludeTripId: trip._id
+  const result = await withDriverScheduleLocks([originalDriverUserId, tripDriver], async () => {
+    const [currentTrip, currentDriver] = await Promise.all([
+      VehicleTrip.findById(trip._id).select('updatedAt driver status'),
+      Driver.findOne({
+        user: tripDriver,
+        verificationStatus: 'approved',
+        isSuspended: { $ne: true },
+        isBanned: { $ne: true }
+      })
+    ]);
+    if (
+      !currentTrip
+      || currentTrip.updatedAt?.getTime() !== originalTripUpdatedAt
+      || String(currentTrip.driver) !== String(originalDriverUserId)
+      || !['scheduled', 'boarding'].includes(currentTrip.status)
+    ) {
+      return { status: 409, error: 'The scheduled trip changed while it was being updated. Refresh and try again.' };
+    }
+    if (!currentDriver) {
+      return { status: 400, error: 'Only approved active drivers can operate trips' };
+    }
+    if (currentDriver.currentTrip) {
+      return { status: 409, error: 'The selected driver is currently assigned to an active ride' };
+    }
+    const scheduleConflict = await findIntercityScheduleConflict({
+      driverUserId: tripDriver,
+      startTime: trip.departureTime,
+      endTime: proposedEndTime,
+      excludeTripId: trip._id
+    });
+    if (scheduleConflict) {
+      return { status: 409, error: 'The selected driver is already assigned to an overlapping trip' };
+    }
+    if (!vehicleDoc.driver) {
+      vehicleDoc.driver = currentDriver._id;
+      await vehicleDoc.save();
+    }
+    const vehicleChanged = String(trip.vehicle) !== String(vehicleDoc._id);
+    trip.vehicle = vehicleDoc._id;
+    trip.driver = tripDriver;
+    trip.vehicleType = vehicleDoc.vehicleType;
+    if (vehicleChanged || trip.capacity !== vehicleDoc.capacity) {
+      trip.seats = makeTripSeatLayout(vehicleDoc.capacity, vehicleDoc.seatLayout);
+    }
+    trip.capacity = vehicleDoc.capacity;
+    trip.farePerSeat = fare.farePerSeat;
+    trip.farePricing = fare.farePricing;
+    await trip.save();
+    return { trip };
   });
-  if (scheduleConflict) {
-    return res.status(409).json({ error: 'The selected driver is already assigned to an overlapping trip' });
-  }
-  if (!vehicleDoc.driver) {
-    vehicleDoc.driver = approvedDriver._id;
-    await vehicleDoc.save();
-  }
-  const vehicleChanged = String(trip.vehicle) !== String(vehicleDoc._id);
-  trip.vehicle = vehicleDoc._id;
-  trip.driver = tripDriver;
-  trip.vehicleType = vehicleDoc.vehicleType;
-  if (vehicleChanged || trip.capacity !== vehicleDoc.capacity) {
-    trip.seats = makeTripSeatLayout(vehicleDoc.capacity, vehicleDoc.seatLayout);
-  }
-  trip.capacity = vehicleDoc.capacity;
-  trip.farePerSeat = fare.farePerSeat;
-  trip.farePricing = fare.farePricing;
-  await trip.save();
-  res.json({ trip });
+  if (result.error) return res.status(result.status).json({ error: result.error });
+  res.json({ trip: result.trip });
 });
 
 exports.deleteScheduledTrip = asyncHandler(async (req, res) => {
@@ -1376,65 +1443,83 @@ exports.startScheduledTrip = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.tripId)) return res.status(400).json({ error: 'Invalid trip ID' });
   const trip = await VehicleTrip.findById(req.params.tripId);
   if (!trip) return res.status(404).json({ error: 'Trip not found' });
-  if (req.user.role === 'driver' && String(trip.driver) !== String(req.user._id)) {
-    return res.status(403).json({ error: 'You are not assigned to this trip' });
-  }
-  const [assignedDriver, vehicle] = await Promise.all([
-    Driver.findOne({ user: trip.driver }).select('_id currentTrip'),
-    Vehicle.findById(trip.vehicle)
-  ]);
-  if (
-    !vehicle
-    || !vehicle.isActive
-    || vehicle.status !== 'active'
-    || String(vehicle.driver || '') !== String(assignedDriver?._id || '')
-    || (vehicle.ownershipType === 'third_party_owned' && vehicle.ownerVerificationStatus !== 'verified')
-  ) {
-    return res.status(403).json({ error: 'The trip vehicle is no longer approved for this driver' });
-  }
-  if (assignedDriver?.currentTrip) {
-    return res.status(409).json({ error: 'Finish the active ride before starting this scheduled trip' });
-  }
-  if (req.user.role === 'driver') {
-    const driver = await Driver.findOne({ user: req.user._id, verificationStatus: 'approved', isSuspended: { $ne: true }, isBanned: { $ne: true } });
-    if (!driver) return res.status(403).json({ error: 'Only approved active drivers can start trips' });
-  }
-  if (trip.status !== 'boarding') {
-    return res.status(409).json({
-      error: trip.status === 'scheduled'
-        ? 'Scan and check in a passenger ticket before starting this trip'
-        : `Trip cannot start while its status is ${trip.status}`
-    });
-  }
-  if (getAddisAbabaDateKey(trip.departureTime) < getAddisAbabaDateKey(new Date())) {
-    return res.status(409).json({
-      error: 'The scheduled departure day has passed; this trip is overdue and cannot be started'
-    });
-  }
-  const settings = await PlatformSettings.findOne({ isActive: true })
-    .select('intercity.tripStartWindowMinutes')
-    .lean();
-  const configuredWindow = settings?.intercity?.tripStartWindowMinutes;
-  const tripStartWindowMinutes = Number.isInteger(configuredWindow)
-    && configuredWindow >= 0
-    && configuredWindow <= 180
-    ? configuredWindow
-    : 30;
-  const startCutoff = new Date(Date.now() + tripStartWindowMinutes * 60 * 1000);
-  if (trip.departureTime > startCutoff) {
-    const timingMessage = tripStartWindowMinutes === 0
-      ? 'at or after its scheduled departure'
-      : `${tripStartWindowMinutes} minutes before its scheduled departure`;
-    return res.status(409).json({ error: `Trip can start ${timingMessage}` });
-  }
-  const updated = await VehicleTrip.findOneAndUpdate(
-    { _id: trip._id, status: 'boarding', departureTime: { $lte: startCutoff } },
-    { $set: { status: 'in_progress', delayStatus: 'on_time' } },
-    { new: true }
-  );
-  if (!updated) return res.status(409).json({ error: 'Trip status changed. Refresh the trip and try again.' });
-  emitIntercitySeatUpdate(updated);
-  res.json({ trip: updated });
+  const result = await withDriverScheduleLocks([trip.driver], async () => {
+    const currentTrip = await VehicleTrip.findById(trip._id);
+    if (!currentTrip) return { status: 404, error: 'Trip not found' };
+    if (String(currentTrip.driver) !== String(trip.driver)) {
+      return { status: 409, error: 'The trip driver changed. Refresh and try again.' };
+    }
+    if (req.user.role === 'driver' && String(currentTrip.driver) !== String(req.user._id)) {
+      return { status: 403, error: 'You are not assigned to this trip' };
+    }
+    const [assignedDriver, vehicle] = await Promise.all([
+      Driver.findOne({ user: currentTrip.driver }).select('_id currentTrip'),
+      Vehicle.findById(currentTrip.vehicle)
+    ]);
+    if (
+      !vehicle
+      || !vehicle.isActive
+      || vehicle.status !== 'active'
+      || String(vehicle.driver || '') !== String(assignedDriver?._id || '')
+      || (vehicle.ownershipType === 'third_party_owned' && vehicle.ownerVerificationStatus !== 'verified')
+    ) {
+      return { status: 403, error: 'The trip vehicle is no longer approved for this driver' };
+    }
+    if (assignedDriver?.currentTrip) {
+      return { status: 409, error: 'Finish the active ride before starting this scheduled trip' };
+    }
+    if (req.user.role === 'driver') {
+      const driver = await Driver.findOne({
+        user: req.user._id,
+        verificationStatus: 'approved',
+        isSuspended: { $ne: true },
+        isBanned: { $ne: true }
+      });
+      if (!driver) return { status: 403, error: 'Only approved active drivers can start trips' };
+    }
+    if (currentTrip.status !== 'boarding') {
+      return {
+        status: 409,
+        error: currentTrip.status === 'scheduled'
+          ? 'Scan and check in a passenger ticket before starting this trip'
+          : `Trip cannot start while its status is ${currentTrip.status}`
+      };
+    }
+    if (getAddisAbabaDateKey(currentTrip.departureTime) < getAddisAbabaDateKey(new Date())) {
+      return {
+        status: 409,
+        error: 'The scheduled departure day has passed; this trip is overdue and cannot be started'
+      };
+    }
+    const settings = await PlatformSettings.findOne({ isActive: true })
+      .select('intercity.tripStartWindowMinutes')
+      .lean();
+    const configuredWindow = settings?.intercity?.tripStartWindowMinutes;
+    const tripStartWindowMinutes = Number.isInteger(configuredWindow)
+      && configuredWindow >= 0
+      && configuredWindow <= 180
+      ? configuredWindow
+      : 30;
+    const startCutoff = new Date(Date.now() + tripStartWindowMinutes * 60 * 1000);
+    if (currentTrip.departureTime > startCutoff) {
+      const timingMessage = tripStartWindowMinutes === 0
+        ? 'at or after its scheduled departure'
+        : `${tripStartWindowMinutes} minutes before its scheduled departure`;
+      return { status: 409, error: `Trip can start ${timingMessage}` };
+    }
+    const updated = await VehicleTrip.findOneAndUpdate(
+      { _id: currentTrip._id, status: 'boarding', departureTime: { $lte: startCutoff } },
+      { $set: { status: 'in_progress', delayStatus: 'on_time' } },
+      { new: true }
+    );
+    if (!updated) {
+      return { status: 409, error: 'Trip status changed. Refresh the trip and try again.' };
+    }
+    return { trip: updated };
+  });
+  if (result.error) return res.status(result.status).json({ error: result.error });
+  emitIntercitySeatUpdate(result.trip);
+  res.json({ trip: result.trip });
 });
 
 exports.completeTripAndPayout = asyncHandler(async (req, res) => {
@@ -1576,6 +1661,8 @@ exports.reassignScheduledTripDriver = asyncHandler(async (req, res) => {
 
   const trip = await VehicleTrip.findById(req.params.tripId);
   if (!trip) return res.status(404).json({ error: 'Trip not found' });
+  const originalTripUpdatedAt = trip.updatedAt?.getTime();
+  const oldDriverUserId = trip.driver;
   if (!['scheduled', 'boarding'].includes(trip.status)) {
     return res.status(409).json({ error: 'Only scheduled or boarding trips can be reassigned' });
   }
@@ -1590,42 +1677,69 @@ exports.reassignScheduledTripDriver = asyncHandler(async (req, res) => {
   if (newDriver.verificationStatus !== 'approved' || newDriver.isSuspended || newDriver.isBanned) {
     return res.status(400).json({ error: 'Only approved active drivers can operate trips' });
   }
-  if (newDriver.currentTrip) {
-    return res.status(409).json({ error: 'The selected driver is currently assigned to an active ride' });
-  }
 
   const proposedEndTime = getProposedTripEndTime({
     departureTime: trip.departureTime,
     estimatedArrivalTime: trip.estimatedArrivalTime,
     durationMinutes: trip.farePricing?.durationMinutes
   });
-  if (proposedEndTime) {
-    const conflict = await findIntercityScheduleConflict({
-      driverUserId: newDriver.user._id,
-      startTime: trip.departureTime,
-      endTime: proposedEndTime,
-      excludeTripId: trip._id
-    });
-    if (conflict) {
-      return res.status(409).json({ error: 'The selected driver is already assigned to an overlapping trip' });
-    }
-  }
-
-  const oldDriverUserId = trip.driver;
+  let nextVehicle = null;
   if (vehicleId) {
-    const { vehicle: nextVehicle } = await getEligibleIntercityVehicle(vehicleId);
+    const result = await getEligibleIntercityVehicle(vehicleId);
+    nextVehicle = result.vehicle;
     const takenSeats = trip.seats.filter(seat => seat.status !== 'available').length;
     if (nextVehicle.capacity < takenSeats) {
       return res.status(409).json({ error: 'Replacement vehicle capacity is smaller than the already reserved seats' });
     }
-    trip.vehicle = nextVehicle._id;
-    trip.vehicleType = nextVehicle.vehicleType;
   }
 
-  trip.driver = newDriver.user._id;
-  trip.overdueAlertSentAt = null;
-  trip.driverReminder30mSentAt = null;
-  await trip.save();
+  const result = await withDriverScheduleLocks([oldDriverUserId, newDriver.user._id], async () => {
+    const [currentTrip, currentDriver] = await Promise.all([
+      VehicleTrip.findById(trip._id).select('updatedAt driver status'),
+      Driver.findById(newDriver._id).populate('user')
+    ]);
+    if (
+      !currentTrip
+      || currentTrip.updatedAt?.getTime() !== originalTripUpdatedAt
+      || String(currentTrip.driver) !== String(oldDriverUserId)
+      || !['scheduled', 'boarding'].includes(currentTrip.status)
+    ) {
+      return { status: 409, error: 'The scheduled trip changed while it was being reassigned. Refresh and try again.' };
+    }
+    if (!currentDriver || !currentDriver.user) {
+      return { status: 404, error: 'New driver not found' };
+    }
+    if (currentDriver.verificationStatus !== 'approved' || currentDriver.isSuspended || currentDriver.isBanned) {
+      return { status: 400, error: 'Only approved active drivers can operate trips' };
+    }
+    if (currentDriver.currentTrip) {
+      return { status: 409, error: 'The selected driver is currently assigned to an active ride' };
+    }
+    if (proposedEndTime) {
+      const conflict = await findIntercityScheduleConflict({
+        driverUserId: currentDriver.user._id,
+        startTime: trip.departureTime,
+        endTime: proposedEndTime,
+        excludeTripId: trip._id
+      });
+      if (conflict) {
+        return { status: 409, error: 'The selected driver is already assigned to an overlapping trip' };
+      }
+    }
+
+    if (nextVehicle) {
+      trip.vehicle = nextVehicle._id;
+      trip.vehicleType = nextVehicle.vehicleType;
+    }
+    trip.driver = currentDriver.user._id;
+    trip.overdueAlertSentAt = null;
+    trip.driverReminder30mSentAt = null;
+    await trip.save();
+    return { trip, newDriver: currentDriver };
+  });
+  if (result.error) return res.status(result.status).json({ error: result.error });
+  const reassignedTrip = result.trip;
+  newDriver = result.newDriver;
 
   if (markPreviousNoShow && oldDriverUserId && String(oldDriverUserId) !== String(newDriver.user._id)) {
     await Driver.updateOne(
@@ -1639,8 +1753,8 @@ exports.reassignScheduledTripDriver = asyncHandler(async (req, res) => {
       oldDriverUserId,
       markPreviousNoShow ? 'no_show' : 'trip_cancelled',
       'Intercity Trip Reassigned',
-      `Your trip to ${trip.destinationCity} has been reassigned to another driver.${reason ? ` Reason: ${reason}` : ''}`,
-      { tripId: trip._id },
+      `Your trip to ${reassignedTrip.destinationCity} has been reassigned to another driver.${reason ? ` Reason: ${reason}` : ''}`,
+      { tripId: reassignedTrip._id },
       'in_app'
     );
   }
@@ -1649,13 +1763,13 @@ exports.reassignScheduledTripDriver = asyncHandler(async (req, res) => {
     newDriver.user._id,
     'trip_assigned',
     'Intercity Trip Assigned',
-    `You have been assigned to the scheduled trip ${trip.departureCity} -> ${trip.destinationCity}.`,
-    { tripId: trip._id },
+    `You have been assigned to the scheduled trip ${reassignedTrip.departureCity} -> ${reassignedTrip.destinationCity}.`,
+    { tripId: reassignedTrip._id },
     'in_app'
   );
 
   const activeBookings = await RideRequest.find({
-    vehicleTrip: trip._id,
+    vehicleTrip: reassignedTrip._id,
     bookingStatus: { $in: ['reserved', 'confirmed', 'checked_in'] }
   }).select('passenger');
 
@@ -1663,12 +1777,12 @@ exports.reassignScheduledTripDriver = asyncHandler(async (req, res) => {
     booking.passenger,
     'driver_reassigned',
     'Intercity Driver Updated',
-    `A new driver (${newDriver.user.firstName} ${newDriver.user.lastName}) has been assigned to your trip to ${trip.destinationCity}.`,
-    { tripId: trip._id },
+    `A new driver (${newDriver.user.firstName} ${newDriver.user.lastName}) has been assigned to your trip to ${reassignedTrip.destinationCity}.`,
+    { tripId: reassignedTrip._id },
     'in_app'
   )));
 
-  res.json({ message: 'Intercity driver reassigned successfully', trip });
+  res.json({ message: 'Intercity driver reassigned successfully', trip: reassignedTrip });
 });
 
 exports.getIntercityReport = asyncHandler(async (req, res) => {

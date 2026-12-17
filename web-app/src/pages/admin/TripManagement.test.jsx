@@ -164,6 +164,42 @@ describe('TripManagement driver no-show and pre-trip controls', () => {
     container.remove();
   });
 
+  test('shows the intercity driver average rating returned by the admin API', async () => {
+    adminAPI.trips.mockResolvedValue({ data: { trips: [] } });
+    adminAPI.intercityBookings.mockResolvedValue({
+      data: {
+        bookings: [{
+          _id: 'booking-rated',
+          bookingStatus: 'checked_in',
+          driverAverageRating: 4.5,
+          passenger: { firstName: 'Selam', lastName: 'Bekele' },
+          vehicleTrip: {
+            departureCity: 'Dire Dawa',
+            destinationCity: 'Harar',
+            status: 'completed'
+          }
+        }]
+      }
+    });
+    adminAPI.drivers.mockResolvedValue({ data: { drivers: [] } });
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(<TripManagement />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.textContent).toContain('4.5');
+    expect(container.textContent).not.toContain('N/A');
+
+    act(() => root.unmount());
+    container.remove();
+  });
+
   test('calls adminAPI.completeTrip with trip id when clicking Complete directly on an in_progress row', async () => {
     adminAPI.trips.mockResolvedValue({
       data: {

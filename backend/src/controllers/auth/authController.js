@@ -1,12 +1,14 @@
 const User = require('../../models/User');
 const Driver = require('../../models/Driver');
 const Vehicle = require('../../models/Vehicle');
+const RideRequest = require('../../models/RideRequest');
 const OtpCode = require('../../models/OtpCode');
 const { generateTokens, verifyRefreshToken } = require('../../services/tokenService');
 const { generateOTP, sendOTP: sendOTPSms, sendEmailOTP } = require('../../services/smsService');
 const logger = require('../../config/logger');
 const { asyncHandler } = require('../../middleware/errorHandler');
 const { createNotification } = require('../../services/notificationService');
+const { withDriverScheduleLocks } = require('../../services/intercityDriverScheduleService');
 
 const MAX_OTP_ATTEMPTS = 5;
 
@@ -654,22 +656,30 @@ exports.updateDriverStatus = asyncHandler(async (req, res) => {
     return res.status(400).json({ error: 'isOnline must be a boolean' });
   }
 
-  const driver = await Driver.findOne({ user: req.user._id });
-  if (!driver) {
-    return res.status(404).json({ error: 'Driver profile not found' });
-  }
+  const driverFound = await withDriverScheduleLocks([req.user._id], async () => {
+    const driver = await Driver.findOne({ user: req.user._id });
+    if (!driver) return false;
 
-  driver.isAvailable = isOnline;
-  driver.isOnline = isOnline;
-  if (!isOnline && driver.currentTrip) {
-    const Trip = require('../../models/Trip');
-    const activeTrip = await Trip.findOne({
-      _id: driver.currentTrip,
-      status: { $in: ['driver_arriving', 'driver_arrived', 'in_progress'] }
-    });
-    if (!activeTrip) driver.currentTrip = null;
-  }
-  await driver.save();
+    driver.isOnline = isOnline;
+    if (driver.currentTrip) {
+      const Trip = require('../../models/Trip');
+      const [activeRideRequest, activeTrip] = await Promise.all([
+        RideRequest.exists({
+          _id: driver.currentTrip,
+          status: { $in: ['accepted', 'driver_arriving', 'driver_arrived', 'in_progress'] }
+        }),
+        Trip.exists({
+          $or: [{ _id: driver.currentTrip }, { rideRequest: driver.currentTrip }],
+          status: { $in: ['driver_arriving', 'driver_arrived', 'in_progress'] }
+        })
+      ]);
+      if (!activeRideRequest && !activeTrip) driver.currentTrip = null;
+    }
+    driver.isAvailable = isOnline && !driver.currentTrip;
+    await driver.save();
+    return true;
+  });
+  if (!driverFound) return res.status(404).json({ error: 'Driver profile not found' });
 
   const userUpdate = {
     isOnline,

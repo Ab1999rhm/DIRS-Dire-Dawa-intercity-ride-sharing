@@ -103,6 +103,8 @@ const TripManagement = () => {
   const normalizeIntercityBooking = (booking) => {
     const passenger = booking.passenger || {};
     const vehicleTrip = booking.vehicleTrip || {};
+    const ratingValue = booking.driverAverageRating ?? vehicleTrip.driver?.averageRating;
+    const parsedRating = Number(ratingValue);
     const statusMap = {
       reserved: 'pending',
       confirmed: 'pending',
@@ -137,7 +139,7 @@ const TripManagement = () => {
       refundReason: booking.refundReason || booking.cancellationReason || '',
       refundRequestSource: booking.refundRequestSource || 'passenger',
       bookingCode: booking.bookingCode || '',
-      driverRating: null
+      driverRating: Number.isFinite(parsedRating) && parsedRating > 0 ? parsedRating : null
     };
   };
 

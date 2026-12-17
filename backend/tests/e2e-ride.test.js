@@ -1599,6 +1599,72 @@ describe('Admin driver safety checks', () => {
 });
 
 describe('Intercity seat reservations', () => {
+  it('keeps an accepted local ride busy when the driver goes offline or back online', async () => {
+    const RideRequest = require('../src/models/RideRequest');
+    const driverProfile = await Driver.findOne({ user: driverUser._id });
+    const rideRequest = await RideRequest.create({
+      passenger: passengerUser._id,
+      driver: driverProfile._id,
+      rideType: 'intra_city',
+      pickupLocation: { address: 'Dire Dawa', coordinates: { type: 'Point', coordinates: [41.85, 9.60] } },
+      dropoffLocation: { address: 'Harar', coordinates: { type: 'Point', coordinates: [42.13, 9.31] } },
+      estimatedFare: 100,
+      status: 'accepted'
+    });
+    await Driver.updateOne(
+      { _id: driverProfile._id },
+      { $set: { isOnline: true, isAvailable: false, currentTrip: rideRequest._id } }
+    );
+
+    try {
+      const offlineResponse = await request(app)
+        .put('/api/auth/driver/status')
+        .set('Authorization', `Bearer ${driverToken}`)
+        .send({ isOnline: false });
+      expect(offlineResponse.statusCode).toBe(200);
+      let updatedDriver = await Driver.findById(driverProfile._id);
+      expect(String(updatedDriver.currentTrip)).toBe(String(rideRequest._id));
+      expect(updatedDriver.isAvailable).toBe(false);
+      expect(updatedDriver.isOnline).toBe(false);
+
+      const onlineResponse = await request(app)
+        .put('/api/auth/driver/status')
+        .set('Authorization', `Bearer ${driverToken}`)
+        .send({ isOnline: true });
+      expect(onlineResponse.statusCode).toBe(200);
+      updatedDriver = await Driver.findById(driverProfile._id);
+      expect(String(updatedDriver.currentTrip)).toBe(String(rideRequest._id));
+      expect(updatedDriver.isAvailable).toBe(false);
+      expect(updatedDriver.isOnline).toBe(true);
+    } finally {
+      await Driver.updateOne(
+        { _id: driverProfile._id },
+        { $set: { isOnline: true, isAvailable: true, currentTrip: null } }
+      );
+      await RideRequest.deleteOne({ _id: rideRequest._id });
+    }
+  });
+
+  it('serializes competing schedule changes for the same driver', async () => {
+    const { withDriverScheduleLocks } = require('../src/services/intercityDriverScheduleService');
+    let activeOperations = 0;
+    let maxConcurrentOperations = 0;
+    const runScheduleChange = () => withDriverScheduleLocks([driverUser._id], async () => {
+      activeOperations += 1;
+      maxConcurrentOperations = Math.max(maxConcurrentOperations, activeOperations);
+      await new Promise(resolve => setTimeout(resolve, 80));
+      activeOperations -= 1;
+    });
+
+    await Promise.all([runScheduleChange(), runScheduleChange()]);
+
+    expect(maxConcurrentOperations).toBe(1);
+    const driver = await Driver.findOne({ user: driverUser._id })
+      .select('+scheduleLockToken +scheduleLockExpiresAt');
+    expect(driver.scheduleLockToken).toBeFalsy();
+    expect(driver.scheduleLockExpiresAt).toBeFalsy();
+  });
+
   it('atomically holds every requested seat and keeps active bookings out of the TTL expiry index', async () => {
     const VehicleTrip = require('../src/models/VehicleTrip');
     const RideRequest = require('../src/models/RideRequest');
@@ -1660,6 +1726,18 @@ describe('Intercity seat reservations', () => {
     expect(booking.bookingStatus).toBe('reserved');
     expect(booking.expiresAt).toBeNull();
 
+    const Rating = require('../src/models/Rating');
+    await Rating.create({
+      trip: new mongoose.Types.ObjectId(),
+      rater: passengerUser._id,
+      ratee: driverUser._id,
+      rating: 4.5
+    });
+    const [driverRating] = await Rating.aggregate([
+      { $match: { ratee: driverUser._id } },
+      { $group: { _id: '$ratee', averageRating: { $avg: '$rating' } } }
+    ]);
+
     const [adminBookings, adminTrips] = await Promise.all([
       request(app)
         .get('/api/admin/intercity/bookings')
@@ -1669,7 +1747,9 @@ describe('Intercity seat reservations', () => {
         .set('Authorization', `Bearer ${adminToken}`)
     ]);
     expect(adminBookings.statusCode).toBe(200);
-    expect(adminBookings.body.bookings.some(item => String(item._id) === String(booking._id))).toBe(true);
+    const adminBooking = adminBookings.body.bookings.find(item => String(item._id) === String(booking._id));
+    expect(adminBooking).toBeTruthy();
+    expect(adminBooking.driverAverageRating).toBe(Number(driverRating.averageRating.toFixed(1)));
     expect(adminTrips.statusCode).toBe(200);
     expect(adminTrips.body.trips.some(item => String(item._id) === String(trip._id))).toBe(true);
   });

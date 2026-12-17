@@ -112,6 +112,16 @@ const driverSchema = new mongoose.Schema({
     ref: 'Trip',
     default: null
   },
+  scheduleLockToken: {
+    type: String,
+    default: null,
+    select: false
+  },
+  scheduleLockExpiresAt: {
+    type: Date,
+    default: null,
+    select: false
+  },
   totalTrips: {
     type: Number,
     default: 0
