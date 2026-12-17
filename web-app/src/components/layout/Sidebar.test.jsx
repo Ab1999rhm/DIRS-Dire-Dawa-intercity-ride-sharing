@@ -44,7 +44,14 @@ describe('Sidebar notification badges', () => {
   it('counts only unread notifications and refreshes when notifications change', async () => {
     notificationsAPI.get
       .mockResolvedValueOnce({
-        data: { notifications: [{ type: 'driver_verification' }, { type: 'vehicle_review' }, { type: 'driver_update' }] }
+        data: {
+          notifications: [
+            { type: 'driver_verification' },
+            { type: 'vehicle_review' },
+            { type: 'driver_update' },
+            { type: 'ticket_assigned' }
+          ]
+        }
       })
       .mockResolvedValueOnce({ data: { notifications: [] } });
 
@@ -54,7 +61,8 @@ describe('Sidebar notification badges', () => {
     });
 
     expect(notificationsAPI.get).toHaveBeenCalledWith({ unreadOnly: true, limit: 100 });
-    expect(container.querySelector('.sidebar-link-badge')?.textContent).toBe('3');
+    expect(container.querySelector('a[href="/admin/driver-management"] .sidebar-link-badge')?.textContent).toBe('4');
+    expect(container.querySelector('a[href="/admin/support"] .sidebar-link-badge')?.textContent).toBe('1');
 
     mockNotifications = [{ _id: 'read-notification', isRead: true }];
     await act(async () => {

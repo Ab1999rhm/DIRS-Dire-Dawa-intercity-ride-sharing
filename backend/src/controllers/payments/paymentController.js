@@ -8,6 +8,7 @@ const {
   getPlatformTaxSettings
 } = require('../../services/pricingService');
 const { notifyRideUpdate } = require('../../services/notificationService');
+const notifyAdmins = require('../../services/adminNotificationService');
 const { notifyIntercityPaymentReceived } = require('../../services/intercityPaymentNotificationService');
 const { getIO, isInitialized } = require('../../sockets/socketManager');
 const axios = require('axios');
@@ -30,6 +31,13 @@ const IdempotencyRecord = require('../../models/IdempotencyRecord');
 const PAYMENT_LOCK_TTL_MS = 10 * 60 * 1000;
 const PAYMENT_RESULT_TTL_MS = 60 * 1000;
 const STALE_PENDING_PAYMENT_MS = 30 * 60 * 1000;
+
+const notifyAdminsOfWithdrawalRequest = (payment, role) => notifyAdmins({
+  type: 'withdrawal_requested',
+  title: 'Withdrawal request pending approval',
+  message: `${role === 'driver' ? 'Driver' : 'Passenger'} requested a withdrawal of ETB ${payment.amount}.`,
+  data: { withdrawalId: payment._id, role, amount: payment.amount }
+});
 
 function timingSafeEqualHex(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
@@ -555,6 +563,7 @@ exports.walletWithdraw = asyncHandler(async (req, res) => {
     reference,
     estimatedProcessing: '1-3 business days'
   });
+  await notifyAdminsOfWithdrawalRequest(payment, 'passenger');
 
   res.json({
     message: 'Withdrawal request submitted for admin approval',
@@ -690,6 +699,7 @@ exports.requestWithdrawal = asyncHandler(async (req, res) => {
     reference,
     estimatedProcessing: '1-3 business days'
   });
+  await notifyAdminsOfWithdrawalRequest(payment, 'driver');
 
   res.json({
     message: 'Withdrawal request submitted for admin approval',

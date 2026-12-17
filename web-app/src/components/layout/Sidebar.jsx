@@ -13,6 +13,7 @@ import {
 } from 'react-icons/fa';
 import { useLanguage } from '../../context/LanguageContext';
 import { adminAPI, notificationsAPI } from '../../services/api';
+import { getAdminSidebarNotificationCounts } from '../../utils/adminNotificationCounts';
 import './Sidebar.css';
 
 const Sidebar = ({ mobileOpen, onClose }) => {
@@ -54,22 +55,7 @@ const Sidebar = ({ mobileOpen, onClose }) => {
         const res = await notificationsAPI.get({ unreadOnly: true, limit: 100 });
         const notifs = Array.isArray(res.data) ? res.data : (res.data?.notifications || []);
         if (!mounted) return;
-        const counts = {};
-        notifs.forEach(n => {
-          const type = (n.type || '').toLowerCase();
-          let path = null;
-          if (type.includes('sos') || type.includes('emergency') || type.includes('incident') || type.includes('safety')) path = '/admin/safety';
-          else if (type.includes('driver') || type.includes('vehicle') || type.includes('verification')) path = '/admin/driver-management';
-          else if (type.includes('passenger') || type.includes('wallet') || type.includes('user')) path = '/admin/passenger-management';
-          else if (type.includes('trip') || type.includes('ride') || type.includes('booking')) path = '/admin/trip-management';
-          else if (type.includes('withdrawal') || type.includes('payout') || type.includes('payment') || type.includes('refund')) path = '/admin/driver-management';
-          else if (type.includes('support') || type.includes('ticket') || type.includes('chat')) path = '/admin/support';
-          else if (type.includes('announcement') || type.includes('content') || type.includes('notification')) path = '/admin/content';
-          else if (type.includes('dispatch')) path = '/admin/dispatch-contacts';
-          else if (type.includes('analytics') || type.includes('report')) path = '/admin/analytics';
-          if (path) counts[path] = (counts[path] || 0) + 1;
-        });
-        setNotifCounts(counts);
+        setNotifCounts(getAdminSidebarNotificationCounts(notifs));
       } catch (err) {
         // silent
       }

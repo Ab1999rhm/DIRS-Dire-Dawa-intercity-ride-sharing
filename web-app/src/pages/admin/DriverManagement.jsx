@@ -12,9 +12,10 @@ import {
   FaChartArea, FaClipboardList, FaUserGraduate, FaShieldAlt, FaFileImage
 } from 'react-icons/fa';
 import { useLanguage } from '../../context/LanguageContext';
-import { adminAPI, vehiclesAPI } from '../../services/api';
+import { adminAPI, notificationsAPI, vehiclesAPI } from '../../services/api';
 import { useToast } from '../../components/common/Toast';
 import { getRatingValue } from '../../utils/ratingDisplay';
+import { getAdminNotificationCounts } from '../../utils/adminNotificationCounts';
 import './Admin.css';
 
 const getAddisDateOnly = (date = new Date()) => {
@@ -198,6 +199,27 @@ const DriverManagement = () => {
   const [revealedOwnerIds, setRevealedOwnerIds] = useState({});
   const [seatLayoutDrafts, setSeatLayoutDrafts] = useState({});
   const [approvalDataErrors, setApprovalDataErrors] = useState({});
+  const [tabNotificationCounts, setTabNotificationCounts] = useState({});
+
+  useEffect(() => {
+    let active = true;
+    const fetchTabNotifications = async () => {
+      try {
+        const response = await notificationsAPI.get({ unreadOnly: true, limit: 100 });
+        const notifications = response.data?.notifications || [];
+        if (active) setTabNotificationCounts(getAdminNotificationCounts(notifications));
+      } catch (error) {
+        console.error('Failed to load admin tab notification counts:', error);
+      }
+    };
+
+    fetchTabNotifications();
+    const interval = setInterval(fetchTabNotifications, 15000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, []);
 
   const fetchFleetVehicles = useCallback(async () => {
     try {
@@ -655,6 +677,16 @@ const DriverManagement = () => {
   const pendingAssignmentReviews = vehicleAssignments.filter(assignment => (
     ['pending_owner_review', 'pending_admin_review'].includes(assignment.status)
   ));
+  const pendingApprovalCount = pendingApprovalDrivers.length
+    + pendingApprovalVehicles.length
+    + pendingAssignmentReviews.length;
+  const openSupportCount = disputes.filter(dispute => dispute.status !== 'resolved').length
+    + lostItems.filter(item => item.status !== 'returned').length
+    + issues.filter(issue => issue.status !== 'resolved').length;
+  const getTabCount = (id, pendingCountForTab = 0) => Math.max(
+    pendingCountForTab,
+    tabNotificationCounts[id] || 0
+  );
 
   const handleReviewDriverProfile = async (driver, decision) => {
     const targetUserId = driver.user?._id || driver.user?.id;
@@ -745,14 +777,14 @@ const DriverManagement = () => {
   };
 
   const tabs = [
-    { id: 'approvals', label: `Approvals${pendingApprovalDrivers.length + pendingApprovalVehicles.length + pendingAssignmentReviews.length ? ` (${pendingApprovalDrivers.length + pendingApprovalVehicles.length + pendingAssignmentReviews.length})` : ''}`, icon: <FaCheckCircle /> },
-    { id: 'drivers', label: 'Drivers', icon: <FaCar /> },
-    { id: 'profile-review', label: `Profile Review${pendingProfileDrivers.length ? ` (${pendingProfileDrivers.length})` : ''}`, icon: <FaIdCard /> },
-    { id: 'performance', label: 'Performance', icon: <FaChartLine /> },
-    { id: 'financial', label: 'Financial', icon: <FaMoneyBillWave /> },
-    { id: 'support', label: 'Support', icon: <FaHandshake /> },
-    { id: 'communication', label: 'Messages', icon: <FaEnvelope /> },
-    { id: 'analytics', label: 'Analytics', icon: <FaChartArea /> },
+    { id: 'approvals', label: 'Approvals', count: getTabCount('approvals', pendingApprovalCount), icon: <FaCheckCircle /> },
+    { id: 'drivers', label: 'Drivers', count: getTabCount('drivers', pendingCount), icon: <FaCar /> },
+    { id: 'profile-review', label: 'Profile Review', count: getTabCount('profile-review', pendingProfileDrivers.length), icon: <FaIdCard /> },
+    { id: 'performance', label: 'Performance', count: getTabCount('performance'), icon: <FaChartLine /> },
+    { id: 'financial', label: 'Financial', count: getTabCount('financial', driverWithdrawals.length), icon: <FaMoneyBillWave /> },
+    { id: 'support', label: 'Support', count: getTabCount('support', openSupportCount), icon: <FaHandshake /> },
+    { id: 'communication', label: 'Messages', count: getTabCount('messages'), icon: <FaEnvelope /> },
+    { id: 'analytics', label: 'Analytics', count: getTabCount('analytics'), icon: <FaChartArea /> },
   ];
 
   const statCards = [
@@ -826,6 +858,7 @@ const DriverManagement = () => {
         {tabs.map(tab => (
           <button key={tab.id} className={`admin-management-tab ${activeTab === tab.id ? 'is-active' : ''}`} onClick={() => setActiveTab(tab.id)}>
             {tab.icon} {tab.label}
+            {tab.count > 0 && <span className="admin-management-tab-count">{tab.count}</span>}
           </button>
         ))}
       </div>

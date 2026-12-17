@@ -7,7 +7,7 @@ import {
   FaArrowRight, FaMapMarkerAlt, FaClock, FaEllipsisH,
   FaRoute, FaHeadset, FaChartLine, FaCog, FaStar, FaMap,
   FaServer, FaDatabase, FaWifi, FaCheckCircle, FaTimesCircle, FaHourglassHalf,
-  FaUser, FaCarSide, FaMoneyBill
+  FaUser, FaCarSide, FaMoneyBill, FaCheckDouble
 } from 'react-icons/fa';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
@@ -17,7 +17,14 @@ import './Admin.css';
 
 const AdminDashboard = () => {
   const { t } = useLanguage();
-  const { user, sosAlert, clearSosAlert } = useAuth();
+  const {
+    user,
+    sosAlert,
+    clearSosAlert,
+    unreadCount: authUnreadCount,
+    setUnreadCount: setAuthUnreadCount,
+    loadNotifications: refreshAuthNotifications
+  } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
   const [stats, setStats] = useState(null);
@@ -32,6 +39,8 @@ const AdminDashboard = () => {
   const [recentSOS, setRecentSOS] = useState([]);
   const [systemHealth, setSystemHealth] = useState({ api: 'operational', db: 'operational', socket: 'operational' });
   const [lastUpdated, setLastUpdated] = useState(null);
+  const unreadNotificationCount = notifications.filter(notification => !notification.isRead).length;
+  const notificationBadgeCount = stats?.sosAlerts || Math.max(authUnreadCount || 0, unreadNotificationCount);
 
   const loadNotifications = () => {
     notificationsAPI.get({ limit: 15 }).then((res) => {
@@ -105,7 +114,23 @@ const AdminDashboard = () => {
     return <FaBell />;
   };
 
-  const navigateToNotification = (n) => {
+  const navigateToNotification = async (n) => {
+    if (n._id && !n.isRead) {
+      try {
+        const response = await notificationsAPI.markRead(n._id);
+        setNotifications(current => current.map(notification => (
+          notification._id === n._id ? { ...notification, isRead: true } : notification
+        )));
+        if (typeof response.data?.unreadCount === 'number') {
+          setAuthUnreadCount?.(response.data.unreadCount);
+        }
+        refreshAuthNotifications?.();
+      } catch (requestError) {
+        console.error('Failed to mark admin notification as read:', requestError);
+        toast.error('Could not mark notification as read');
+      }
+    }
+
     const type = (n.type || '').toLowerCase();
     let path = null;
     if (type.includes('sos') || type.includes('emergency') || type.includes('incident')) path = '/admin/sos';
@@ -127,6 +152,18 @@ const AdminDashboard = () => {
       navigate('/admin/sos');
     }
     setShowNotifDropdown(false);
+  };
+
+  const handleMarkAllNotificationsRead = async () => {
+    try {
+      await notificationsAPI.markAllRead();
+      setNotifications(current => current.map(notification => ({ ...notification, isRead: true })));
+      setAuthUnreadCount?.(0);
+      refreshAuthNotifications?.();
+    } catch (requestError) {
+      console.error('Failed to mark all admin notifications as read:', requestError);
+      toast.error('Could not mark notifications as read');
+    }
   };
 
   const toggleNotifDropdown = () => {
@@ -230,17 +267,28 @@ const AdminDashboard = () => {
           )}
           <button className="admin-icon-btn" title="Notifications" onClick={toggleNotifDropdown}>
             <FaBell />
-            {((notifications.length > 0) || (stats?.sosAlerts || 0) > 0) && (
-              <span className="badge">{stats?.sosAlerts || notifications.length}</span>
+            {notificationBadgeCount > 0 && (
+              <span className="badge">{notificationBadgeCount}</span>
             )}
           </button>
           {showNotifDropdown && (
             <div className="admin-notif-dropdown" ref={notifRef}>
               <div className="admin-notif-header">
                 <span>Notifications</span>
-                {notifications.filter(n => !n.isRead).length > 0 && (
-                  <span className="admin-notif-unread">{notifications.filter(n => !n.isRead).length} new</span>
-                )}
+                <div className="admin-notif-header-actions">
+                  {unreadNotificationCount > 0 && (
+                    <>
+                      <span className="admin-notif-unread">{unreadNotificationCount} new</span>
+                      <button
+                        type="button"
+                        className="admin-notif-mark-all"
+                        onClick={handleMarkAllNotificationsRead}
+                      >
+                        <FaCheckDouble /> Mark all read
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
               <div className="admin-notif-list">
                 {notifications.length === 0 && recentSOS.length === 0 ? (

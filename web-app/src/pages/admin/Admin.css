@@ -192,6 +192,24 @@
   font-size: 13px;
   border-bottom: 1px solid var(--border-light);
 }
+.admin-notif-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.admin-notif-mark-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.admin-notif-mark-all:hover { opacity: 0.8; }
 .admin-notif-unread {
   font-size: 10px;
   font-weight: 700;
