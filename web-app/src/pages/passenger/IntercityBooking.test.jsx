@@ -339,9 +339,8 @@ describe('IntercityBooking payment recovery', () => {
         departureTime: new Date(Date.now() - 45 * 60 * 1000).toISOString()
       }
     };
-    const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(true);
     ridesAPI.cancelIntercityBooking.mockResolvedValue({
-      data: { bookingStatus: 'cancelled', refundAmount: 500, refundStatus: 'processed' }
+      data: { bookingStatus: 'cancelled', refundAmount: 500, refundStatus: 'pending' }
     });
     const overdueView = await renderBookingPage(overdueBooking);
     expect(overdueView.container.textContent).toContain('Driver did not depart on time. You may cancel for a full refund.');
@@ -351,10 +350,26 @@ describe('IntercityBooking payment recovery', () => {
 
     await act(async () => {
       refundCancelButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    const reasonInput = overdueView.container.querySelector('#intercity-cancellation-reason');
+    const submitButton = [...overdueView.container.querySelectorAll('button')]
+      .find(button => button.textContent.includes('Submit cancellation'));
+    expect(submitButton.disabled).toBe(true);
+
+    const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+    await act(async () => {
+      nativeSetter.call(reasonInput, 'The driver did not depart after the grace period');
+      reasonInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(submitButton.disabled).toBe(false);
+
+    await act(async () => {
+      submitButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       await Promise.resolve();
     });
-    expect(ridesAPI.cancelIntercityBooking).toHaveBeenCalledWith('overdue-booking');
-    confirmSpy.mockRestore();
+    expect(ridesAPI.cancelIntercityBooking).toHaveBeenCalledWith('overdue-booking', {
+      reason: 'The driver did not depart after the grace period'
+    });
     overdueView.cleanup();
   });
 

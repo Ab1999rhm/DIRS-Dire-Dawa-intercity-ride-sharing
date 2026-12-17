@@ -115,6 +115,9 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
   const [ticket, setTicket] = useState(null);
   const [bookings, setBookings] = useState([]);
   const [hidingBookingIds, setHidingBookingIds] = useState([]);
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancellationReason, setCancellationReason] = useState('');
+  const [cancellingBookingId, setCancellingBookingId] = useState('');
   const [paymentChecking, setPaymentChecking] = useState(false);
   const [error, setError] = useState('');
   const [shareMessage, setShareMessage] = useState('');
@@ -462,16 +465,21 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
     status: passengerTicket?.checkedInAt ? 'checked_in' : booking.bookingStatus
   });
 
-  const cancelBooking = async (bookingId) => {
+  const cancelBooking = async (bookingId, reason) => {
+    setCancellingBookingId(bookingId);
     try {
-      const response = await ridesAPI.cancelIntercityBooking(bookingId);
+      const response = await ridesAPI.cancelIntercityBooking(bookingId, { reason });
       setError(response.data.refundStatus === 'pending'
         ? `Booking cancelled. Refund of ${response.data.refundAmount} ETB is pending administrator processing.`
         : 'Booking cancelled.');
+      setCancelTarget(null);
+      setCancellationReason('');
       await loadBookings();
       await loadTrips();
     } catch (err) {
       setError(err.response?.data?.error || 'Unable to cancel booking');
+    } finally {
+      setCancellingBookingId('');
     }
   };
 
@@ -763,7 +771,14 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
                   </button>
                 ))}
                 {canCancelBooking && (
-                  <button className="btn btn-ghost btn-sm" onClick={() => cancelBooking(booking._id)}>
+                  <button
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => {
+                      setError('');
+                      setCancellationReason('');
+                      setCancelTarget(booking);
+                    }}
+                  >
                     <FaTimes /> {isOverduePastGrace ? 'Cancel & Request Full Refund' : 'Cancel Booking'}
                   </button>
                 )}
@@ -783,6 +798,56 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
         })}
         {!bookings.length && <p className="intercity-empty-state">No intercity bookings yet.</p>}
       </div>
+
+      <Modal
+        isOpen={Boolean(cancelTarget)}
+        onClose={() => {
+          if (cancellingBookingId) return;
+          setCancelTarget(null);
+          setCancellationReason('');
+        }}
+        title="Cancel intercity booking"
+        size="sm"
+      >
+        {cancelTarget && (
+          <div className="intercity-passenger-form">
+            <p>
+              Your cancellation refund, if eligible, will be calculated using the intercity refund policy
+              and sent to the admin for review.
+            </p>
+            <label htmlFor="intercity-cancellation-reason">Reason for cancellation / refund request</label>
+            <textarea
+              id="intercity-cancellation-reason"
+              value={cancellationReason}
+              onChange={event => setCancellationReason(event.target.value)}
+              maxLength={1000}
+              required
+              rows={4}
+            />
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={Boolean(cancellingBookingId)}
+                onClick={() => {
+                  setCancelTarget(null);
+                  setCancellationReason('');
+                }}
+              >
+                Keep booking
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={Boolean(cancellingBookingId) || !cancellationReason.trim()}
+                onClick={() => cancelBooking(cancelTarget._id, cancellationReason.trim())}
+              >
+                {cancellingBookingId ? 'Cancelling…' : 'Submit cancellation'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <Modal isOpen={!!selectedTrip} onClose={() => {
         setSelectedTrip(null);

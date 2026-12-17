@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FaHistory, FaSearch, FaCalendarAlt, FaRoute, FaWallet, FaStar, FaClock, FaCar, FaRedo, FaQuestionCircle } from 'react-icons/fa';
+import { FaHistory, FaSearch, FaCalendarAlt, FaRoute, FaWallet, FaStar, FaClock, FaCar, FaRedo, FaQuestionCircle, FaHandHoldingUsd } from 'react-icons/fa';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { ridesAPI } from '../../services/api';
 import { collapseExpiredUnpaidIntercityBookings, isExpiredUnpaidIntercityBooking } from '../../utils/intercityBookings';
-import { Card, Button, Input, Badge, StatusBadge, SkeletonCard } from '../../components/common';
+import { Card, Button, Input, Badge, StatusBadge, SkeletonCard, Modal } from '../../components/common';
 import { EmptyStateIllustration } from '../../components/common/Backgrounds';
 import { useToast } from '../../components/common/Toast';
 import './Passenger.css';
@@ -26,6 +26,9 @@ const PassengerHistory = () => {
   const [stats, setStats] = useState({ totalTrips: 0, totalSpent: 0, avgRating: 0 });
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+  const [refundRequestTrip, setRefundRequestTrip] = useState(null);
+  const [refundRequestReason, setRefundRequestReason] = useState('');
+  const [submittingRefundRequest, setSubmittingRefundRequest] = useState(false);
   const limit = 10;
 
   useEffect(() => {
@@ -159,6 +162,27 @@ const PassengerHistory = () => {
       toast.error('Failed to load history');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const submitRefundRequest = async () => {
+    const reason = refundRequestReason.trim();
+    if (!refundRequestTrip || !reason) {
+      toast.error('Enter a reason for your refund request');
+      return;
+    }
+
+    setSubmittingRefundRequest(true);
+    try {
+      await ridesAPI.requestTripRefund(refundRequestTrip._id, { reason });
+      toast.success('Refund request sent to the admin for review');
+      setRefundRequestTrip(null);
+      setRefundRequestReason('');
+      await fetchHistory();
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Unable to submit refund request');
+    } finally {
+      setSubmittingRefundRequest(false);
     }
   };
 
@@ -384,7 +408,31 @@ const PassengerHistory = () => {
                   Your review: “{trip.passengerRating.comment}”
                 </p>
               )}
-
+              {trip.rideType !== 'intercity'
+                && ['completed', 'cancelled'].includes(trip.status)
+                && Number(trip.remainingRefundableAmount) > 0
+                && trip.refundStatus !== 'pending' && (
+                  <button
+                    type="button"
+                    className="help-btn"
+                    onClick={() => {
+                      setRefundRequestTrip(trip);
+                      setRefundRequestReason('');
+                    }}
+                  >
+                    <FaHandHoldingUsd size={12} /> {trip.refundStatus === 'processed' ? 'Request remaining refund' : 'Request refund'}
+                  </button>
+                )}
+              {trip.refundStatus === 'pending' && (
+                <p className="intercity-refund-note" role="status">
+                  Refund request pending admin review — ETB {Number(trip.refundAmount || 0).toFixed(2)}
+                </p>
+              )}
+              {trip.refundStatus === 'rejected' && trip.refundDecisionReason && (
+                <p style={{ margin: '8px 0 0', color: '#b91c1c', fontSize: 13 }}>
+                  Refund request declined: {trip.refundDecisionReason}
+                </p>
+              )}
               {trip.driver && (
                 <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, color: 'var(--text-secondary)' }}>
                   {(trip.driver.user?.profilePhoto || trip.driver.profilePhoto) ? (
@@ -477,6 +525,57 @@ const PassengerHistory = () => {
           </button>
         </div>
       )}
+
+      <Modal
+        isOpen={Boolean(refundRequestTrip)}
+        onClose={() => {
+          if (submittingRefundRequest) return;
+          setRefundRequestTrip(null);
+          setRefundRequestReason('');
+        }}
+        title="Request a trip refund"
+        size="sm"
+      >
+        {refundRequestTrip && (
+          <div>
+            <p>
+              Up to ETB {Number(refundRequestTrip.remainingRefundableAmount || 0).toFixed(2)} remains available.
+              The admin will review your request and decide the amount.
+            </p>
+            <label htmlFor="trip-refund-request-reason">Why are you requesting a refund?</label>
+            <textarea
+              id="trip-refund-request-reason"
+              value={refundRequestReason}
+              onChange={event => setRefundRequestReason(event.target.value)}
+              maxLength={1000}
+              required
+              rows={4}
+              style={{ width: '100%', marginTop: 8, resize: 'vertical' }}
+            />
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={submittingRefundRequest}
+                onClick={() => {
+                  setRefundRequestTrip(null);
+                  setRefundRequestReason('');
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={submittingRefundRequest || !refundRequestReason.trim()}
+                onClick={submitRefundRequest}
+              >
+                {submittingRefundRequest ? 'Sending…' : 'Submit request'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 };

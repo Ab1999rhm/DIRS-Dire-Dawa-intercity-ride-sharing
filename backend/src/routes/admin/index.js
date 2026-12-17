@@ -18,6 +18,7 @@ router.post('/drivers/:driverId/verify', protect, authorize('admin'), adminContr
 router.get('/trips', protect, authorize('admin'), adminController.getAllTrips);
 router.get('/intercity/bookings', protect, authorize('admin'), intercityController.listAdminBookings);
 router.post('/intercity/bookings/:rideRequestId/refund', protect, authorize('admin'), intercityController.processIntercityRefund);
+router.post('/intercity/bookings/:rideRequestId/refund/reject', protect, authorize('admin'), intercityController.rejectIntercityRefund);
 router.get('/intercity/report', protect, authorize('admin'), intercityController.getIntercityReport);
 router.post('/intercity/trips/:tripId/cancel', protect, authorize('admin'), intercityController.cancelScheduledTrip);
 router.put('/intercity/trips/:tripId/reassign-driver', protect, authorize('admin'), intercityController.reassignScheduledTripDriver);
@@ -270,6 +271,7 @@ router.put('/trips/:tripId/cancel', protect, authorize('admin'), adminController
 router.put('/trips/:tripId/reassign-driver', protect, authorize('admin'), adminController.reassignDriver);
 router.put('/trips/:tripId/no-show', protect, authorize('admin'), adminController.markNoShow);
 router.post('/trips/:tripId/refund', protect, authorize('admin'), adminController.processRefund);
+router.post('/trips/:tripId/refund/reject', protect, authorize('admin'), adminController.rejectTripRefund);
 router.post('/trips/:tripId/dispute/fare', protect, authorize('admin'), adminController.handleFareDispute);
 router.post('/trips/:tripId/dispute/route', protect, authorize('admin'), adminController.handleRouteDispute);
 router.post('/trips/:tripId/dispute/behavior', protect, authorize('admin'), adminController.handleBehaviorComplaint);

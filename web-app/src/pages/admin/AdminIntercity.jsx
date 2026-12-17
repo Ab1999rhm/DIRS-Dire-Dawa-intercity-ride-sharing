@@ -425,9 +425,17 @@ const AdminIntercity = () => {
             <div><span className="intercity-data-label">Seats · Fare</span>{item.selectedSeats?.join(', ')} · {item.estimatedFare} ETB</div>
             <div><span className="intercity-data-label">Booking · Payment</span>{item.bookingStatus} · {item.paymentStatus}</div>
             {item.refundStatus === 'pending' && (
-              <button className="btn btn-primary btn-sm" onClick={() => processRefund(item._id)}>
-                Credit {item.refundAmount} ETB to passenger DIRS wallet
-              </button>
+              <div>
+                <span className="intercity-data-label">
+                  {item.refundRequestSource === 'system' ? 'System refund review' : 'Passenger refund request'}
+                </span>
+                <small style={{ display: 'block', marginBottom: 8 }}>
+                  {item.refundReason || item.cancellationReason || 'Reason not supplied'}
+                </small>
+                <button className="btn btn-primary btn-sm" onClick={() => processRefund(item._id)}>
+                  Credit {item.refundAmount} ETB to passenger DIRS wallet
+                </button>
+              </div>
             )}
           </div>
         ))}

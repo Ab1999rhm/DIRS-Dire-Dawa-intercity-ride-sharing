@@ -184,8 +184,45 @@ const rideRequestSchema = new mongoose.Schema({
   },
   refundStatus: {
     type: String,
-    enum: ['none', 'pending', 'processed', 'failed'],
+    enum: ['none', 'pending', 'processed', 'rejected', 'failed'],
     default: 'none'
+  },
+  refundReason: {
+    type: String,
+    trim: true,
+    default: null
+  },
+  refundDecisionReason: {
+    type: String,
+    trim: true,
+    default: null
+  },
+  refundRequestSource: {
+    type: String,
+    enum: ['passenger', 'system', null],
+    default: null
+  },
+  refundRequestedAt: {
+    type: Date,
+    default: null
+  },
+  refundProcessedAt: {
+    type: Date,
+    default: null
+  },
+  refundProcessedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
+  },
+  refundDecidedAt: {
+    type: Date,
+    default: null
+  },
+  refundDecidedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
   },
   scheduledTime: {
     type: Date,

@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const RideRequest = require('../../models/RideRequest');
 const Trip = require('../../models/Trip');
 const Driver = require('../../models/Driver');
@@ -26,6 +27,7 @@ const {
   distanceBetweenCoordinatesKm
 } = require('../../services/routeTrackingService');
 const { notifyRideUpdate } = require('../../services/notificationService');
+const notifyAdmins = require('../../services/adminNotificationService');
 const { dispatchWebhooks } = require('../../services/webhookService');
 const { getIO, isInitialized } = require('../../sockets/socketManager');
 const getOptionalIO = () => (isInitialized() ? getIO() : null);
@@ -1502,6 +1504,83 @@ const parseHistoryDateBoundary = (dateStr, endOfDay = false, tzOffsetMinutes = 0
   return new Date(utcMs + offset * 60_000);
 };
 
+exports.requestTripRefund = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.tripId)) {
+    return res.status(400).json({ error: 'Invalid trip ID' });
+  }
+  const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
+  if (!reason) return res.status(400).json({ error: 'Refund request reason is required' });
+  if (reason.length > 1000) return res.status(400).json({ error: 'Refund request reason must be 1000 characters or fewer' });
+
+  const trip = await Trip.findOne({
+    _id: req.params.tripId,
+    passenger: req.user._id
+  }).populate('passenger', 'firstName lastName');
+  if (!trip) return res.status(404).json({ error: 'Trip not found' });
+  if (!['completed', 'cancelled'].includes(trip.status)) {
+    return res.status(409).json({ error: 'Refund requests are available only for completed or cancelled trips' });
+  }
+  if (trip.refundStatus === 'pending') {
+    return res.status(409).json({ error: 'A refund request is already pending for this trip' });
+  }
+
+  const payment = await Payment.findOne({
+    trip: trip._id,
+    type: 'trip_payment',
+    status: { $in: ['completed', 'refunded'] }
+  }).sort({ createdAt: -1 });
+  if (!payment) return res.status(409).json({ error: 'No completed payment is available for refund' });
+
+  const remainingAmount = Math.round(
+    Math.max(0, Number(payment.amount) - Number(payment.refundedAmount || 0)) * 100
+  ) / 100;
+  if (remainingAmount <= 0) {
+    return res.status(409).json({ error: 'No refundable balance remains for this trip' });
+  }
+
+  const request = await Trip.findOneAndUpdate(
+    {
+      _id: trip._id,
+      passenger: req.user._id,
+      status: { $in: ['completed', 'cancelled'] },
+      refundStatus: { $ne: 'pending' }
+    },
+    {
+      $set: {
+        refundStatus: 'pending',
+        refundAmount: remainingAmount,
+        refundReason: reason,
+        refundDecisionReason: null,
+        refundRequestedAt: new Date(),
+        refundProcessedAt: null,
+        refundProcessedBy: null,
+        refundDecidedAt: null,
+        refundDecidedBy: null
+      }
+    },
+    { new: true }
+  );
+  if (!request) return res.status(409).json({ error: 'Trip changed; refresh and try again' });
+
+  await notifyAdmins({
+    type: 'refund_pending',
+    title: 'Passenger refund request',
+    message: `${trip.passenger.firstName} ${trip.passenger.lastName} requested ETB ${remainingAmount.toFixed(2)} for a trip. Reason: ${reason}`,
+    data: {
+      tripId: trip._id,
+      passengerId: trip.passenger._id,
+      refundAmount: remainingAmount,
+      reason
+    }
+  });
+
+  res.status(201).json({
+    message: 'Refund request submitted for admin review',
+    refundStatus: request.refundStatus,
+    refundAmount: request.refundAmount
+  });
+});
+
 exports.getPassengerTrips = asyncHandler(async (req, res) => {
   const pageNum = Math.max(1, parseInt(req.query.page, 10) || 1);
   const limitNum = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
@@ -1598,10 +1677,33 @@ exports.getPassengerTrips = asyncHandler(async (req, res) => {
     }
   }
 
-  const trips = pageSlice
+  const rawTrips = pageSlice
     .filter(entry => entry.kind === 'trip')
     .map(entry => tripsById.get(String(entry.id)))
     .filter(Boolean);
+  const pagePayments = pageTripIds.length > 0
+    ? await Payment.find({
+      trip: { $in: pageTripIds },
+      type: 'trip_payment',
+      status: { $in: ['completed', 'refunded'] }
+    }).sort({ createdAt: -1 }).lean()
+    : [];
+  const paymentsByTrip = new Map();
+  for (const payment of pagePayments) {
+    const key = String(payment.trip);
+    if (!paymentsByTrip.has(key)) paymentsByTrip.set(key, payment);
+  }
+  const trips = rawTrips.map(trip => {
+    const payment = paymentsByTrip.get(String(trip._id));
+    const remainingRefundableAmount = payment
+      ? Math.round(Math.max(0, Number(payment.amount) - Number(payment.refundedAmount || 0)) * 100) / 100
+      : 0;
+    return {
+      ...trip,
+      remainingRefundableAmount,
+      refundPaymentStatus: payment?.status || null
+    };
+  });
   const intercityBookings = pageSlice
     .filter(entry => entry.kind === 'intercity')
     .map(entry => entry.item);

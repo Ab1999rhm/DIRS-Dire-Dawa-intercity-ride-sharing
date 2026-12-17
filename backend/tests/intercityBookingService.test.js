@@ -1285,10 +1285,21 @@ describe('intercity booking settlement', () => {
     const cancellation = await request(app)
       .post(`/api/rides/intercity/bookings/${bookingId}/cancel`)
       .set('Authorization', `Bearer ${passengerToken}`)
-      .send({});
+      .send({ reason: 'Departure time changed unexpectedly' });
 
     expect(cancellation.statusCode).toBe(200);
     expect(cancellation.body.refundAmount).toBe(720);
+    expect(cancellation.body.refundStatus).toBe('pending');
+    expect((await User.findById(passengerId)).walletBalance).toBe(0);
+    expect((await VehicleTrip.findById(tripId)).escrowAmount).toBe(800);
+
+    const adminRefund = await request(app)
+      .post(`/api/admin/intercity/bookings/${bookingId}/refund`)
+      .set('Authorization', `Bearer ${generateTokens(admin._id).accessToken}`)
+      .send({});
+    expect(adminRefund.statusCode).toBe(200);
+    expect(adminRefund.body.amount).toBe(720);
+
     const [savedPassenger, savedTrip, savedPayment] = await Promise.all([
       User.findById(passengerId),
       VehicleTrip.findById(tripId),
@@ -1358,7 +1369,7 @@ describe('intercity booking settlement', () => {
     const cancellation = await request(app)
       .post(`/api/rides/intercity/bookings/${bookingId}/cancel`)
       .set('Authorization', `Bearer ${passengerToken}`)
-      .send({});
+      .send({ reason: 'Passenger cannot travel on the scheduled date' });
     expect(cancellation.statusCode).toBe(200);
     expect(cancellation.body.refundStatus).toBe('pending');
     expect((await VehicleTrip.findById(tripId)).escrowAmount).toBe(800);
@@ -1373,7 +1384,7 @@ describe('intercity booking settlement', () => {
     const refund = await request(app)
       .post(`/api/admin/intercity/bookings/${bookingId}/refund`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ reason: 'Approved Chapa refund' });
+      .send({});
     expect(refund.statusCode).toBe(200);
     expect(refund.body.method).toBe('wallet');
     expect(refund.body.amount).toBe(720);
@@ -1389,6 +1400,7 @@ describe('intercity booking settlement', () => {
     expect(savedTrip.escrowAmount).toBe(0);
     expect(savedTrip.platformCommission).toBe(80);
     expect(savedPayment.refundedAmount).toBe(720);
+    expect(savedPayment.refunds[0].reason).toBe('Passenger cannot travel on the scheduled date');
     expect(savedBooking.refundStatus).toBe('processed');
   });
 
@@ -1517,7 +1529,8 @@ describe('intercity booking settlement', () => {
     expect(updatedTrip.seats.map(seat => seat.status)).toEqual(['occupied', 'occupied', 'booked']);
     const cancelAfterPartialCheckIn = await request(app)
       .post(`/api/rides/intercity/bookings/${reservation.body.booking.rideRequestId}/cancel`)
-      .set('Authorization', `Bearer ${passengerToken}`);
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({ reason: 'Requesting cancellation' });
     expect(cancelAfterPartialCheckIn.statusCode).toBe(409);
     expect(cancelAfterPartialCheckIn.body.error).toMatch(/after any passenger has checked in/i);
 

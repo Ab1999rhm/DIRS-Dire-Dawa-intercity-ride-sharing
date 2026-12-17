@@ -1199,6 +1199,13 @@ exports.cancelBooking = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.rideRequestId)) {
     return res.status(400).json({ error: 'Invalid booking ID' });
   }
+  const passengerReason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
+  if (!passengerReason) {
+    return res.status(400).json({ error: 'Please provide a reason for cancelling and requesting a refund' });
+  }
+  if (passengerReason.length > 1000) {
+    return res.status(400).json({ error: 'Cancellation reason must be 1000 characters or fewer' });
+  }
   const rideRequest = await RideRequest.findOne({ _id: req.params.rideRequestId, passenger: req.user._id });
   if (!rideRequest) return res.status(404).json({ error: 'Booking not found' });
   if (!['reserved', 'confirmed'].includes(rideRequest.bookingStatus)) {
@@ -1254,9 +1261,7 @@ exports.cancelBooking = asyncHandler(async (req, res) => {
         : Number(refundPolicy?.within24HoursPercent ?? 90);
     }
   }
-  const cancellationReason = typeof req.body.reason === 'string' && req.body.reason.trim()
-    ? req.body.reason.trim()
-    : isDriverOverdue ? 'Driver did not depart within grace window' : 'Passenger cancellation';
+  const cancellationReason = passengerReason;
   const alreadyRefunded = Number(payment?.refundedAmount || 0);
   const remainingPaid = Math.max(0, Number(payment?.amount || 0) - alreadyRefunded);
   const refundAmount = Math.round(Math.min(remainingPaid, remainingPaid * refundPercent / 100) * 100) / 100;
@@ -1273,6 +1278,14 @@ exports.cancelBooking = asyncHandler(async (req, res) => {
             status: 'cancelled',
             refundAmount,
             refundStatus: refundAmount > 0 ? 'pending' : 'processed',
+            refundReason: refundAmount > 0 ? passengerReason : null,
+            refundRequestSource: refundAmount > 0 ? 'passenger' : null,
+            refundRequestedAt: refundAmount > 0 ? new Date() : null,
+            refundDecisionReason: null,
+            refundDecidedAt: null,
+            refundDecidedBy: null,
+            refundProcessedAt: null,
+            refundProcessedBy: null,
             paymentStatus: payment?.status === 'pending'
               ? 'failed'
               : refundAmount > 0 ? 'refund_pending' : rideRequest.paymentStatus,
@@ -1304,42 +1317,18 @@ exports.cancelBooking = asyncHandler(async (req, res) => {
         },
         { session, arrayFilters: [{ 'seat.seatId': { $in: rideRequest.selectedSeats }, 'seat.rideRequest': rideRequest._id, 'seat.status': { $in: ['reserved', 'booked'] } }] }
       );
-      if (paymentCompleted && refundAmount > 0 && payment.method === 'wallet') {
-        await User.updateOne({ _id: req.user._id }, { $inc: { walletBalance: refundAmount } }, { session });
-        const refundEntryId = new mongoose.Types.ObjectId();
-        await Payment.updateOne(
-          { _id: payment._id, status: 'completed', refundedAmount: alreadyRefunded },
-          {
-            $inc: { refundedAmount: refundAmount },
-            $push: {
-              refunds: {
-                _id: refundEntryId,
-                amount: refundAmount,
-                reason: req.body.reason || 'Passenger cancellation',
-                processedBy: req.user._id,
-                createdAt: new Date(),
-                method: 'wallet'
-              }
-            },
-            $set: { refundReason: req.body.reason || 'Passenger cancellation', refundedAt: new Date(), status: refundAmount >= remainingPaid ? 'refunded' : 'completed' }
-          },
-          { session }
-        );
-        cancelledBooking.refundStatus = 'processed';
-        cancelledBooking.paymentStatus = 'refunded';
-        await cancelledBooking.save({ session });
-      } else if (paymentCompleted && refundAmount > 0) {
+      if (paymentCompleted && refundAmount > 0) {
         await Payment.updateOne(
           { _id: payment._id, status: 'completed' },
-          { $set: { refundReason: req.body.reason || 'Passenger cancellation' } },
+          { $set: { refundReason: passengerReason } },
           { session }
         );
       }
       if (payment?.status === 'pending') {
         await Payment.updateOne({ _id: payment._id, status: 'pending' }, { $set: { status: 'failed' } }, { session });
       }
-      if (paymentCompleted && (payment.method === 'wallet' || refundAmount === 0)) {
-        const refundCreditedNow = payment.method === 'wallet' ? refundAmount : 0;
+      if (paymentCompleted && refundAmount === 0) {
+        const refundCreditedNow = 0;
         const retainedAmount = Math.max(0, remainingPaid - refundCreditedNow);
         const escrowRelease = Math.min(remainingPaid, Number(trip.escrowAmount || 0));
         const remainingEscrow = Math.max(0, Number(trip.escrowAmount || 0) - escrowRelease);
@@ -1371,7 +1360,7 @@ exports.cancelBooking = asyncHandler(async (req, res) => {
       admin._id,
       'refund_pending',
       'Intercity refund pending',
-      `A paid intercity booking was cancelled. Refund of ${refundAmount.toFixed(2)} ETB requires admin processing.`,
+      `A paid intercity booking was cancelled. Refund of ${refundAmount.toFixed(2)} ETB requires admin processing. Passenger reason: ${passengerReason}`,
       {
         rideRequestId: cancelledBooking._id,
         vehicleTripId: trip._id,
@@ -1733,7 +1722,6 @@ exports.getIntercityReport = asyncHandler(async (req, res) => {
 
 exports.processIntercityRefund = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.rideRequestId)) return res.status(400).json({ error: 'Invalid booking ID' });
-  const { reason } = req.body;
   const booking = await RideRequest.findById(req.params.rideRequestId);
   if (!booking) return res.status(404).json({ error: 'Booking not found' });
   if (!['cancelled', 'expired'].includes(booking.bookingStatus) || booking.refundStatus !== 'pending') {
@@ -1743,7 +1731,10 @@ exports.processIntercityRefund = asyncHandler(async (req, res) => {
   if (!payment) return res.status(409).json({ error: 'No completed intercity payment was found' });
   const amount = Math.min(Number(booking.refundAmount || 0), Number(payment.amount) - Number(payment.refundedAmount || 0));
   if (!Number.isFinite(amount) || amount <= 0) return res.status(409).json({ error: 'No refundable amount remains' });
-  if (typeof reason !== 'string' || !reason.trim()) return res.status(400).json({ error: 'Refund reason is required' });
+  const reason = typeof booking.refundReason === 'string' && booking.refundReason.trim()
+    ? booking.refundReason.trim()
+    : typeof booking.cancellationReason === 'string' ? booking.cancellationReason.trim() : '';
+  if (!reason) return res.status(409).json({ error: 'This refund request has no reason' });
 
   const session = await mongoose.startSession();
   try {
@@ -1757,7 +1748,7 @@ exports.processIntercityRefund = asyncHandler(async (req, res) => {
             refunds: {
               _id: refundEntryId,
               amount,
-              reason: reason.trim(),
+              reason,
               processedBy: req.user._id,
               createdAt: new Date(),
               method: 'wallet'
@@ -1765,7 +1756,7 @@ exports.processIntercityRefund = asyncHandler(async (req, res) => {
           },
           $set: {
             status: amount >= Number(payment.amount) - Number(payment.refundedAmount || 0) ? 'refunded' : 'completed',
-            refundReason: reason.trim(),
+            refundReason: reason,
             refundedAt: new Date()
           }
         },
@@ -1790,7 +1781,16 @@ exports.processIntercityRefund = asyncHandler(async (req, res) => {
       }
       const updatedBooking = await RideRequest.findOneAndUpdate(
         { _id: booking._id, refundStatus: 'pending' },
-        { $set: { refundStatus: 'processed', paymentStatus: 'refunded' } },
+        {
+          $set: {
+            refundStatus: 'processed',
+            paymentStatus: amount >= Number(payment.amount) - Number(payment.refundedAmount || 0)
+              ? 'refunded'
+              : 'completed',
+            refundProcessedAt: new Date(),
+            refundProcessedBy: req.user._id
+          }
+        },
         { new: true, session }
       );
       if (!updatedBooking) throw Object.assign(new Error('Booking refund status changed'), { statusCode: 409 });
@@ -1807,4 +1807,42 @@ exports.processIntercityRefund = asyncHandler(async (req, res) => {
     'in_app'
   );
   res.json({ message: 'Refund credited to passenger DIRS wallet', amount, method: 'wallet' });
+});
+
+exports.rejectIntercityRefund = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.rideRequestId)) return res.status(400).json({ error: 'Invalid booking ID' });
+  const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
+  if (!reason) return res.status(400).json({ error: 'A rejection reason is required' });
+  if (reason.length > 1000) return res.status(400).json({ error: 'Rejection reason must be 1000 characters or fewer' });
+
+  const booking = await RideRequest.findById(req.params.rideRequestId);
+  if (!booking) return res.status(404).json({ error: 'Booking not found' });
+  if (booking.refundStatus !== 'pending') {
+    return res.status(409).json({ error: 'This booking has no pending refund request' });
+  }
+
+  const rejectedBooking = await RideRequest.findOneAndUpdate(
+    { _id: booking._id, refundStatus: 'pending' },
+    {
+      $set: {
+        refundStatus: 'rejected',
+        paymentStatus: booking.paymentStatus === 'refund_pending' ? 'completed' : booking.paymentStatus,
+        refundDecisionReason: reason,
+        refundDecidedAt: new Date(),
+        refundDecidedBy: req.user._id
+      }
+    },
+    { new: true }
+  );
+  if (!rejectedBooking) return res.status(409).json({ error: 'Refund request changed; refresh and try again' });
+
+  await createNotification(
+    booking.passenger,
+    'refund_rejected',
+    'Refund Request Rejected',
+    `Your intercity refund request was not approved. Reason: ${reason}`,
+    { rideRequestId: booking._id },
+    'in_app'
+  );
+  res.json({ message: 'Refund request rejected', refundStatus: rejectedBooking.refundStatus });
 });

@@ -42,6 +42,9 @@ async function confirmPaidBooking(rideRequestId) {
         booking.paymentStatus = 'refund_pending';
         booking.refundStatus = 'pending';
         booking.refundAmount = booking.estimatedFare;
+        booking.refundReason = 'Payment completed after the seat hold expired';
+        booking.refundRequestSource = 'system';
+        booking.refundRequestedAt = new Date();
         await booking.save({ session });
         result = { booking, holdExpired: true };
         return;

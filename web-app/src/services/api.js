@@ -156,6 +156,7 @@ export const ridesAPI = {
     () => api.get('/rides/passenger/trips', { params }),
     () => offlineService.getCachedTrips()
   ),
+  requestTripRefund: (tripId, data) => api.post(`/rides/trip/${tripId}/refund-request`, data),
   driverTrips: (params) => offlineFirst(
     () => api.get('/rides/driver/trips', { params }),
     () => offlineService.getCachedTrips()
@@ -181,7 +182,7 @@ export const ridesAPI = {
   updateIntercityTrip: (tripId, data) => api.put(`/rides/intercity/trips/${tripId}`, data),
   reserveIntercitySeats: (tripId, seatIds, passengers) => api.post(`/rides/intercity/trips/${tripId}/reserve`, { seatIds, passengers }),
   confirmIntercityBooking: (rideRequestId, data) => api.post(`/rides/intercity/bookings/${rideRequestId}/confirm`, data),
-  cancelIntercityBooking: (rideRequestId) => api.post(`/rides/intercity/bookings/${rideRequestId}/cancel`),
+  cancelIntercityBooking: (rideRequestId, data) => api.post(`/rides/intercity/bookings/${rideRequestId}/cancel`, data),
   verifyIntercityTicket: (code) => api.post('/rides/intercity/verify-ticket', code),
   checkInIntercityTicket: (code) => api.post('/rides/intercity/check-in-ticket', code),
   getSharedIntercityTicket: (token) => api.get(`/rides/intercity/tickets/${encodeURIComponent(token)}`),
@@ -347,7 +348,7 @@ export const adminAPI = {
   resolveDriverIssue: (issueId, resolution) => api.put(`/admin/driver-issues/${issueId}/resolve`, { resolution }),
   // Passenger management endpoints
   getPassengerWallet: (passengerId) => api.get(`/admin/passengers/${passengerId}/wallet`),
-  processRefund: (passengerId, amount, reason) => api.post(`/admin/passengers/${passengerId}/refund`, { amount, reason }),
+  processPassengerRefund: (passengerId, amount, reason) => api.post(`/admin/passengers/${passengerId}/refund`, { amount, reason }),
   addPassengerFunds: (passengerId, amount, reason) => api.post(`/admin/passengers/${passengerId}/add-funds`, { amount, reason }),
   getPassengerTransactions: (passengerId, params) => api.get(`/admin/passengers/${passengerId}/transactions`, { params }),
   banPassenger: (passengerId, reason) => api.put(`/admin/passengers/${passengerId}/ban`, { reason }),
@@ -400,7 +401,9 @@ export const adminAPI = {
   reassignDriver: (tripId, newDriverId) => api.put(`/admin/trips/${tripId}/reassign-driver`, { newDriverId }),
   markNoShow: (tripId, party, reason) => api.put(`/admin/trips/${tripId}/no-show`, { party, reason }),
   // Fare & payment management
-  processRefund: (tripId, amount, reason) => api.post(`/admin/trips/${tripId}/refund`, { amount, reason }),
+  processTripRefund: (tripId, amount) => api.post(`/admin/trips/${tripId}/refund`, { amount }),
+  rejectTripRefund: (tripId, reason) => api.post(`/admin/trips/${tripId}/refund/reject`, { reason }),
+  rejectIntercityRefund: (rideRequestId, reason) => api.post(`/admin/intercity/bookings/${rideRequestId}/refund/reject`, { reason }),
   // Dispute handling
   handleFareDispute: (tripId, resolution, compensationAmount) => api.post(`/admin/trips/${tripId}/dispute/fare`, { resolution, compensationAmount }),
   handleRouteDispute: (tripId, resolution, action) => api.post(`/admin/trips/${tripId}/dispute/route`, { resolution, action }),

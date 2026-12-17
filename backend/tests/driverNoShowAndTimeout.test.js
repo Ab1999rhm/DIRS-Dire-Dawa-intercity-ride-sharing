@@ -400,7 +400,8 @@ describe('Driver no-show, late arrival, and timeout handling', () => {
     // Passenger cannot cancel yet inside the 30-min grace window
     const cancelDuringGrace = await request(app)
       .post(`/api/rides/intercity/bookings/${booking1Id}/cancel`)
-      .set('Authorization', `Bearer ${passengerToken}`);
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({ reason: 'I need to cancel my booking' });
     expect(cancelDuringGrace.statusCode).toBe(409);
 
     // Admin can reassign the overdue scheduled trip to d2
@@ -413,14 +414,22 @@ describe('Driver no-show, late arrival, and timeout handling', () => {
     expect((await Driver.findById(d1.driver._id)).noShows).toBe(1);
     expect(await Notification.findOne({ recipient: passenger._id, type: 'driver_reassigned' })).toBeTruthy();
 
-    // Move departure past 30-min grace window (45 min ago) -> passenger gets 100% penalty-free wallet refund
+    // Move departure past 30-min grace window (45 min ago) -> passenger requests a full refund
     await VehicleTrip.updateOne({ _id: trip1._id }, { $set: { departureTime: new Date(Date.now() - 45 * 60_000) } });
     const cancelAfterGrace = await request(app)
       .post(`/api/rides/intercity/bookings/${booking1Id}/cancel`)
-      .set('Authorization', `Bearer ${passengerToken}`);
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({ reason: 'The driver did not depart after the grace period' });
     expect(cancelAfterGrace.statusCode).toBe(200);
     expect(cancelAfterGrace.body.refundPercent).toBe(100);
     expect(cancelAfterGrace.body.refundAmount).toBe(500);
+    expect(cancelAfterGrace.body.refundStatus).toBe('pending');
+    expect((await User.findById(passenger._id)).walletBalance).toBe(2000);
+    const pendingLateRefund = await request(app)
+      .post(`/api/admin/intercity/bookings/${booking1Id}/refund`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({});
+    expect(pendingLateRefund.statusCode).toBe(200);
     expect((await User.findById(passenger._id)).walletBalance).toBe(2500);
 
     // Admin can also cancel an overdue post-departure trip with Chapa booking and auto-refund to wallet

@@ -27,7 +27,8 @@ jest.mock('../../components/common/Toast', () => ({
 
 jest.mock('../../services/api', () => ({
   ridesAPI: {
-    passengerTrips: jest.fn()
+    passengerTrips: jest.fn(),
+    requestTripRefund: jest.fn()
   }
 }));
 
@@ -146,6 +147,71 @@ describe('PassengerHistory deduplication and stats', () => {
 
     expect(mockNavigate).toHaveBeenCalledWith(expect.stringContaining('/passenger/intercity?'));
 
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  test('requires a passenger reason before submitting a local refund request', async () => {
+    ridesAPI.passengerTrips.mockResolvedValue({
+      data: {
+        trips: [{
+          _id: 'intra-refund-1',
+          status: 'completed',
+          rideType: 'intra_city',
+          fare: { totalFare: 100 },
+          remainingRefundableAmount: 100,
+          refundStatus: 'none',
+          createdAt: new Date().toISOString()
+        }],
+        intercityBookings: [],
+        total: 1,
+        pages: 1
+      }
+    });
+    ridesAPI.requestTripRefund.mockResolvedValue({ data: { refundStatus: 'pending' } });
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <PassengerHistory />
+        </MemoryRouter>
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const requestButton = [...container.querySelectorAll('button')]
+      .find(button => button.textContent.includes('Request refund'));
+    expect(requestButton).toBeTruthy();
+
+    await act(async () => {
+      requestButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    const reasonInput = container.querySelector('#trip-refund-request-reason');
+    const submitButton = [...container.querySelectorAll('button')]
+      .find(button => button.textContent.includes('Submit request'));
+    expect(submitButton.disabled).toBe(true);
+
+    const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+    await act(async () => {
+      nativeSetter.call(reasonInput, 'The completed ride fare was incorrect');
+      reasonInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(submitButton.disabled).toBe(false);
+
+    await act(async () => {
+      submitButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+    });
+
+    expect(ridesAPI.requestTripRefund).toHaveBeenCalledWith('intra-refund-1', {
+      reason: 'The completed ride fare was incorrect'
+    });
     act(() => root.unmount());
     container.remove();
   });

@@ -136,6 +136,53 @@ const tripSchema = new mongoose.Schema({
     ref: 'Payment',
     default: null
   },
+  refundStatus: {
+    type: String,
+    enum: ['none', 'pending', 'processed', 'rejected'],
+    default: 'none'
+  },
+  refundAmount: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
+  refundProcessedAmount: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
+  refundReason: {
+    type: String,
+    trim: true,
+    default: null
+  },
+  refundDecisionReason: {
+    type: String,
+    trim: true,
+    default: null
+  },
+  refundRequestedAt: {
+    type: Date,
+    default: null
+  },
+  refundProcessedAt: {
+    type: Date,
+    default: null
+  },
+  refundProcessedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
+  },
+  refundDecidedAt: {
+    type: Date,
+    default: null
+  },
+  refundDecidedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
+  },
   passengerRating: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Rating',

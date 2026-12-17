@@ -808,6 +808,11 @@ describe('End-to-End Ride Lifecycle', () => {
       .post(`/api/rides/trip/${tripId}/complete`)
       .set('Authorization', `Bearer ${driverToken}`);
     expect(completeRes.statusCode).toEqual(200);
+    const completedByAdminAgain = await request(app)
+      .put(`/api/admin/trips/${tripId}/complete`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ notes: 'Duplicate completion attempt' });
+    expect(completedByAdminAgain.statusCode).toBe(409);
 
     // 5. Passenger pays via wallet + idempotent retry does not double-charge
     const concurrentPayments = await Promise.all([
@@ -910,10 +915,42 @@ describe('End-to-End Ride Lifecycle', () => {
     expect(invalidRefund.statusCode).toBe(400);
 
     const payment = await Payment.findOne({ trip: tripId, type: 'trip_payment' });
+    const missingRefundReason = await request(app)
+      .post(`/api/rides/trip/${tripId}/refund-request`)
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({ reason: '   ' });
+    expect(missingRefundReason.statusCode).toBe(400);
+
+    const refundRequest = await request(app)
+      .post(`/api/rides/trip/${tripId}/refund-request`)
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({ reason: 'The completed ride fare was incorrect' });
+    expect(refundRequest.statusCode).toBe(201);
+    expect(refundRequest.body.refundStatus).toBe('pending');
+    const adminPendingTrips = await request(app)
+      .get('/api/admin/trips?limit=100')
+      .set('Authorization', `Bearer ${adminToken}`);
+    const pendingTrip = adminPendingTrips.body.trips.find(trip => String(trip._id) === String(tripId));
+    expect(pendingTrip.refundStatus).toBe('pending');
+    expect(pendingTrip.refundReason).toBe('The completed ride fare was incorrect');
+
+    const rejectRequest = await request(app)
+      .post(`/api/admin/trips/${tripId}/refund/reject`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ reason: 'Please provide more information' });
+    expect(rejectRequest.statusCode).toBe(200);
+    expect(rejectRequest.body.refundStatus).toBe('rejected');
+
+    const resubmittedRefundRequest = await request(app)
+      .post(`/api/rides/trip/${tripId}/refund-request`)
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({ reason: 'The fare was charged twice; please review it again' });
+    expect(resubmittedRefundRequest.statusCode).toBe(201);
+
     const refundResponse = await request(app)
       .post(`/api/admin/trips/${tripId}/refund`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ amount: payment.amount, reason: 'Passenger trip refund' });
+      .send({ amount: payment.amount });
     expect(refundResponse.statusCode).toBe(200);
     expect(refundResponse.body.walletBalance).toBeCloseTo(1000);
     const refundedPayment = await Payment.findById(payment._id);

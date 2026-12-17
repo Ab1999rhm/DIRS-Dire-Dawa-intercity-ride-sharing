@@ -7,7 +7,7 @@ import {
   FaHandHoldingUsd, FaExclamation, FaFileExport, FaCalendar
 } from 'react-icons/fa';
 import { useLanguage } from '../../context/LanguageContext';
-import { adminAPI } from '../../services/api';
+import { adminAPI, ridesAPI } from '../../services/api';
 import { useToast } from '../../components/common/Toast';
 import './Admin.css';
 
@@ -26,6 +26,7 @@ const TripManagement = () => {
   const [showReassignModal, setShowReassignModal] = useState(false);
   const [showNoShowModal, setShowNoShowModal] = useState(false);
   const [showRefundModal, setShowRefundModal] = useState(false);
+  const [showRejectRefundModal, setShowRejectRefundModal] = useState(false);
   const [showAnalyticsModal, setShowAnalyticsModal] = useState(false);
   const [newFare, setNewFare] = useState('');
   const [fareReason, setFareReason] = useState('');
@@ -35,7 +36,7 @@ const TripManagement = () => {
   const [noShowParty, setNoShowParty] = useState('driver');
   const [noShowReason, setNoShowReason] = useState('');
   const [refundAmount, setRefundAmount] = useState('');
-  const [refundReason, setRefundReason] = useState('');
+  const [refundDecisionReason, setRefundDecisionReason] = useState('');
   const [analytics, setAnalytics] = useState(null);
   const [availableDrivers, setAvailableDrivers] = useState([]);
 
@@ -105,7 +106,9 @@ const TripManagement = () => {
     const statusMap = {
       reserved: 'pending',
       confirmed: 'pending',
-      checked_in: vehicleTrip.status === 'completed' ? 'completed' : 'in_progress',
+        checked_in: vehicleTrip.status === 'completed'
+          ? 'completed'
+          : vehicleTrip.status === 'in_progress' ? 'in_progress' : 'pending',
       cancelled: 'cancelled',
       expired: 'cancelled',
       refunded: 'completed'
@@ -131,6 +134,8 @@ const TripManagement = () => {
         : 'Intercity vehicle',
       refundStatus: booking.refundStatus || 'none',
       refundAmount: booking.refundAmount || 0,
+      refundReason: booking.refundReason || booking.cancellationReason || '',
+      refundRequestSource: booking.refundRequestSource || 'passenger',
       bookingCode: booking.bookingCode || '',
       driverRating: null
     };
@@ -221,7 +226,16 @@ const TripManagement = () => {
     const targetTrip = tripArg?.id ? tripArg : selectedTrip;
     if (!targetTrip?.id) return;
     try {
-      await adminAPI.completeTrip(targetTrip.id, 'Completed by admin');
+      if (targetTrip.rideType === 'intercity') {
+        const vehicleTripId = targetTrip.vehicleTrip?._id || targetTrip.vehicleTrip;
+        if (!vehicleTripId) {
+          toast.error('The scheduled vehicle trip could not be found');
+          return;
+        }
+        await ridesAPI.completeIntercityTrip(vehicleTripId);
+      } else {
+        await adminAPI.completeTrip(targetTrip.id, 'Completed by admin');
+      }
       toast.success('Trip completed successfully');
       setShowTripDetailModal(false);
       fetchTrips();
@@ -281,16 +295,16 @@ const TripManagement = () => {
   };
 
   const handleProcessRefund = async () => {
+    if (selectedTrip?.refundStatus !== 'pending') {
+      toast.error('This trip has no pending refund request');
+      return;
+    }
     if (selectedTrip.rideType === 'intercity') {
-      if (!refundReason.trim()) {
-        toast.error('Enter a refund reason');
-        return;
-      }
       try {
-        const response = await adminAPI.processIntercityRefund(selectedTrip.id, { reason: refundReason.trim() });
+        const response = await adminAPI.processIntercityRefund(selectedTrip.id, {});
         toast.success(response.data?.message || 'Intercity refund processed');
         setShowRefundModal(false);
-        setRefundReason('');
+        setSelectedTrip(null);
         fetchTrips();
       } catch (err) {
         toast.error(err.response?.data?.error || err.response?.data?.message || 'Failed to process intercity refund');
@@ -299,19 +313,45 @@ const TripManagement = () => {
     }
 
     const parsedAmount = Number(refundAmount);
-    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || !refundReason.trim()) {
-      toast.error('Enter a positive refund amount and a reason');
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      toast.error('Enter a positive refund amount');
       return;
     }
     try {
-      const response = await adminAPI.processRefund(selectedTrip.id, parsedAmount, refundReason.trim());
+      const response = await adminAPI.processTripRefund(selectedTrip.id, parsedAmount);
       toast.success(response.data?.message || 'Refund credited to passenger wallet');
       setShowRefundModal(false);
       setRefundAmount('');
-      setRefundReason('');
+      setSelectedTrip(null);
       fetchTrips();
     } catch (err) {
       toast.error(err.response?.data?.error || err.response?.data?.message || 'Failed to process refund');
+    }
+  };
+
+  const openRefundModal = (trip) => {
+    setSelectedTrip(trip);
+    setRefundAmount(String(trip.refundAmount || ''));
+    setShowRefundModal(true);
+  };
+
+  const handleRejectRefund = async () => {
+    const reason = refundDecisionReason.trim();
+    if (!reason) {
+      toast.error('Enter a reason for rejecting the refund request');
+      return;
+    }
+    try {
+      const response = selectedTrip.rideType === 'intercity'
+        ? await adminAPI.rejectIntercityRefund(selectedTrip.id, reason)
+        : await adminAPI.rejectTripRefund(selectedTrip.id, reason);
+      toast.success(response.data?.message || 'Refund request rejected');
+      setShowRejectRefundModal(false);
+      setRefundDecisionReason('');
+      setSelectedTrip(null);
+      fetchTrips();
+    } catch (err) {
+      toast.error(err.response?.data?.error || err.response?.data?.message || 'Failed to reject refund request');
     }
   };
 
@@ -502,8 +542,13 @@ const TripManagement = () => {
               <span style={{ fontWeight: 700, color: '#10b981' }}>ETB {trip.fare?.totalFare || trip.fare || 0}</span>
               {trip.refundStatus === 'pending' && (
                 <span style={{ color: '#b45309', fontWeight: 700 }}>
-                  <FaHandHoldingUsd style={{ marginRight: 4 }} />Refund pending: ETB {trip.refundAmount || 0}
+                  <FaHandHoldingUsd style={{ marginRight: 4 }} />
+                  {trip.refundRequestSource === 'system' ? 'System refund review' : 'Passenger refund request'}:
+                  {' '}ETB {Number(trip.refundAmount || 0).toFixed(2)}
                 </span>
+              )}
+              {trip.refundStatus === 'pending' && (trip.refundReason || trip.cancellationReason) && (
+                <span>Reason: {trip.refundReason || trip.cancellationReason}</span>
               )}
               {trip.disputeReason && <span style={{ color: '#ef4444' }}><FaExclamationTriangle style={{ marginRight: 4 }} />{trip.disputeReason}</span>}
             </div>
@@ -512,8 +557,8 @@ const TripManagement = () => {
             <div className="trip-action-btns" style={{ gap: 6, flexWrap: 'wrap' }} onClick={e => e.stopPropagation()}>
               <button className="driver-action-btn driver-btn-view" onClick={() => handleViewTripDetails(trip)} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#3b82f6', color: 'white', fontWeight: 600 }}><FaEye style={{ fontSize: 10 }} /> View</button>
               {['driver_arriving', 'driver_arrived'].includes(trip.status) && <button className="driver-action-btn driver-btn-view" onClick={() => { setSelectedTrip(trip); setShowFareAdjustmentModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#8b5cf6', color: 'white', fontWeight: 600 }}><FaEdit style={{ fontSize: 10 }} /> Fare</button>}
-              {trip.status === 'completed' && <button className="driver-action-btn driver-btn-reactivate" onClick={() => { setSelectedTrip(trip); setShowRefundModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#10b981', color: 'white', fontWeight: 600 }}><FaHandHoldingUsd style={{ fontSize: 10 }} /> Refund</button>}
-              {trip.refundStatus === 'pending' && <button className="driver-action-btn driver-btn-reactivate" onClick={() => { setSelectedTrip(trip); setRefundAmount(String(trip.refundAmount || '')); setShowRefundModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#d97706', color: 'white', fontWeight: 600 }}><FaHandHoldingUsd style={{ fontSize: 10 }} /> Process Refund</button>}
+              {trip.refundStatus === 'pending' && <button className="driver-action-btn driver-btn-reactivate" onClick={() => openRefundModal(trip)} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#d97706', color: 'white', fontWeight: 600 }}><FaHandHoldingUsd style={{ fontSize: 10 }} /> {trip.refundRequestSource === 'system' ? 'Review system refund' : 'Process Refund'}</button>}
+              {trip.refundStatus === 'pending' && <button className="driver-action-btn driver-btn-ban" onClick={() => { setSelectedTrip(trip); setRefundDecisionReason(''); setShowRejectRefundModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#ef4444', color: 'white', fontWeight: 600 }}>Reject Refund</button>}
               {trip.status === 'in_progress' && <button className="driver-action-btn driver-btn-reactivate" onClick={() => handleCompleteTrip(trip)} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#10b981', color: 'white', fontWeight: 600 }}><FaCheckCircle style={{ fontSize: 10 }} /> Complete</button>}
               {['driver_arriving', 'driver_arrived', 'in_progress'].includes(trip.status) && trip.rideType !== 'intercity' && <button className="driver-action-btn driver-btn-ban" onClick={() => { setSelectedTrip(trip); setShowCancelModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#ef4444', color: 'white', fontWeight: 600 }}><FaBan style={{ fontSize: 10 }} /> Cancel</button>}
               {['driver_arriving', 'driver_arrived', 'in_progress'].includes(trip.status) && trip.rideType !== 'intercity' && <button className="driver-action-btn driver-btn-view" onClick={() => { setSelectedTrip(trip); setShowReassignModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#8b5cf6', color: 'white', fontWeight: 600 }}><FaExchangeAlt style={{ fontSize: 10 }} /> Reassign</button>}
@@ -572,12 +617,18 @@ const TripManagement = () => {
                 <span className="detail-val">{selectedTrip.status}</span>
               </div>
               {selectedTrip.refundStatus === 'pending' && (
-                <div className="detail-row">
-                  <span className="detail-key">Refund status</span>
-                  <span className="detail-val" style={{ color: '#b45309', fontWeight: 700 }}>
-                    Pending admin processing — ETB {selectedTrip.refundAmount || 0}
-                  </span>
-                </div>
+                <>
+                  <div className="detail-row">
+                    <span className="detail-key">Refund status</span>
+                    <span className="detail-val" style={{ color: '#b45309', fontWeight: 700 }}>
+                      Pending admin processing — ETB {Number(selectedTrip.refundAmount || 0).toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="detail-row">
+                    <span className="detail-key">Passenger reason</span>
+                    <span className="detail-val">{selectedTrip.refundReason || selectedTrip.cancellationReason || 'Reason not supplied'}</span>
+                  </div>
+                </>
               )}
               <div className="detail-row">
                 <span className="detail-key">{t('admin.vehicleType')}</span>
@@ -597,7 +648,8 @@ const TripManagement = () => {
                 {['driver_arriving', 'driver_arrived', 'in_progress'].includes(selectedTrip.status) && selectedTrip.rideType !== 'intercity' && <button className="driver-action-btn driver-btn-ban" onClick={() => { setShowTripDetailModal(false); setShowCancelModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#ef4444', color: 'white', fontWeight: 600 }}><FaBan style={{ fontSize: 10 }} /> {t('admin.cancelTrip') || 'Cancel'}</button>}
                 {['driver_arriving', 'driver_arrived', 'in_progress'].includes(selectedTrip.status) && selectedTrip.rideType !== 'intercity' && <button className="driver-action-btn driver-btn-view" onClick={() => { setShowTripDetailModal(false); setShowReassignModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#8b5cf6', color: 'white', fontWeight: 600 }}><FaExchangeAlt style={{ fontSize: 10 }} /> {t('admin.reassignDriver') || 'Reassign'}</button>}
                 {['driver_arriving', 'driver_arrived', 'in_progress'].includes(selectedTrip.status) && selectedTrip.rideType !== 'intercity' && <button className="driver-action-btn driver-btn-warn" onClick={() => { setShowTripDetailModal(false); setShowNoShowModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#f59e0b', color: 'white', fontWeight: 600 }}><FaUserCheck style={{ fontSize: 10 }} /> {t('admin.markNoShow') || 'No-Show'}</button>}
-                <button className="driver-action-btn driver-btn-message" onClick={() => { setShowTripDetailModal(false); setShowRefundModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#0891b2', color: 'white', fontWeight: 600 }}><FaHandHoldingUsd style={{ fontSize: 10 }} /> {t('admin.processRefund') || 'Refund'}</button>
+                {selectedTrip.refundStatus === 'pending' && <button className="driver-action-btn driver-btn-reactivate" onClick={() => { setShowTripDetailModal(false); openRefundModal(selectedTrip); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#d97706', color: 'white', fontWeight: 600 }}><FaHandHoldingUsd style={{ fontSize: 10 }} /> {selectedTrip.refundRequestSource === 'system' ? 'Review system refund' : 'Process Refund'}</button>}
+                {selectedTrip.refundStatus === 'pending' && <button className="driver-action-btn driver-btn-ban" onClick={() => { setShowTripDetailModal(false); setRefundDecisionReason(''); setShowRejectRefundModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#ef4444', color: 'white', fontWeight: 600 }}>Reject Refund</button>}
                 {selectedTrip.status === 'disputed' && <button className="driver-action-btn driver-btn-warn" onClick={() => { setShowTripDetailModal(false); setShowDisputeModal(true); }} style={{ padding: '6px 12px', fontSize: 11, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#f59e0b', color: 'white', fontWeight: 600 }}><FaComment style={{ fontSize: 10 }} /> {t('admin.resolveDispute') || 'Resolve'}</button>}
               </div>
             </div>
@@ -875,55 +927,77 @@ const TripManagement = () => {
               {selectedTrip.rideType === 'intercity' && (
                 <div className="detail-row">
                   <span className="detail-key">Refund amount</span>
-                  <span className="detail-val">ETB {selectedTrip.refundAmount || 0}</span>
+                  <span className="detail-val">ETB {Number(selectedTrip.refundAmount || 0).toFixed(2)}</span>
                 </div>
               )}
               <p>This credits the passenger's DIRS wallet. It does not reverse a payment through the original provider.</p>
-              <div style={{ marginTop: 16 }}>
-                <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 8, display: 'block' }}>
-                  {t('admin.refundAmount') || 'Refund Amount (ETB)'}
-                </label>
-                <input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  value={refundAmount}
-                  onChange={(e) => setRefundAmount(e.target.value)}
-                  placeholder="0.00"
-                  style={{
-                    width: '100%',
-                    padding: '12px',
-                    border: '2px solid var(--border-light)',
-                    borderRadius: '8px',
-                    fontSize: '14px'
-                  }}
-                />
+              <div className="detail-row">
+                <span className="detail-key">Passenger reason</span>
+                <span className="detail-val">{selectedTrip.refundReason || selectedTrip.cancellationReason || 'Reason not supplied'}</span>
               </div>
-              <div style={{ marginTop: 16 }}>
-                <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 8, display: 'block' }}>
-                  {t('admin.reason') || 'Reason'}
-                </label>
-                <textarea
-                  value={refundReason}
-                  onChange={(e) => setRefundReason(e.target.value)}
-                  placeholder={t('admin.enterReason') || 'Enter reason...'}
-                  style={{
-                    width: '100%',
-                    padding: '12px',
-                    border: '2px solid var(--border-light)',
-                    borderRadius: '8px',
-                    fontSize: '14px',
-                    minHeight: '80px',
-                    resize: 'vertical'
-                  }}
-                />
-              </div>
+              {selectedTrip.rideType !== 'intercity' && (
+                <div style={{ marginTop: 16 }}>
+                  <label htmlFor="admin-trip-refund-amount" style={{ fontSize: 13, fontWeight: 600, marginBottom: 8, display: 'block' }}>
+                    Refund Amount (ETB; up to {Number(selectedTrip.refundAmount || 0).toFixed(2)})
+                  </label>
+                  <input
+                    id="admin-trip-refund-amount"
+                    type="number"
+                    min="0.01"
+                    max={selectedTrip.refundAmount}
+                    step="0.01"
+                    value={refundAmount}
+                    onChange={(e) => setRefundAmount(e.target.value)}
+                    placeholder="0.00"
+                    style={{
+                      width: '100%',
+                      padding: '12px',
+                      border: '2px solid var(--border-light)',
+                      borderRadius: '8px',
+                      fontSize: '14px'
+                    }}
+                  />
+                </div>
+              )}
               <button
                 className="btn btn-primary"
                 style={{ marginTop: 16, background: '#06b6d4' }}
                 onClick={handleProcessRefund}
               >
-                <FaHandHoldingUsd /> {t('admin.confirmRefund') || 'Confirm Refund'}
+                <FaHandHoldingUsd /> {t('admin.confirmRefund') || 'Approve and credit refund'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showRejectRefundModal && selectedTrip && (
+        <div className="modal-overlay" onClick={() => setShowRejectRefundModal(false)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Reject refund request</h3>
+              <button className="modal-close" onClick={() => setShowRejectRefundModal(false)}>
+                <FaTimesCircle />
+              </button>
+            </div>
+            <div className="driver-detail">
+              <p>{selectedTrip.refundReason || selectedTrip.cancellationReason || 'Reason not supplied'}</p>
+              <label htmlFor="refund-rejection-reason">Reason for rejection</label>
+              <textarea
+                id="refund-rejection-reason"
+                value={refundDecisionReason}
+                onChange={event => setRefundDecisionReason(event.target.value)}
+                maxLength={1000}
+                rows={4}
+                style={{ width: '100%', marginTop: 8, resize: 'vertical' }}
+              />
+              <button
+                className="btn btn-danger"
+                style={{ marginTop: 16 }}
+                disabled={!refundDecisionReason.trim()}
+                onClick={handleRejectRefund}
+              >
+                Reject request
               </button>
             </div>
           </div>

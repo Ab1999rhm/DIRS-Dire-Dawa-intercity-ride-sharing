@@ -155,7 +155,7 @@ const PassengerManagement = () => {
       return;
     }
     try {
-      await adminAPI.processRefund(selectedPassenger.id, refundAmount, refundReason);
+      await adminAPI.processPassengerRefund(selectedPassenger.id, refundAmount, refundReason);
       toast.success('Refund processed successfully');
       setShowRefundModal(false);
       setRefundAmount('');

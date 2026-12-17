@@ -2061,34 +2061,50 @@ exports.completeTrip = asyncHandler(async (req, res) => {
   // Check if it's a VehicleTrip first
   const vehicleTrip = await VehicleTrip.findById(tripId);
   if (vehicleTrip) {
-    vehicleTrip.status = 'completed';
-    // Mark all reserved seats as occupied
-    for (const seat of vehicleTrip.seats) {
-      if (seat.status === 'reserved') seat.status = 'occupied';
+    const completedVehicleTrip = await VehicleTrip.findOneAndUpdate(
+      { _id: tripId, status: 'in_progress' },
+      {
+        $set: {
+          status: 'completed',
+          'seats.$[seat].status': 'occupied'
+        }
+      },
+      { new: true, arrayFilters: [{ 'seat.status': 'reserved' }] }
+    );
+    if (!completedVehicleTrip) {
+      return res.status(409).json({ error: 'Only in-progress trips can be completed' });
     }
-    await vehicleTrip.save();
     
     // Complete all associated RideRequests
     await RideRequest.updateMany(
       { vehicleTrip: vehicleTrip._id, status: { $in: ['accepted', 'pending'] } },
-      { status: 'completed' }
+      { $set: { status: 'completed' } }
     );
 
     logger.info('VehicleTrip completed by admin', { tripId, notes });
-    return res.json({ message: 'Shared trip completed successfully', vehicleTrip });
+    return res.json({ message: 'Shared trip completed successfully', vehicleTrip: completedVehicleTrip });
   }
 
-  const trip = await Trip.findById(tripId).populate('driver').populate('passenger');
-  if (!trip) {
+  const existingTrip = await Trip.findById(tripId).populate('driver').populate('passenger');
+  if (!existingTrip) {
     return res.status(404).json({ error: 'Trip not found' });
   }
+  if (existingTrip.status !== 'in_progress') {
+    return res.status(409).json({ error: 'Only in-progress trips can be completed' });
+  }
 
-  const actualDuration = trip.startTime ? Math.floor((new Date() - trip.startTime) / 60000) : 0;
-
-  trip.status = 'completed';
-  trip.endTime = new Date();
-  trip.actualDuration = actualDuration;
-  await trip.save();
+  const endTime = new Date();
+  const actualDuration = existingTrip.startTime
+    ? Math.floor((endTime - existingTrip.startTime) / 60000)
+    : 0;
+  const trip = await Trip.findOneAndUpdate(
+    { _id: tripId, status: 'in_progress' },
+    { $set: { status: 'completed', endTime, actualDuration } },
+    { new: true }
+  ).populate('driver').populate('passenger');
+  if (!trip) {
+    return res.status(409).json({ error: 'Trip status changed; refresh and try again' });
+  }
 
   // Update driver stats
   await Driver.findByIdAndUpdate(trip.driver._id, {
@@ -2386,21 +2402,25 @@ exports.markNoShow = asyncHandler(async (req, res) => {
 // Fare & Payment Management
 exports.processRefund = asyncHandler(async (req, res) => {
   const { tripId } = req.params;
-  const { amount, reason } = req.body;
+  const { amount } = req.body;
   const refundAmount = Number(amount);
   if (!Number.isFinite(refundAmount) || refundAmount <= 0) {
     return res.status(400).json({ error: 'Refund amount must be a positive number' });
-  }
-  if (typeof reason !== 'string' || !reason.trim()) {
-    return res.status(400).json({ error: 'Refund reason is required' });
   }
 
   const trip = await Trip.findById(tripId).populate('passenger');
   if (!trip) {
     return res.status(404).json({ error: 'Trip not found' });
   }
+  if (trip.refundStatus !== 'pending') {
+    return res.status(409).json({ error: 'This trip has no pending passenger refund request' });
+  }
   if (!trip.passenger) {
     return res.status(409).json({ error: 'Trip passenger is unavailable' });
+  }
+  const reason = typeof trip.refundReason === 'string' ? trip.refundReason.trim() : '';
+  if (!reason) {
+    return res.status(409).json({ error: 'The refund request has no passenger reason' });
   }
 
   const existingPayment = await Payment.findOne({
@@ -2416,6 +2436,9 @@ exports.processRefund = asyncHandler(async (req, res) => {
   const remainingAmount = Math.round((existingPayment.amount - refundedAmount) * 100) / 100;
   if (refundAmount > remainingAmount) {
     return res.status(400).json({ error: `Refund exceeds the remaining refundable amount of ETB ${remainingAmount.toFixed(2)}` });
+  }
+  if (refundAmount > Number(trip.refundAmount || 0)) {
+    return res.status(400).json({ error: 'Refund exceeds the amount requested by the passenger' });
   }
 
   const now = new Date();
@@ -2436,7 +2459,7 @@ exports.processRefund = asyncHandler(async (req, res) => {
         refunds: {
           _id: refundEntryId,
           amount: refundAmount,
-          reason: reason.trim(),
+          reason,
           processedBy: req.user._id,
           createdAt: now,
           method: 'wallet'
@@ -2444,7 +2467,7 @@ exports.processRefund = asyncHandler(async (req, res) => {
       },
       $set: {
         status: fullRefund ? 'refunded' : 'completed',
-        refundReason: reason.trim(),
+        refundReason: reason,
         refundedAt: now
       }
     },
@@ -2455,6 +2478,7 @@ exports.processRefund = asyncHandler(async (req, res) => {
   }
 
   let updatedPassenger;
+  let walletCredited = false;
   try {
     updatedPassenger = await User.findByIdAndUpdate(
       trip.passenger._id,
@@ -2462,8 +2486,27 @@ exports.processRefund = asyncHandler(async (req, res) => {
       { new: true }
     );
     if (!updatedPassenger) throw new Error('Trip passenger was not found while crediting the refund');
+    walletCredited = true;
+    const updatedTrip = await Trip.findOneAndUpdate(
+      { _id: trip._id, refundStatus: 'pending' },
+      {
+        $set: {
+          refundStatus: 'processed',
+          refundProcessedAmount: refundAmount,
+          refundProcessedAt: now,
+          refundProcessedBy: req.user._id
+        }
+      },
+      { new: true }
+    );
+    if (!updatedTrip) {
+      throw Object.assign(new Error('Refund request changed while processing; wallet credit was rolled back'), { statusCode: 409 });
+    }
   } catch (error) {
-    await Payment.updateOne(
+    const walletRollback = walletCredited
+      ? await User.updateOne({ _id: trip.passenger._id }, { $inc: { walletBalance: -refundAmount } })
+      : null;
+    const paymentRollback = await Payment.updateOne(
       { _id: updatedPayment._id, 'refunds._id': refundEntryId },
       {
         $inc: { refundedAmount: -refundAmount },
@@ -2475,14 +2518,26 @@ exports.processRefund = asyncHandler(async (req, res) => {
         }
       }
     );
+    if ((walletCredited && walletRollback?.modifiedCount !== 1) || paymentRollback.modifiedCount !== 1) {
+      logger.error('Failed to roll back an incomplete trip refund', {
+        tripId,
+        refundEntryId: refundEntryId.toString(),
+        walletRollbackModified: walletRollback?.modifiedCount,
+        paymentRollbackModified: paymentRollback.modifiedCount
+      });
+      throw new Error('Refund processing failed and rollback requires manual reconciliation');
+    }
+    if (error.statusCode === 409) {
+      return res.status(409).json({ error: error.message });
+    }
     throw error;
   }
 
   // Notify passenger
   await createNotification(trip.passenger._id, 'refund_processed', 'Refund Processed',
-    `A refund of ETB ${refundAmount} has been credited to your DIRS wallet for trip #${tripId}. Reason: ${reason.trim()}`);
+    `A refund of ETB ${refundAmount} has been credited to your DIRS wallet for trip #${tripId}. Your reason: ${reason}`);
 
-  logger.info('Refund processed by admin', { tripId, amount: refundAmount, reason: reason.trim(), admin: req.user._id });
+  logger.info('Refund processed by admin', { tripId, amount: refundAmount, reason, admin: req.user._id });
 
   res.json({
     message: 'Refund credited to passenger wallet',
@@ -2490,6 +2545,41 @@ exports.processRefund = asyncHandler(async (req, res) => {
     remainingRefundableAmount: Math.max(0, existingPayment.amount - updatedPayment.refundedAmount),
     walletBalance: updatedPassenger.walletBalance
   });
+});
+
+exports.rejectTripRefund = asyncHandler(async (req, res) => {
+  const { tripId } = req.params;
+  const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
+  if (!reason) return res.status(400).json({ error: 'A rejection reason is required' });
+  if (reason.length > 1000) return res.status(400).json({ error: 'Rejection reason must be 1000 characters or fewer' });
+
+  const trip = await Trip.findById(tripId).populate('passenger', '_id');
+  if (!trip) return res.status(404).json({ error: 'Trip not found' });
+  if (trip.refundStatus !== 'pending') {
+    return res.status(409).json({ error: 'This trip has no pending passenger refund request' });
+  }
+
+  const rejectedTrip = await Trip.findOneAndUpdate(
+    { _id: tripId, refundStatus: 'pending' },
+    {
+      $set: {
+        refundStatus: 'rejected',
+        refundDecisionReason: reason,
+        refundDecidedAt: new Date(),
+        refundDecidedBy: req.user._id
+      }
+    },
+    { new: true }
+  );
+  if (!rejectedTrip) return res.status(409).json({ error: 'Refund request changed; refresh and try again' });
+
+  await createNotification(
+    trip.passenger._id,
+    'refund_rejected',
+    'Refund Request Rejected',
+    `Your refund request for trip #${tripId} was not approved. Reason: ${reason}`
+  );
+  res.json({ message: 'Refund request rejected', refundStatus: rejectedTrip.refundStatus });
 });
 
 // Dispute Handling
