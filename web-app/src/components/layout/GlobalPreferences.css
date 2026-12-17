@@ -1,6 +1,6 @@
 .global-preferences {
   position: relative;
-  z-index: 40;
+  z-index: 1600;
   display: flex;
   justify-content: flex-end;
   align-items: center;
