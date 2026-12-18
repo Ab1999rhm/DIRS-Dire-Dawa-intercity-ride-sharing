@@ -927,9 +927,28 @@ const AdminIntercity = () => {
                   <input type="number" step="any" value={destinationForm.lon} onChange={e => setDestinationForm(current => ({ ...current, lon: e.target.value }))} />
                 </label>
                 <label className="intercity-field intercity-field-full">
-                  Destination terminal (optional)
-                  <input list="intercity-terminals" value={destinationForm.terminal} onChange={e => setDestinationForm(current => ({ ...current, terminal: e.target.value }))} />
+                  Departure terminal
+                  <input
+                    list="intercity-terminals"
+                    value={trip.departureTerminal}
+                    onChange={e => setTrip(current => ({ ...current, departureTerminal: e.target.value }))}
+                    placeholder="Select or enter a departure terminal"
+                  />
                 </label>
+                <label className="intercity-field intercity-field-full">
+                  Destination terminal (optional)
+                  <input
+                    list="intercity-terminals"
+                    value={destinationForm.terminal}
+                    onChange={e => setDestinationForm(current => ({ ...current, terminal: e.target.value }))}
+                    placeholder="Select or enter a destination terminal"
+                  />
+                </label>
+                <datalist id="intercity-terminals">
+                  {terminals.map(terminal => (
+                    <option key={terminal._id} value={terminal.label || terminal.name} />
+                  ))}
+                </datalist>
               </div>
               <button type="button" className="btn btn-primary" onClick={saveDestinationSetup} disabled={setupSaving}>
                 {setupSaving ? 'Saving…' : 'Save destination and continue'}
