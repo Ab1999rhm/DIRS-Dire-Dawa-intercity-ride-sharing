@@ -205,17 +205,17 @@
   grid-template-columns: minmax(180px, 1.2fr) minmax(145px, 0.9fr) minmax(140px, 0.9fr) minmax(190px, 1.2fr) minmax(220px, auto);
 }
 
-.intercity-trip-row--upcoming {
+.admin-intercity-page .intercity-table .intercity-trip-row--upcoming {
   border-left: 4px solid #059669;
   background: linear-gradient(90deg, rgba(236, 253, 245, 0.92), var(--card) 34%);
 }
 
-.intercity-trip-row--active {
+.admin-intercity-page .intercity-table .intercity-trip-row--active {
   border-left: 4px solid #2563eb;
   background: linear-gradient(90deg, rgba(239, 246, 255, 0.92), var(--card) 34%);
 }
 
-.intercity-trip-row--past {
+.admin-intercity-page .intercity-table .intercity-trip-row--past {
   border-left: 4px solid #dc2626;
   background: linear-gradient(90deg, rgba(254, 242, 242, 0.92), var(--card) 34%);
 }
