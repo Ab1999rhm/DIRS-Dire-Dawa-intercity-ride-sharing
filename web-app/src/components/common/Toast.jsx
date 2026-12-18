@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { FaCheckCircle, FaExclamationCircle, FaInfoCircle, FaTimes } from 'react-icons/fa';
 import './Toast.css';
 
@@ -8,12 +8,22 @@ export const useToast = () => useContext(ToastContext);
 
 export const ToastProvider = ({ children }) => {
   const [toasts, setToasts] = useState([]);
+  const activeToastKeysRef = useRef(new Set());
+  const nextToastIdRef = useRef(0);
 
   const addToast = useCallback((message, type = 'info', duration = 4000) => {
-    const id = Date.now();
+    const messageKey = typeof message === 'string'
+      ? message
+      : JSON.stringify(message);
+    const toastKey = `${type}:${messageKey}`;
+    if (activeToastKeysRef.current.has(toastKey)) return;
+
+    activeToastKeysRef.current.add(toastKey);
+    const id = `${Date.now()}-${++nextToastIdRef.current}`;
     setToasts(prev => [...prev, { id, message, type }]);
     setTimeout(() => {
       setToasts(prev => prev.filter(t => t.id !== id));
+      activeToastKeysRef.current.delete(toastKey);
     }, duration);
   }, []);
 
@@ -26,12 +36,12 @@ export const ToastProvider = ({ children }) => {
     return () => window.removeEventListener('app-toast', handler);
   }, [addToast]);
 
-  const toast = {
+  const toast = useMemo(() => ({
     success: (msg) => addToast(msg, 'success'),
     error: (msg) => addToast(msg, 'error'),
     info: (msg) => addToast(msg, 'info'),
     warning: (msg) => addToast(msg, 'warning'),
-  };
+  }), [addToast]);
 
   const icons = {
     success: <FaCheckCircle />,
