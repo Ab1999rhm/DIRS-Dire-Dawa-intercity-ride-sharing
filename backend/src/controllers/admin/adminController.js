@@ -1974,6 +1974,15 @@ exports.getPassengerTransactions = asyncHandler(async (req, res) => {
 });
 
 // System Health Monitoring
+exports.getSidebarStats = asyncHandler(async (req, res) => {
+  const [activeDrivers, activeTrips] = await Promise.all([
+    Driver.countDocuments({ isOnline: true }),
+    Trip.countDocuments({ status: { $in: ['in_progress', 'boarding'] } })
+  ]);
+
+  res.json({ activeDrivers, activeTrips });
+});
+
 exports.getSystemHealth = asyncHandler(async (req, res) => {
   const cpuUsage = process.cpuUsage();
   const totalCpuUsage = (cpuUsage.user + cpuUsage.system) / 1000000;

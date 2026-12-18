@@ -26,9 +26,12 @@ const Sidebar = ({ mobileOpen, onClose }) => {
 
   useEffect(() => {
     let mounted = true;
+    let requestInFlight = false;
     const fetchStats = async () => {
+      if (requestInFlight) return;
+      requestInFlight = true;
       try {
-        const res = await adminAPI.getSystemHealth();
+        const res = await adminAPI.getSidebarStats();
         const s = res.data;
         if (mounted && s) {
           setStats({
@@ -38,6 +41,8 @@ const Sidebar = ({ mobileOpen, onClose }) => {
         }
       } catch (err) {
         console.error('Failed to fetch sidebar stats:', err);
+      } finally {
+        requestInFlight = false;
       }
     };
     fetchStats();

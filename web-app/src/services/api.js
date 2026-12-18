@@ -321,6 +321,7 @@ export const adminAPI = {
   getActiveTrips: () => api.get('/admin/monitoring/active-trips'),
   getSOSAlerts: () => api.get('/admin/sos'),
   getSystemHealth: () => api.get('/admin/monitoring/system-health'),
+  getSidebarStats: () => api.get('/admin/monitoring/sidebar-stats'),
   respondToSOS: (sosId) => api.post(`/admin/monitoring/sos/${sosId}/respond`),
   // Driver management endpoints
   getDriverDocuments: (driverId) => api.get(`/admin/drivers/${driverId}/documents`),

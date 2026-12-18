@@ -28,6 +28,7 @@ router.get('/reports', protect, authorize('admin'), adminController.generateRepo
 router.get('/sos', protect, authorize('admin'), adminController.getSOSAlerts);
 
 // Monitoring
+router.get('/monitoring/sidebar-stats', protect, authorize('admin'), adminController.getSidebarStats);
 router.get('/monitoring/system-health', protect, authorize('admin'), adminController.getSystemHealth);
 router.get('/monitoring/active-drivers', protect, authorize('admin'), adminController.getActiveDriversMonitoring);
 router.get('/monitoring/active-trips', protect, authorize('admin'), adminController.getActiveTripsMonitoring);

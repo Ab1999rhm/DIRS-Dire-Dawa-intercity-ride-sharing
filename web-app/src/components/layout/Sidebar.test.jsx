@@ -19,7 +19,7 @@ jest.mock('../../context/LanguageContext', () => ({
 }));
 
 jest.mock('../../services/api', () => ({
-  adminAPI: { getSystemHealth: jest.fn().mockResolvedValue({ data: {} }) },
+  adminAPI: { getSidebarStats: jest.fn().mockResolvedValue({ data: {} }) },
   notificationsAPI: { get: jest.fn() }
 }));
 
@@ -29,7 +29,7 @@ describe('Sidebar notification badges', () => {
 
   beforeEach(() => {
     mockNotifications = [];
-    adminAPI.getSystemHealth.mockResolvedValue({ data: {} });
+    adminAPI.getSidebarStats.mockResolvedValue({ data: {} });
     notificationsAPI.get.mockReset();
     container = document.createElement('div');
     document.body.appendChild(container);
@@ -61,6 +61,7 @@ describe('Sidebar notification badges', () => {
     });
 
     expect(notificationsAPI.get).toHaveBeenCalledWith({ unreadOnly: true, limit: 100 });
+    expect(adminAPI.getSidebarStats).toHaveBeenCalledTimes(1);
     expect(container.querySelector('a[href="/admin/driver-management"] .sidebar-link-badge')?.textContent).toBe('4');
     expect(container.querySelector('a[href="/admin/support"]')).toBeNull();
     expect(container.querySelector('a[href="/admin/promos"]')).toBeNull();

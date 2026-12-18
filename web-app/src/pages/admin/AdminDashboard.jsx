@@ -2,9 +2,10 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   FaUsers, FaCar, FaMoneyBillWave, FaExclamationTriangle, FaShieldAlt,
-  FaCreditCard, FaBell, FaSync, FaUserCheck,
-  FaArrowRight, FaMapMarkerAlt, FaClock,
-  FaRoute, FaHeadset, FaStar, FaMap,
+  FaCreditCard, FaTag, FaChartBar, FaBell, FaSync, FaSearch,
+  FaUserShield, FaUserClock, FaUserCheck, FaUserSlash,
+  FaArrowRight, FaMapMarkerAlt, FaClock, FaEllipsisH,
+  FaRoute, FaHeadset, FaChartLine, FaCog, FaStar, FaMap,
   FaServer, FaDatabase, FaWifi, FaCheckCircle, FaTimesCircle, FaHourglassHalf,
   FaUser, FaCarSide, FaMoneyBill, FaCheckDouble
 } from 'react-icons/fa';
@@ -196,7 +197,7 @@ const AdminDashboard = () => {
   const quickActions = [
     { icon: <FaMap />, label: 'Live Map', path: '/admin/monitoring', color: '#3b82f6', bg: 'rgba(59,130,246,0.08)', priority: 'high' },
     { icon: <FaRoute />, label: 'Active Trips', path: '/admin/trip-management', color: '#2563eb', bg: 'rgba(37,99,235,0.08)', priority: 'high' },
-    { icon: <FaShieldAlt />, label: 'SOS Alerts', path: '/admin/sos', color: '#dc2626', bg: 'rgba(220,38,38,0.08)', badgeCount: stats?.sosAlerts || 0 },
+    { icon: <FaShieldAlt />, label: 'SOS Alerts', path: '/admin/sos', color: '#dc2626', bg: 'rgba(220,38,38,0.08)', priority: 'critical' },
     { icon: <FaUserCheck />, label: 'Driver Approvals', path: '/admin/driver-management', color: '#f59e0b', bg: 'rgba(245,158,11,0.08)', priority: 'high' },
     { icon: <FaCreditCard />, label: 'Financial Summary', path: '/admin/driver-management', color: '#7c3aed', bg: 'rgba(124,58,237,0.08)', priority: 'medium' },
     { icon: <FaCarSide />, label: 'Vehicle Operations', path: '/admin/intercity', color: '#0891b2', bg: 'rgba(8,145,178,0.08)', priority: 'medium' },
@@ -213,7 +214,7 @@ const AdminDashboard = () => {
 
   if (loading) {
     return (
-      <div className="admin-page admin-dashboard">
+      <div className="admin-page">
         <div className="admin-logo-bar">
           <div className="admin-skeleton" style={{ height: 60 }}></div>
         </div>
@@ -234,7 +235,7 @@ const AdminDashboard = () => {
 
   if (error) {
     return (
-      <div className="admin-page admin-dashboard">
+      <div className="admin-page">
         <div className="admin-empty">
           <div className="admin-empty-icon">⚠️</div>
           <h3>{t('common.error') || 'Error'}</h3>
@@ -248,33 +249,36 @@ const AdminDashboard = () => {
   }
 
   return (
-    <div className="admin-page admin-dashboard">
-      <div className="admin-header admin-dashboard-header">
-        <div className="admin-dashboard-heading">
-          <span className="admin-dashboard-eyebrow">{t('admin.dashboard') || 'Dashboard'}</span>
-          <h1 className="admin-greeting">Welcome, {user?.firstName || 'Admin'}</h1>
-          <p className="admin-dashboard-description">A live overview of trips, drivers, and platform activity.</p>
+    <div className="admin-page">
+      {/* Logo Bar */}
+      <div className="admin-logo-bar">
+        <img src="/logo.svg?v=2" alt="DIRS - Dire Dawa Ride Sharing" className="admin-logo" />
+      </div>
+
+      {/* Header */}
+      <div className="admin-header admin-animate-in">
+        <div className="admin-header-left">
+          <div className="admin-greeting">
+            {t('admin.dashboard') || 'Dashboard'}
+          </div>
+          <div className="admin-role-badge">
+            <FaShieldAlt /> {t('admin.adminPanel') || 'Admin Panel'}
+          </div>
         </div>
         <div className="admin-header-actions">
-          {lastUpdated && (
-            <span className="admin-dashboard-updated">
-              <span className="admin-dashboard-live-dot" />
-              Updated {lastUpdated.toLocaleTimeString()}
-            </span>
-          )}
-          <button className="admin-icon-btn" title="Refresh dashboard" aria-label="Refresh dashboard" onClick={() => fetchDashboard(false)}>
+          <button className="admin-icon-btn" onClick={() => fetchDashboard(false)}>
             <FaSync />
           </button>
-          <button
-            className="admin-icon-btn"
-            title="Notifications"
-            aria-label={`Notifications${notificationBadgeCount ? `, ${notificationBadgeCount} unread` : ''}`}
-            aria-expanded={showNotifDropdown}
-            onClick={toggleNotifDropdown}
-          >
+          {lastUpdated && (
+            <span style={{ fontSize: 10, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#10b981', animation: 'pulse 2s infinite' }} />
+              {lastUpdated.toLocaleTimeString()}
+            </span>
+          )}
+          <button className="admin-icon-btn" title="Notifications" onClick={toggleNotifDropdown}>
             <FaBell />
             {notificationBadgeCount > 0 && (
-              <span className="badge">{notificationBadgeCount > 99 ? '99+' : notificationBadgeCount}</span>
+              <span className="badge">{notificationBadgeCount}</span>
             )}
           </button>
           {showNotifDropdown && (
@@ -357,10 +361,12 @@ const AdminDashboard = () => {
       </div>
 
       {/* Today's Live Metrics */}
-      <div className="admin-section-title admin-dashboard-section-title">
-        <span>Today at a glance</span>
+      <div className="admin-section-title admin-animate-in-delay-1" style={{ marginBottom: 10 }}>
+        <FaChartBar /> Today's Live Metrics
       </div>
-      <div className="admin-stats-grid">
+      <div
+        className="admin-stats-grid admin-animate-in-delay-1"
+      >
         {statCards.map((card, index) => (
           <div
             key={card.key}
@@ -391,28 +397,56 @@ const AdminDashboard = () => {
       </div>
 
       {/* Quick Actions */}
-      <div className="admin-section-title admin-dashboard-section-title">
-        <span>Shortcuts</span>
+      <div className="admin-section-title admin-animate-in-delay-2" style={{ marginTop: 24 }}>
+        <FaSearch /> Quick Actions
       </div>
-      <div className="admin-actions-grid admin-dashboard-actions-grid">
-        {quickActions.map((action) => (
+      <div
+        className="admin-actions-grid admin-animate-in-delay-2"
+        style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))' }}
+      >
+        {quickActions.map((action, i) => (
           <button
-            key={`${action.label}-${action.path}`}
+            key={i}
             className="admin-action-card"
             onClick={() => navigate(action.path)}
+            style={{ position: 'relative' }}
           >
             <div className="admin-action-icon" style={{ background: action.bg, color: action.color }}>
               {action.icon}
             </div>
             <div className="admin-action-label">{action.label}</div>
             <FaArrowRight
+              style={{
+                position: 'absolute',
+                bottom: 8,
+                right: 8,
+                fontSize: 10,
+                color: action.color,
+                opacity: 0,
+                transition: 'opacity 0.2s ease, transform 0.2s ease',
+              }}
               className="admin-action-arrow"
             />
-            {action.badgeCount > 0 && (
+            {action.priority === 'critical' && (
               <span
                 className="badge"
+                style={{
+                  position: 'absolute',
+                  top: 8,
+                  right: 8,
+                  background: '#dc2626',
+                  width: 16,
+                  height: 16,
+                  borderRadius: '50%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: 9,
+                  fontWeight: 700,
+                  color: '#fff',
+                }}
               >
-                {action.badgeCount > 99 ? '99+' : action.badgeCount}
+                !
               </span>
             )}
           </button>
@@ -420,12 +454,27 @@ const AdminDashboard = () => {
       </div>
 
       {/* Live Status Panels */}
-      <div className="admin-section-title admin-dashboard-section-title">
-        <span>Live operations</span>
+      <div className="admin-section-title admin-animate-in-delay-3" style={{ marginTop: 24 }}>
+        <FaWifi /> Live Status
       </div>
-      <div className="admin-live-panels-grid admin-dashboard-panels-grid">
+      <div
+        className="admin-live-panels-grid admin-animate-in-delay-3"
+        style={{
+          display: 'grid',
+          gap: 16,
+          marginBottom: 24,
+        }}
+      >
         {/* Active Trips Panel */}
-        <div className="admin-dashboard-panel admin-dashboard-panel-trips">
+        <div
+          style={{
+            padding: 16,
+            background: 'var(--card)',
+            borderRadius: 12,
+            border: '1px solid var(--border-light)',
+            borderTop: '4px solid #3b82f6',
+          }}
+        >
           <div
             style={{
               display: 'flex',
@@ -498,7 +547,15 @@ const AdminDashboard = () => {
         </div>
 
         {/* Online Drivers Panel */}
-        <div className="admin-dashboard-panel admin-dashboard-panel-drivers">
+        <div
+          style={{
+            padding: 16,
+            background: 'var(--card)',
+            borderRadius: 12,
+            border: '1px solid var(--border-light)',
+            borderTop: '4px solid #10b981',
+          }}
+        >
           <div
             style={{
               display: 'flex',
@@ -572,7 +629,15 @@ const AdminDashboard = () => {
         </div>
 
         {/* Recent SOS Panel */}
-        <div className="admin-dashboard-panel admin-dashboard-panel-sos">
+        <div
+          style={{
+            padding: 16,
+            background: 'var(--card)',
+            borderRadius: 12,
+            border: '1px solid var(--border-light)',
+            borderTop: '4px solid #dc2626',
+          }}
+        >
           <div
             style={{
               display: 'flex',
@@ -673,7 +738,7 @@ const AdminDashboard = () => {
                   </div>
                   {(sos.message || sos.description) && (
                     <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 3 }}>
-                      {(sos.message || sos.description).length > 70 ? `${(sos.message || sos.description).slice(0, 70)}…` : (sos.message || sos.description)}
+                      💬 {(sos.message || sos.description).length > 70 ? `${(sos.message || sos.description).slice(0, 70)}…` : (sos.message || sos.description)}
                     </div>
                   )}
                   {sos.location && (
@@ -690,7 +755,15 @@ const AdminDashboard = () => {
         </div>
 
         {/* System Health Panel */}
-        <div className="admin-dashboard-panel admin-dashboard-panel-health">
+        <div
+          style={{
+            padding: 16,
+            background: 'var(--card)',
+            borderRadius: 12,
+            border: '1px solid var(--border-light)',
+            borderTop: '4px solid #7c3aed',
+          }}
+        >
           <div
             style={{
               display: 'flex',
@@ -750,11 +823,26 @@ const AdminDashboard = () => {
       </div>
 
       {/* Operational Summary */}
-      <div className="admin-section-title admin-dashboard-section-title">
-        <span>Daily summary</span>
+      <div className="admin-section-title admin-animate-in-delay-4" style={{ marginTop: 24 }}>
+        <FaChartBar /> Operational Summary
       </div>
-      <div className="admin-dashboard-summary">
-        <div className="admin-dashboard-summary-grid">
+      <div
+        className="admin-animate-in-delay-4"
+        style={{
+          padding: 16,
+          background: 'linear-gradient(135deg, rgba(59,130,246,0.04) 0%, rgba(124,58,237,0.04) 100%)',
+          borderRadius: 12,
+          border: '1px solid var(--border-light)',
+          marginBottom: 24,
+        }}
+      >
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(2, 1fr)',
+            gap: 16,
+          }}
+        >
           <div>
             <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
               Trips Today
@@ -824,9 +912,9 @@ const AdminDashboard = () => {
       </div>
 
       {/* Recent Activity */}
-      <div className="admin-activity-section">
+      <div className="admin-activity-section admin-animate-in-delay-5">
         <div className="admin-section-title">
-          <span>Recent activity</span>
+          <FaClock /> Recent Activity
         </div>
         <div className="admin-activity-list">
           {recentActivity.length === 0 ? (
