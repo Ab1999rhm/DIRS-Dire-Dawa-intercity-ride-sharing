@@ -1,6 +1,7 @@
 import {
   buildIntercityTariffPayload,
   formatSeatLayout,
+  getExistingVehicleSetup,
   isIntercitySetupReady,
   parseSeatLayout
 } from './intercitySetup';
@@ -54,5 +55,50 @@ describe('intercity setup utilities', () => {
       departureTime: '2026-12-20T10:00',
       vehicleActive: true
     })).toBe(false);
+  });
+
+  test('hydrates existing vehicle details and assigned driver', () => {
+    const result = getExistingVehicleSetup({
+      _id: 'vehicle-1',
+      plateNumber: 'AA12345',
+      make: 'Toyota',
+      model: 'HiAce',
+      year: 2026,
+      color: 'White',
+      capacity: 24,
+      vehicleType: 'bus',
+      serviceType: 'intercity',
+      driver: { user: { _id: 'user-1', firstName: 'Abraham' } }
+    }, [{
+      _id: 'category-1',
+      name: 'bus',
+      displayName: 'Bus',
+      capacity: { passengers: 30 }
+    }]);
+
+    expect(result.trip).toEqual({ vehicle: 'vehicle-1', driver: 'user-1' });
+    expect(result.vehicleForm.plateNumber).toBe('AA12345');
+    expect(result.vehicleForm.capacity).toBe(24);
+    expect(result.vehicleForm.driver).toBe('user-1');
+  });
+
+  test('uses the selected vehicle category when the category API has no matching record', () => {
+    const result = getExistingVehicleSetup({
+      _id: 'vehicle-2',
+      vehicleType: 'vip_bus',
+      capacity: 24,
+      plateNumber: 'AA12345',
+      driver: { user: { _id: 'user-2' } }
+    }, []);
+
+    expect(result.category).toEqual({
+      _id: 'selected-vehicle-category',
+      name: 'vip_bus',
+      displayName: 'vip_bus',
+      capacity: 24,
+      serviceType: 'intercity',
+      supportsSharedSeats: true,
+      supportsSeatSelection: true
+    });
   });
 });

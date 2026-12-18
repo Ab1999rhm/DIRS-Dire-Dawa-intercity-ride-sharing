@@ -8,6 +8,7 @@ import Modal from '../../components/common/Modal';
 import {
   buildIntercityTariffPayload,
   formatSeatLayout,
+  getExistingVehicleSetup,
   isIntercitySetupReady,
   parseSeatLayout
 } from '../../utils/intercitySetup';
@@ -488,12 +489,13 @@ const AdminIntercity = () => {
         supportsSeatSelection: true,
         isActive: true
       };
-      const response = categoryForm._id
+      const isNewCategory = !categoryForm._id || categoryForm._id === 'selected-vehicle-category';
+      const response = !isNewCategory
         ? await adminAPI.updateVehicleCategory(categoryForm._id, payload)
         : await adminAPI.createVehicleCategory(payload);
       const savedCategory = response.data?.category;
       if (savedCategory) {
-        setVehicleCategories(current => categoryForm._id
+        setVehicleCategories(current => !isNewCategory
           ? current.map(item => item._id === savedCategory._id ? savedCategory : item)
           : [savedCategory, ...current]);
       }
@@ -507,6 +509,11 @@ const AdminIntercity = () => {
   };
 
   const saveFleetVehicleSetup = async () => {
+    if (trip.vehicle && selectedSetupVehicle) {
+      setSeatLayoutDraft(formatSeatLayout(selectedSetupVehicle.seatLayout));
+      setSetupStep(3);
+      return;
+    }
     if (!fleetVehicleForm.make.trim() || !fleetVehicleForm.model.trim()
       || !fleetVehicleForm.color.trim() || !fleetVehicleForm.plateNumber.trim()
       || !fleetVehicleForm.driver || !fleetVehicleForm.vehiclePhoto.trim()
@@ -910,6 +917,18 @@ const AdminIntercity = () => {
                   Existing category
                   <select value={categoryForm._id} onChange={e => {
                     const category = vehicleCategories.find(item => item._id === e.target.value);
+                    if (e.target.value === 'selected-vehicle-category') {
+                      setCategoryForm({
+                        _id: 'selected-vehicle-category',
+                        name: selectedSetupVehicle?.vehicleType || '',
+                        displayName: selectedSetupVehicle?.vehicleType || '',
+                        capacity: Number(selectedSetupVehicle?.capacity) || 30,
+                        serviceType: 'intercity',
+                        supportsSharedSeats: true,
+                        supportsSeatSelection: true
+                      });
+                      return;
+                    }
                     setCategoryForm(category ? {
                       _id: category._id,
                       name: category.name,
@@ -922,6 +941,13 @@ const AdminIntercity = () => {
                   }}>
                     <option value="">Create or select category</option>
                     {vehicleCategories.map(category => <option key={category._id} value={category._id}>{category.displayName || category.name} · {category.capacity?.passengers} seats</option>)}
+                    {selectedSetupVehicle?.vehicleType
+                      && !vehicleCategories.some(category => category.name === selectedSetupVehicle.vehicleType)
+                      && (
+                        <option value="selected-vehicle-category">
+                          {selectedSetupVehicle.vehicleType} · {selectedSetupVehicle.capacity} seats (from selected vehicle)
+                        </option>
+                      )}
                   </select>
                 </label>
                 <label className="intercity-field">
@@ -951,10 +977,15 @@ const AdminIntercity = () => {
                   Existing fleet vehicle
                   <select value={trip.vehicle} onChange={e => {
                     const selected = vehicles.find(item => String(item._id) === e.target.value);
-                    const assigned = selected?.driver?.user
-                      ? String(selected.driver.user?._id || selected.driver.user)
-                      : '';
-                    setTrip(current => ({ ...current, vehicle: e.target.value, driver: assigned }));
+                    const selection = getExistingVehicleSetup(selected, vehicleCategories);
+                    if (!selection) {
+                      setTrip(current => ({ ...current, vehicle: '', driver: '' }));
+                      setFleetVehicleForm(createEmptyFleetVehicle());
+                      return;
+                    }
+                    setTrip(current => ({ ...current, ...selection.trip }));
+                    setFleetVehicleForm(selection.vehicleForm);
+                    if (selection.category) setCategoryForm(selection.category);
                   }}>
                     <option value="">Select existing vehicle</option>
                     {vehicles.filter(item => item.isActive !== false).map(item => <option key={item._id} value={item._id}>{item.plateNumber} · {item.make} {item.model} · {item.capacity} seats</option>)}
@@ -969,27 +1000,27 @@ const AdminIntercity = () => {
                 </label>
                 <label className="intercity-field">
                   Plate number
-                  <input value={fleetVehicleForm.plateNumber} onChange={e => setFleetVehicleForm(current => ({ ...current, plateNumber: e.target.value }))} />
+                  <input disabled={Boolean(trip.vehicle)} value={fleetVehicleForm.plateNumber} onChange={e => setFleetVehicleForm(current => ({ ...current, plateNumber: e.target.value }))} />
                 </label>
                 <label className="intercity-field">
                   Make
-                  <input value={fleetVehicleForm.make} onChange={e => setFleetVehicleForm(current => ({ ...current, make: e.target.value }))} />
+                  <input disabled={Boolean(trip.vehicle)} value={fleetVehicleForm.make} onChange={e => setFleetVehicleForm(current => ({ ...current, make: e.target.value }))} />
                 </label>
                 <label className="intercity-field">
                   Model
-                  <input value={fleetVehicleForm.model} onChange={e => setFleetVehicleForm(current => ({ ...current, model: e.target.value }))} />
+                  <input disabled={Boolean(trip.vehicle)} value={fleetVehicleForm.model} onChange={e => setFleetVehicleForm(current => ({ ...current, model: e.target.value }))} />
                 </label>
                 <label className="intercity-field">
                   Year
-                  <input type="number" value={fleetVehicleForm.year} onChange={e => setFleetVehicleForm(current => ({ ...current, year: Number(e.target.value) }))} />
+                  <input disabled={Boolean(trip.vehicle)} type="number" value={fleetVehicleForm.year} onChange={e => setFleetVehicleForm(current => ({ ...current, year: Number(e.target.value) }))} />
                 </label>
                 <label className="intercity-field">
                   Color
-                  <input value={fleetVehicleForm.color} onChange={e => setFleetVehicleForm(current => ({ ...current, color: e.target.value }))} />
+                  <input disabled={Boolean(trip.vehicle)} value={fleetVehicleForm.color} onChange={e => setFleetVehicleForm(current => ({ ...current, color: e.target.value }))} />
                 </label>
                 <label className="intercity-field">
                   Capacity
-                  <input type="number" min="1" max="30" value={fleetVehicleForm.capacity} onChange={e => setFleetVehicleForm(current => ({ ...current, capacity: Number(e.target.value) }))} />
+                  <input disabled={Boolean(trip.vehicle)} type="number" min="1" max="30" value={fleetVehicleForm.capacity} onChange={e => setFleetVehicleForm(current => ({ ...current, capacity: Number(e.target.value) }))} />
                 </label>
                 <label className="intercity-field">
                   Vehicle photo URL
@@ -1020,7 +1051,7 @@ const AdminIntercity = () => {
                 </label>
               </div>
               <button type="button" className="btn btn-primary" onClick={saveFleetVehicleSetup} disabled={setupSaving}>
-                {setupSaving ? 'Saving…' : 'Register new vehicle'}
+                {setupSaving ? 'Saving…' : trip.vehicle ? 'Use selected vehicle' : 'Register new vehicle'}
               </button>
             </section>
           )}

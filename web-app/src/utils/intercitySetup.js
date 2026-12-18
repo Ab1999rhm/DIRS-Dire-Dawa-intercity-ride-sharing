@@ -74,3 +74,58 @@ export const isIntercitySetupReady = ({
   && fareQuote
   && departureTime
 );
+
+export const getAssignedDriverUserId = (vehicle) => {
+  const assignedUser = vehicle?.driver?.user;
+  if (typeof assignedUser === 'string') return assignedUser;
+  return String(assignedUser?._id || assignedUser?.id || '');
+};
+
+export const getExistingVehicleSetup = (vehicle, categories = []) => {
+  if (!vehicle) return null;
+  const category = categories.find(item => item.name === vehicle.vehicleType);
+  const driverId = getAssignedDriverUserId(vehicle);
+  const fallbackCategory = {
+    _id: '',
+    name: vehicle.vehicleType || '',
+    displayName: vehicle.vehicleType || '',
+    capacity: Number(vehicle.capacity) || 30,
+    serviceType: 'intercity',
+    supportsSharedSeats: true,
+    supportsSeatSelection: true
+  };
+  return {
+    trip: {
+      vehicle: String(vehicle._id || ''),
+      driver: driverId
+    },
+    category: category ? {
+      _id: category._id,
+      name: category.name,
+      displayName: category.displayName || category.name,
+      capacity: category.capacity?.passengers || Number(vehicle.capacity) || 30,
+      serviceType: 'intercity',
+      supportsSharedSeats: true,
+      supportsSeatSelection: true
+    } : {
+      ...fallbackCategory,
+      _id: 'selected-vehicle-category'
+    },
+    vehicleForm: {
+      vehicleType: vehicle.vehicleType || '',
+      serviceType: vehicle.serviceType || 'intercity',
+      make: vehicle.make || '',
+      model: vehicle.model || '',
+      year: Number(vehicle.year) || new Date().getFullYear(),
+      color: vehicle.color || '',
+      plateNumber: vehicle.plateNumber || '',
+      capacity: Number(vehicle.capacity) || 1,
+      driver: driverId,
+      vehiclePhoto: vehicle.vehiclePhoto || '',
+      registrationPhoto: vehicle.registrationPhoto || '',
+      insurancePhoto: vehicle.insurancePhoto || '',
+      registrationExpiry: vehicle.registrationExpiry ? String(vehicle.registrationExpiry).slice(0, 10) : '',
+      insuranceExpiry: vehicle.insuranceExpiry ? String(vehicle.insuranceExpiry).slice(0, 10) : ''
+    }
+  };
+};
