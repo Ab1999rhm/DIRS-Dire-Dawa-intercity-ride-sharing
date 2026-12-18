@@ -463,6 +463,14 @@ const AdminIntercity = () => {
     const label = destinationForm.label.trim() || name;
     const lat = Number(destinationForm.lat);
     const lon = Number(destinationForm.lon);
+    const normalizePlaceKey = (value) => String(value || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, '')
+      .replace(/\s+/g, ' ');
+    const findPlace = (places, value) => places.find(place => (
+      normalizePlaceKey(place.label || place.name) === normalizePlaceKey(value)
+    ));
     if (!name || !Number.isFinite(lat) || !Number.isFinite(lon)) {
       setFormError('Enter destination name, latitude, and longitude.');
       return;
@@ -470,39 +478,68 @@ const AdminIntercity = () => {
     setSetupSaving(true);
     setFormError('');
     try {
-      const destinationResponse = await adminAPI.createPlace({
-        name,
-        label,
-        type: 'intercity',
-        coordinates: { lat, lon },
-        city: 'Dire Dawa',
-        category: 'city',
-        isActive: true
-      });
-      const destinationPlace = destinationResponse.data?.place;
-      if (destinationPlace) {
-        setDestinationPlaces(current => [destinationPlace, ...current]);
+      let destinationPlace = findPlace(destinationPlaces, label) || findPlace(destinationPlaces, name);
+      if (!destinationPlace) {
+        try {
+          const destinationResponse = await adminAPI.createPlace({
+            name,
+            label,
+            type: 'intercity',
+            coordinates: { lat, lon },
+            city: 'Dire Dawa',
+            category: 'city',
+            isActive: true
+          });
+          destinationPlace = destinationResponse.data?.place;
+          if (destinationPlace) {
+            setDestinationPlaces(current => [destinationPlace, ...current]);
+          }
+        } catch (destinationError) {
+          if (destinationError.response?.status !== 400) throw destinationError;
+          const refreshedPlaces = await adminAPI.getPlaces({ type: 'intercity' });
+          destinationPlace = findPlace(
+            (refreshedPlaces.data?.places || []).filter(place => place.category !== 'terminal'),
+            label
+          ) || findPlace(refreshedPlaces.data?.places || [], name);
+          if (!destinationPlace) throw destinationError;
+        }
       }
-      if (destinationForm.terminal.trim()) {
-        await adminAPI.createPlace({
-          name: destinationForm.terminal.trim(),
-          label: destinationForm.terminal.trim(),
-          type: 'intercity',
-          coordinates: { lat, lon },
-          city: name,
-          category: 'terminal',
-          isActive: true
-        });
+      const destinationTerminal = destinationForm.terminal.trim();
+      if (destinationTerminal && !findPlace(terminals, destinationTerminal)) {
+        try {
+          const terminalResponse = await adminAPI.createPlace({
+            name: destinationTerminal,
+            label: destinationTerminal,
+            type: 'intercity',
+            coordinates: { lat, lon },
+            city: name,
+            category: 'terminal',
+            isActive: true
+          });
+          if (terminalResponse.data?.place) {
+            setTerminals(current => [terminalResponse.data.place, ...current]);
+          }
+        } catch (terminalError) {
+          if (terminalError.response?.status !== 400) throw terminalError;
+          const refreshedPlaces = await adminAPI.getPlaces({ type: 'intercity' });
+          const refreshedTerminal = findPlace(
+            (refreshedPlaces.data?.places || []).filter(place => place.category === 'terminal'),
+            destinationTerminal
+          );
+          if (!refreshedTerminal) throw terminalError;
+        }
       }
       setTrip(current => ({
         ...current,
         destinationCity: label,
-        destinationTerminal: destinationForm.terminal.trim()
+        destinationTerminal
       }));
       setSetupStep(1);
       await load();
     } catch (err) {
-      setFormError(err.response?.data?.error || 'Failed to save destination setup');
+      setFormError(err.response?.status === 503
+        ? 'The backend service is temporarily unavailable (503). Please wait briefly and try again.'
+        : err.response?.data?.error || 'Failed to save destination setup');
     } finally {
       setSetupSaving(false);
     }
