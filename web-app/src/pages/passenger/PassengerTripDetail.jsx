@@ -16,8 +16,8 @@ import { useToast } from '../../components/common/Toast';
 import { Button } from '../../components/common';
 import Modal from '../../components/common/Modal';
 import FlexibleMap from '../../components/common/FlexibleMap';
-import InAppChat from '../../components/passenger/InAppChat';
 import DigitalTicketModal from '../../components/passenger/DigitalTicketModal';
+import InAppChat from '../../components/passenger/InAppChat';
 import './Passenger.css';
 
 const pickupIcon = L.divIcon({
