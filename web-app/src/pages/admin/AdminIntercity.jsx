@@ -299,13 +299,14 @@ const AdminIntercity = () => {
 
   return (
     <div className="admin-page admin-intercity-page">
-      <div className="admin-header intercity-page-header">
-        <div>
-          <span className="intercity-eyebrow">TRANSPORT MANAGEMENT</span>
-          <h1><FaBus /> Intercity Operations</h1>
+      <header className="admin-management-hero intercity-management-hero">
+        <div className="admin-management-hero-icon"><FaBus /></div>
+        <div className="admin-management-hero-copy">
+          <span className="admin-management-eyebrow">TRANSPORT MANAGEMENT</span>
+          <h1>Intercity Operations</h1>
           <p>Manage schedules, bookings, and settlement. Scheduled prices are calculated from the saved intercity vehicle tariff and locked per seat; a trip-specific override is available.</p>
         </div>
-      </div>
+      </header>
       {error && <div className="intercity-page-error" role="alert">{error}</div>}
       <div className="intercity-page-actions">
         <button className="btn btn-ghost" onClick={() => navigate('/admin/configuration?tab=vehicles&view=fleet')}><FaBus /> Manage Fleet Vehicles</button>

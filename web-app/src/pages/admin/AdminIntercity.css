@@ -9,28 +9,8 @@
   display: none;
 }
 
-.intercity-page-header {
-  align-items: flex-start;
-  margin-bottom: 20px;
-}
-
-.intercity-page-header h1 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 4px 0 6px;
-  color: var(--text);
-  font-size: clamp(24px, 3vw, 32px);
-}
-
-.intercity-page-header h1 svg {
-  color: var(--primary);
-}
-
-.intercity-page-header p {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 14px;
+.intercity-management-hero {
+  background: #15324b;
 }
 
 .intercity-eyebrow {
