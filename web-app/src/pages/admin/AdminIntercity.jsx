@@ -393,8 +393,19 @@ const AdminIntercity = () => {
           ))}
         </div>
         <div className="admin-table intercity-table">
-        {filteredTrips.map(item => (
-          <div className="admin-table-row intercity-table-row intercity-trip-row" key={item._id}>
+        {filteredTrips.map(item => {
+          const departureMs = item.departureTime ? new Date(item.departureTime).getTime() : null;
+          const isPast = departureMs !== null && departureMs <= Date.now();
+          const scheduleTone = item.status === 'in_progress'
+            ? 'active'
+            : ['scheduled', 'boarding'].includes(item.status)
+              ? isPast ? 'past' : 'upcoming'
+              : '';
+          return (
+          <div
+            className={`admin-table-row intercity-table-row intercity-trip-row${scheduleTone ? ` intercity-trip-row--${scheduleTone}` : ''}`}
+            key={item._id}
+          >
             <div><strong>{item.departureCity} → {item.destinationCity}</strong><small>{item.departureTerminal || 'Terminal not set'} → {item.destinationTerminal || 'Terminal not set'}</small></div>
             <div><span className="intercity-data-label">Departure</span>{new Date(item.departureTime).toLocaleString()}</div>
             <div>
@@ -428,7 +439,8 @@ const AdminIntercity = () => {
               )}
             </div>
           </div>
-        ))}
+          );
+        })}
         {!filteredTrips.length && <div className="intercity-empty-state">No intercity trips match this filter.</div>}
         </div>
       </section>

@@ -15,6 +15,7 @@ import FlexibleMap from '../../components/common/FlexibleMap';
 import INTERCITY_DESTINATIONS_RAW from '../../constants/intercityDestinations';
 import { isWithinDireDawa } from '../../utils/rideLocation';
 import { getRideCancellationRequest } from '../../utils/rideCancellation';
+import { markNotificationRead, markAllNotificationsRead } from '../../utils/notificationReadState';
 import {
   parsePassengerBookingDraft,
   passengerBookingDraftKey,
@@ -200,7 +201,10 @@ const getIntercityDestinationCity = (place) => {
 
 const PassengerHome = ({ initialRideType = 'intraCity' }) => {
   const { t } = useLanguage();
-  const { user, socket, tripStatusUpdate, rideAccepted, driverLocation, notifications } = useAuth();
+  const {
+    user, socket, tripStatusUpdate, rideAccepted, driverLocation, notifications,
+    setNotifications, setUnreadCount
+  } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
   const bookingDraftKey = passengerBookingDraftKey(user?._id || user?.id);
@@ -1523,12 +1527,29 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
     if (item?._id && !item.isRead) {
       try {
         await notificationsAPI.markRead(item._id);
-        setStoredNotifications(prev => prev.map(n => (n._id === item._id ? { ...n, isRead: true } : n)));
-      } catch (_) {}
+        setStoredNotifications(prev => markNotificationRead(prev, item._id));
+        setNotifications(prev => markNotificationRead(prev, item._id));
+        setUnreadCount(prev => Math.max(0, prev - 1));
+      } catch (error) {
+        console.error('Failed to mark notification as read:', error);
+        toast.error('Failed to mark notification as read');
+      }
     }
     setShowNotifDropdown(false);
     if (item?.data?.tripId) navigate(`/passenger/trip/${item.data.tripId}`);
     else if (item?.type?.includes('intercity')) navigate('/passenger/intercity');
+  };
+
+  const handleMarkAllNotificationsRead = async () => {
+    try {
+      await notificationsAPI.markAllRead();
+      setStoredNotifications(prev => markAllNotificationsRead(prev));
+      setNotifications(prev => markAllNotificationsRead(prev));
+      setUnreadCount(0);
+    } catch (error) {
+      console.error('Failed to mark notifications as read:', error);
+      toast.error('Failed to mark notifications as read');
+    }
   };
 
   const handleShareTrip = async () => {
@@ -2324,9 +2345,7 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
               <div className="passenger-notif-header">
                 <span>Notifications</span>
                 {unreadNotifCount > 0 && (
-                  <button type="button" className="passenger-notif-mark-read" onClick={async () => {
-                    try { await notificationsAPI.markAllRead(); setStoredNotifications(prev => prev.map(n => ({ ...n, isRead: true }))); } catch (_) {}
-                  }}>Mark all read</button>
+                  <button type="button" className="passenger-notif-mark-read" onClick={handleMarkAllNotificationsRead}>Mark all read</button>
                 )}
               </div>
               <div className="passenger-notif-list">

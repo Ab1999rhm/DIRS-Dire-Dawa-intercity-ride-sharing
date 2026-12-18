@@ -8,8 +8,8 @@
   position: relative;
   background: #fff;
   border-radius: 20px;
-  width: min(92%, 430px);
-  max-width: 430px;
+  width: min(92%, 760px);
+  max-width: 760px;
   overflow: hidden;
   box-shadow: 0 24px 70px rgba(15, 23, 42, 0.28);
   border: 1px solid rgba(21, 50, 75, 0.18);
@@ -332,6 +332,36 @@
   .ticket-status {
     grid-column: 1 / -1;
     justify-content: center;
+  }
+}
+
+@media (min-width: 700px) {
+  .ticket-body {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    align-items: start;
+    gap: 14px;
+  }
+
+  .ticket-qr-section {
+    grid-row: 1 / span 2;
+    flex-direction: column;
+    align-items: center;
+    margin: 0;
+    text-align: center;
+  }
+
+  .ticket-qr-copy {
+    align-items: center;
+  }
+
+  .ticket-passenger-summary {
+    grid-column: 2;
+    margin: 0;
+  }
+
+  .ticket-info-grid {
+    grid-column: 2;
   }
 }
 

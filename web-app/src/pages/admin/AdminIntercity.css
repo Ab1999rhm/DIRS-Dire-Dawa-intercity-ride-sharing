@@ -205,6 +205,21 @@
   grid-template-columns: minmax(180px, 1.2fr) minmax(145px, 0.9fr) minmax(140px, 0.9fr) minmax(190px, 1.2fr) minmax(220px, auto);
 }
 
+.intercity-trip-row--upcoming {
+  border-left: 4px solid #059669;
+  background: linear-gradient(90deg, rgba(236, 253, 245, 0.92), var(--card) 34%);
+}
+
+.intercity-trip-row--active {
+  border-left: 4px solid #2563eb;
+  background: linear-gradient(90deg, rgba(239, 246, 255, 0.92), var(--card) 34%);
+}
+
+.intercity-trip-row--past {
+  border-left: 4px solid #dc2626;
+  background: linear-gradient(90deg, rgba(254, 242, 242, 0.92), var(--card) 34%);
+}
+
 .intercity-booking-row {
   grid-template-columns: minmax(180px, 1fr) minmax(140px, 0.8fr) minmax(150px, 0.9fr) auto;
 }
@@ -341,6 +356,21 @@
   font-size: 14px;
   font-weight: 400;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.intercity-field input[type="datetime-local"] {
+  min-width: 0;
+  max-width: 100%;
+  color-scheme: light;
+  white-space: nowrap;
+}
+
+.intercity-field input[type="datetime-local"]::-webkit-datetime-edit {
+  padding: 0;
+}
+
+.intercity-field input[type="datetime-local"]::-webkit-datetime-edit-fields-wrapper {
+  padding: 0;
 }
 
 .intercity-field textarea {

@@ -888,7 +888,7 @@
 }
 
 .intercity-ticket-modal {
-  max-width: 560px;
+  max-width: 760px;
   max-height: calc(100dvh - 24px);
   overflow: hidden;
 }
@@ -899,12 +899,38 @@
 
 .intercity-ticket-modal .modal-body {
   padding: 0;
-  overflow: hidden;
+  overflow-y: auto;
 }
 
 .intercity-ticket-modal .digital-ticket {
-  max-height: calc(100dvh - 84px);
-  overflow: hidden;
+  max-height: none;
+  overflow: visible;
+}
+
+@media (min-width: 561px) {
+  .intercity-ticket-modal .digital-ticket {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .intercity-ticket-modal .digital-ticket-hero,
+  .intercity-ticket-modal .digital-ticket-details,
+  .intercity-ticket-modal .digital-ticket-actions {
+    grid-column: 1 / -1;
+  }
+
+  .intercity-ticket-modal .digital-ticket-qr-panel {
+    grid-column: 1;
+    grid-row: 2 / span 2;
+    grid-template-columns: minmax(0, 1fr);
+    width: calc(100% - 28px);
+  }
+
+  .intercity-ticket-modal .digital-ticket-passenger,
+  .intercity-ticket-modal .digital-ticket-route {
+    grid-column: 2;
+    width: calc(100% - 28px);
+  }
 }
 
 @media (max-width: 560px) {
