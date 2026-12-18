@@ -1,8 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { FaBus, FaCarSide, FaEdit, FaExchangeAlt, FaPlus, FaTimes, FaTrash } from 'react-icons/fa';
+import {
+  FaBus, FaCalendarAlt, FaCarSide, FaChair, FaCheckCircle, FaChevronLeft, FaChevronRight,
+  FaEdit, FaExchangeAlt, FaMapMarkerAlt, FaMoneyBillWave, FaPlus, FaTimes, FaTrash
+} from 'react-icons/fa';
 import { adminAPI, ridesAPI, vehiclesAPI } from '../../services/api';
 import Modal from '../../components/common/Modal';
+import {
+  buildIntercityTariffPayload,
+  formatSeatLayout,
+  isIntercitySetupReady,
+  parseSeatLayout
+} from '../../utils/intercitySetup';
 import './Admin.css';
 import './AdminIntercity.css';
 
@@ -22,13 +30,59 @@ const createEmptyTrip = () => ({
   holdDurationMinutes: 60
 });
 
+const createEmptyDestination = () => ({
+  name: '',
+  label: '',
+  lat: '',
+  lon: '',
+  terminal: ''
+});
+
+const createEmptyCategory = () => ({
+  _id: '',
+  name: '',
+  displayName: '',
+  capacity: 30,
+  serviceType: 'intercity',
+  supportsSharedSeats: true,
+  supportsSeatSelection: true
+});
+
+const createEmptyFleetVehicle = () => ({
+  vehicleType: 'bus',
+  serviceType: 'intercity',
+  make: '',
+  model: '',
+  year: new Date().getFullYear(),
+  color: '',
+  plateNumber: '',
+  capacity: 30,
+  driver: '',
+  vehiclePhoto: '',
+  registrationPhoto: '',
+  insurancePhoto: '',
+  registrationExpiry: '',
+  insuranceExpiry: ''
+});
+
+const createEmptyTariff = () => ({
+  zoneId: '',
+  baseFare: 150,
+  perKmRate: 20,
+  perMinuteRate: 3,
+  minimumFare: 100
+});
+
 const AdminIntercity = () => {
-  const navigate = useNavigate();
   const [vehicles, setVehicles] = useState([]);
   const [trips, setTrips] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [drivers, setDrivers] = useState([]);
   const [terminals, setTerminals] = useState([]);
+  const [destinationPlaces, setDestinationPlaces] = useState([]);
+  const [vehicleCategories, setVehicleCategories] = useState([]);
+  const [zones, setZones] = useState([]);
+  const [pricingConfigs, setPricingConfigs] = useState([]);
   const [report, setReport] = useState({});
   const [editingTrip, setEditingTrip] = useState(null);
   const [showTrip, setShowTrip] = useState(false);
@@ -45,6 +99,13 @@ const AdminIntercity = () => {
   const [reassignMarkNoShow, setReassignMarkNoShow] = useState(true);
   const [savingReassign, setSavingReassign] = useState(false);
   const [scheduleFilter, setScheduleFilter] = useState('all');
+  const [setupStep, setSetupStep] = useState(0);
+  const [destinationForm, setDestinationForm] = useState(createEmptyDestination);
+  const [categoryForm, setCategoryForm] = useState(createEmptyCategory);
+  const [fleetVehicleForm, setFleetVehicleForm] = useState(createEmptyFleetVehicle);
+  const [seatLayoutDraft, setSeatLayoutDraft] = useState('');
+  const [tariffForm, setTariffForm] = useState(createEmptyTariff);
+  const [setupSaving, setSetupSaving] = useState(false);
   const selectedVehicle = vehicles.find(item => String(item._id) === String(trip.vehicle));
   const assignedVehicleDriverId = selectedVehicle?.driver?.user
     ? String(selectedVehicle.driver.user?._id || selectedVehicle.driver.user)
@@ -55,20 +116,38 @@ const AdminIntercity = () => {
 
   const load = async () => {
     try {
-      const [vehicleResult, tripResult, driverResult, bookingResult, reportResult, placesResult] = await Promise.all([
+      const [
+        vehicleResult,
+        tripResult,
+        driverResult,
+        bookingResult,
+        reportResult,
+        placesResult,
+        categoryResult,
+        zoneResult,
+        pricingResult
+      ] = await Promise.all([
         vehiclesAPI.adminList({ serviceType: 'intercity' }),
         ridesAPI.getIntercityTrips({ status: 'all' }),
         adminAPI.drivers({ status: 'active' }),
         adminAPI.intercityBookings(),
         adminAPI.intercityReport(),
-        adminAPI.getPlaces({ type: 'intercity' })
+        adminAPI.getPlaces({ type: 'intercity' }),
+        adminAPI.getVehicleCategories({ serviceType: 'intercity' }),
+        adminAPI.getServiceZones({ isActive: true }),
+        adminAPI.getPricingConfigs({ rideType: 'intercity', limit: 500 })
       ]);
       setVehicles(vehicleResult.data.vehicles || []);
       setTrips(tripResult.data.trips || []);
       setDrivers(driverResult.data?.drivers || []);
       setBookings(bookingResult.data.bookings || []);
       setReport(reportResult.data || {});
-      setTerminals((placesResult.data.places || []).filter(place => place.category === 'terminal' && place.isActive !== false));
+      const intercityPlaces = placesResult.data.places || [];
+      setDestinationPlaces(intercityPlaces.filter(place => place.category !== 'terminal'));
+      setTerminals(intercityPlaces.filter(place => place.category === 'terminal' && place.isActive !== false));
+      setVehicleCategories(categoryResult.data?.categories || []);
+      setZones(zoneResult.data?.zones || []);
+      setPricingConfigs(pricingResult.data?.configs || []);
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to load intercity operations');
     }
@@ -100,9 +179,7 @@ const AdminIntercity = () => {
         if (!active) return;
         const quote = response.data;
         setFareQuote(quote);
-        setTrip((current) => current.fareOverrideEnabled
-          ? current
-          : { ...current, farePerSeat: String(quote.farePerSeat) });
+        setTrip((current) => ({ ...current, farePerSeat: String(quote.farePerSeat) }));
       } catch (err) {
         if (!active) return;
         setFareQuote(null);
@@ -130,10 +207,15 @@ const AdminIntercity = () => {
     setFormError('');
     setSavingForm(true);
     try {
+      const tariffOnlyTrip = {
+        ...trip,
+        fareOverrideEnabled: false,
+        farePerSeat: fareQuote?.farePerSeat ?? trip.farePerSeat
+      };
       if (editingTrip) {
-        await ridesAPI.updateIntercityTrip(editingTrip._id, trip);
+        await ridesAPI.updateIntercityTrip(editingTrip._id, tariffOnlyTrip);
       } else {
-        await ridesAPI.createIntercityTrip(trip);
+        await ridesAPI.createIntercityTrip(tariffOnlyTrip);
       }
       setShowTrip(false);
       setEditingTrip(null);
@@ -175,6 +257,17 @@ const AdminIntercity = () => {
       : '';
     setFormError('');
     setEditingTrip(item);
+    setSetupStep(5);
+    const itemCategory = vehicleCategories.find(category => category.name === assignedVehicle?.vehicleType);
+    setCategoryForm(itemCategory ? {
+      _id: itemCategory._id,
+      name: itemCategory.name,
+      displayName: itemCategory.displayName || itemCategory.name,
+      capacity: itemCategory.capacity?.passengers || 30,
+      serviceType: 'intercity',
+      supportsSharedSeats: true,
+      supportsSeatSelection: true
+    } : createEmptyCategory());
     setTrip({
       vehicle: item.vehicle?._id || item.vehicle || '',
       driver: assignedDriverId || item.driver?._id || item.driver || '',
@@ -186,7 +279,7 @@ const AdminIntercity = () => {
       departureTime: toLocalInput(item.departureTime),
       estimatedArrivalTime: toLocalInput(item.estimatedArrivalTime),
       farePerSeat: item.farePerSeat || '',
-      fareOverrideEnabled: item.farePricing?.source !== 'tariff',
+      fareOverrideEnabled: false,
       baggagePolicy: item.baggagePolicy || '',
       holdDurationMinutes: item.holdDurationMinutes || 60
     });
@@ -283,6 +376,12 @@ const AdminIntercity = () => {
     setFormError('');
     setEditingTrip(null);
     setTrip(createEmptyTrip());
+    setSetupStep(0);
+    setDestinationForm(createEmptyDestination());
+    setCategoryForm(createEmptyCategory());
+    setFleetVehicleForm(createEmptyFleetVehicle());
+    setSeatLayoutDraft('');
+    setTariffForm(createEmptyTariff());
     setFareQuote(null);
     setFareQuoteError('');
     setShowTrip(true);
@@ -297,6 +396,262 @@ const AdminIntercity = () => {
     setFareQuoteError('');
   };
 
+  const setupSteps = [
+    { label: 'Destination', icon: <FaMapMarkerAlt /> },
+    { label: 'Vehicle category', icon: <FaBus /> },
+    { label: 'Vehicle & driver', icon: <FaCarSide /> },
+    { label: 'Seat map', icon: <FaChair /> },
+    { label: 'Tariff', icon: <FaMoneyBillWave /> },
+    { label: 'Schedule', icon: <FaCalendarAlt /> },
+    { label: 'Review', icon: <FaCheckCircle /> }
+  ];
+
+  const selectedSetupVehicle = vehicles.find(item => String(item._id) === String(trip.vehicle));
+  const setupReady = isIntercitySetupReady({
+    destinationCity: trip.destinationCity,
+    categoryName: categoryForm.name || selectedSetupVehicle?.vehicleType,
+    vehicleId: trip.vehicle,
+    driverId: trip.driver,
+    fareQuote,
+    departureTime: trip.departureTime,
+    vehicleActive: Boolean(selectedSetupVehicle?.isActive && selectedSetupVehicle?.status !== 'inactive')
+  });
+
+  const saveDestinationSetup = async () => {
+    const name = destinationForm.name.trim();
+    const label = destinationForm.label.trim() || name;
+    const lat = Number(destinationForm.lat);
+    const lon = Number(destinationForm.lon);
+    if (!name || !Number.isFinite(lat) || !Number.isFinite(lon)) {
+      setFormError('Enter destination name, latitude, and longitude.');
+      return;
+    }
+    setSetupSaving(true);
+    setFormError('');
+    try {
+      const destinationResponse = await adminAPI.createPlace({
+        name,
+        label,
+        type: 'intercity',
+        coordinates: { lat, lon },
+        city: 'Dire Dawa',
+        category: 'city',
+        isActive: true
+      });
+      const destinationPlace = destinationResponse.data?.place;
+      if (destinationPlace) {
+        setDestinationPlaces(current => [destinationPlace, ...current]);
+      }
+      if (destinationForm.terminal.trim()) {
+        await adminAPI.createPlace({
+          name: destinationForm.terminal.trim(),
+          label: destinationForm.terminal.trim(),
+          type: 'intercity',
+          coordinates: { lat, lon },
+          city: name,
+          category: 'terminal',
+          isActive: true
+        });
+      }
+      setTrip(current => ({
+        ...current,
+        destinationCity: label,
+        destinationTerminal: destinationForm.terminal.trim()
+      }));
+      setSetupStep(1);
+      await load();
+    } catch (err) {
+      setFormError(err.response?.data?.error || 'Failed to save destination setup');
+    } finally {
+      setSetupSaving(false);
+    }
+  };
+
+  const saveCategorySetup = async () => {
+    const name = categoryForm.name.trim().toLowerCase();
+    if (!name || !categoryForm.displayName.trim() || Number(categoryForm.capacity) < 1) {
+      setFormError('Enter category key, display name, and capacity.');
+      return;
+    }
+    setSetupSaving(true);
+    setFormError('');
+    try {
+      const payload = {
+        name,
+        displayName: categoryForm.displayName.trim(),
+        capacity: {
+          passengers: Number(categoryForm.capacity),
+          luggage: 0
+        },
+        serviceType: 'intercity',
+        supportsSharedSeats: true,
+        supportsSeatSelection: true,
+        isActive: true
+      };
+      const response = categoryForm._id
+        ? await adminAPI.updateVehicleCategory(categoryForm._id, payload)
+        : await adminAPI.createVehicleCategory(payload);
+      const savedCategory = response.data?.category;
+      if (savedCategory) {
+        setVehicleCategories(current => categoryForm._id
+          ? current.map(item => item._id === savedCategory._id ? savedCategory : item)
+          : [savedCategory, ...current]);
+      }
+      setFleetVehicleForm(current => ({ ...current, vehicleType: name }));
+      setSetupStep(2);
+    } catch (err) {
+      setFormError(err.response?.data?.error || 'Failed to save vehicle category');
+    } finally {
+      setSetupSaving(false);
+    }
+  };
+
+  const saveFleetVehicleSetup = async () => {
+    if (!fleetVehicleForm.make.trim() || !fleetVehicleForm.model.trim()
+      || !fleetVehicleForm.color.trim() || !fleetVehicleForm.plateNumber.trim()
+      || !fleetVehicleForm.driver || !fleetVehicleForm.vehiclePhoto.trim()
+      || !fleetVehicleForm.registrationPhoto.trim() || !fleetVehicleForm.insurancePhoto.trim()
+      || !fleetVehicleForm.registrationExpiry || !fleetVehicleForm.insuranceExpiry) {
+      setFormError('Enter vehicle details, assigned driver, document URLs, and expiry dates.');
+      return;
+    }
+    setSetupSaving(true);
+    setFormError('');
+    try {
+      const response = await vehiclesAPI.adminRegister({
+        ...fleetVehicleForm,
+        capacity: Number(fleetVehicleForm.capacity),
+        year: Number(fleetVehicleForm.year),
+        vehicleType: categoryForm.name || fleetVehicleForm.vehicleType,
+        serviceType: 'intercity',
+        registrationExpiry: fleetVehicleForm.registrationExpiry || undefined,
+        insuranceExpiry: fleetVehicleForm.insuranceExpiry || undefined,
+        status: 'active',
+        isActive: true
+      });
+      const savedVehicle = response.data?.vehicle;
+      if (savedVehicle) {
+        setVehicles(current => [savedVehicle, ...current]);
+        setTrip(current => ({
+          ...current,
+          vehicle: savedVehicle._id,
+          driver: savedVehicle.driver?.user?._id || savedVehicle.driver?.user || fleetVehicleForm.driver
+        }));
+      }
+      setSetupStep(3);
+      await load();
+    } catch (err) {
+      setFormError(err.response?.data?.error || 'Failed to register fleet vehicle');
+    } finally {
+      setSetupSaving(false);
+    }
+  };
+
+  const saveSeatMapSetup = async () => {
+    if (!selectedSetupVehicle) {
+      setFormError('Select a fleet vehicle first.');
+      return;
+    }
+    try {
+      const layout = parseSeatLayout(seatLayoutDraft);
+      if (layout.length && layout.length !== Number(selectedSetupVehicle.capacity)) {
+        setFormError(`Enter exactly ${selectedSetupVehicle.capacity} seats or leave the map blank.`);
+        return;
+      }
+      setSetupSaving(true);
+      setFormError('');
+      await vehiclesAPI.adminUpdate(selectedSetupVehicle._id, { seatLayout: layout });
+      setSetupStep(4);
+      await load();
+    } catch (err) {
+      setFormError(err.response?.data?.error || err.message || 'Failed to save seat map');
+    } finally {
+      setSetupSaving(false);
+    }
+  };
+
+  const saveTariffSetup = async () => {
+    if (!tariffForm.zoneId || !categoryForm.name) {
+      setFormError('Select a service zone and vehicle category.');
+      return;
+    }
+    setSetupSaving(true);
+    setFormError('');
+    try {
+      const payload = buildIntercityTariffPayload({
+        ...tariffForm,
+        vehicleType: categoryForm.name
+      });
+      const existingConfig = pricingConfigs.find(config => (
+        String(config.zone?._id || config.zone) === String(tariffForm.zoneId)
+        && config.vehicleType === categoryForm.name
+        && config.rideType === 'intercity'
+      ));
+      const response = existingConfig
+        ? await adminAPI.updatePricingConfig(existingConfig._id, payload)
+        : await adminAPI.createPricingConfig(payload);
+      const savedConfig = response.data?.config;
+      if (savedConfig) {
+        setPricingConfigs(current => existingConfig
+          ? current.map(item => item._id === savedConfig._id ? savedConfig : item)
+          : [savedConfig, ...current]);
+      }
+      setSetupStep(5);
+    } catch (err) {
+      setFormError(err.response?.data?.error || 'Failed to save intercity tariff');
+    } finally {
+      setSetupSaving(false);
+    }
+  };
+
+  const continueSetupStep = () => {
+    setFormError('');
+    if (setupStep === 0) {
+      if (!trip.destinationCity) {
+        setFormError('Select or create a destination first.');
+        return;
+      }
+      setSetupStep(1);
+      return;
+    }
+    if (setupStep === 1) {
+      if (!categoryForm.name) {
+        setFormError('Select or create a vehicle category.');
+        return;
+      }
+      setSetupStep(2);
+      return;
+    }
+    if (setupStep === 2) {
+      if (!trip.vehicle || !trip.driver) {
+        setFormError('Select a vehicle and driver.');
+        return;
+      }
+      setSeatLayoutDraft(formatSeatLayout(selectedSetupVehicle?.seatLayout));
+      setSetupStep(3);
+      return;
+    }
+    if (setupStep === 3) {
+      setSetupStep(4);
+      return;
+    }
+    if (setupStep === 4) {
+      if (!fareQuote) {
+        setFormError('Save or load a tariff before continuing.');
+        return;
+      }
+      setSetupStep(5);
+      return;
+    }
+    if (setupStep === 5) {
+      if (!trip.departureTime) {
+        setFormError('Set a departure date and time.');
+        return;
+      }
+      setSetupStep(6);
+    }
+  };
+
   return (
     <div className="admin-page admin-intercity-page">
       <header className="admin-management-hero intercity-management-hero">
@@ -304,15 +659,12 @@ const AdminIntercity = () => {
         <div className="admin-management-hero-copy">
           <span className="admin-management-eyebrow">TRANSPORT MANAGEMENT</span>
           <h1>Intercity Operations</h1>
-          <p>Manage schedules, bookings, and settlement. Scheduled prices are calculated from the saved intercity vehicle tariff and locked per seat; a trip-specific override is available.</p>
+          <p>Use the setup wizard to configure destinations, vehicle categories, fleet vehicles, seat maps, tariffs, and scheduled trips in one ordered workflow.</p>
         </div>
       </header>
       {error && <div className="intercity-page-error" role="alert">{error}</div>}
       <div className="intercity-page-actions">
-        <button className="btn btn-ghost" onClick={() => navigate('/admin/configuration?tab=vehicles&view=fleet')}><FaBus /> Manage Fleet Vehicles</button>
-        <button className="btn btn-primary" onClick={openTripForm}><FaPlus /> Schedule Trip</button>
-        <button className="btn btn-ghost" onClick={() => navigate('/admin/configuration?tab=vehicles')}>Vehicle Categories</button>
-        <button className="btn btn-ghost" onClick={() => navigate('/admin/places')}>Destinations & Terminals</button>
+        <button className="btn btn-primary" onClick={openTripForm}><FaPlus /> Start Intercity Setup</button>
       </div>
 
       <section className="intercity-section">
@@ -475,128 +827,305 @@ const AdminIntercity = () => {
         </div>
       </section>
 
-      <Modal isOpen={showTrip} onClose={closeTripForm} title={editingTrip ? 'Edit Intercity Trip' : 'Schedule Intercity Trip'} size="lg">
-        <form className="intercity-form" onSubmit={saveTrip}>
-          <p className="intercity-form-intro">Set the route, departure, assigned vehicle, and booking rules for this service.</p>
-          <p className="intercity-form-intro">The tariff-based seat price is saved with the trip, so later tariff changes do not alter existing bookings.</p>
+      <Modal
+        isOpen={showTrip}
+        onClose={closeTripForm}
+        title={editingTrip ? 'Edit Intercity Trip' : 'Intercity Setup Wizard'}
+        size="lg"
+      >
+        <form className="intercity-form intercity-wizard" onSubmit={saveTrip}>
+          <div className="intercity-wizard-steps" aria-label="Intercity setup steps">
+            {setupSteps.map((step, index) => (
+              <button
+                type="button"
+                key={step.label}
+                className={`intercity-wizard-step${setupStep === index ? ' active' : ''}${setupStep > index ? ' complete' : ''}`}
+                onClick={() => setSetupStep(index)}
+                disabled={index > setupStep}
+              >
+                <span>{step.icon}</span>
+                <small>{index + 1}. {step.label}</small>
+              </button>
+            ))}
+          </div>
+
           {formError && <div className="intercity-form-error" role="alert">{formError}</div>}
-          <section className="intercity-form-section">
-            <h4>Vehicle and route</h4>
-            <div className="intercity-form-grid">
-          <label className="intercity-field" htmlFor="intercity-trip-vehicle">Vehicle
-          <select id="intercity-trip-vehicle" required value={trip.vehicle} onChange={e => {
-            const selected = vehicles.find(item => String(item._id) === e.target.value);
-            const assignedDriverId = selected?.driver?.user
-              ? String(selected.driver.user?._id || selected.driver.user)
-              : '';
-            setTrip({ ...trip, vehicle: e.target.value, driver: assignedDriverId });
-          }}>
-            <option value="">Vehicle</option>{vehicles.filter(item => item.isActive !== false).map(item => <option key={item._id} value={item._id}>{item.plateNumber} · {item.make} {item.model}</option>)}
-          </select>
-          </label>
-          <label className="intercity-field" htmlFor="intercity-trip-driver">Driver <span className="intercity-optional">{assignedVehicleDriverId ? '(assigned to vehicle)' : '(required for an unassigned vehicle)'}</span>
-          <select id="intercity-trip-driver" required={!assignedVehicleDriverId} value={trip.driver} onChange={e => setTrip({ ...trip, driver: e.target.value })}>
-            {assignedVehicleDriverId
-              ? tripDriverOptions.map(item => <option key={item._id} value={item.user?._id || item.user}>{item.user?.firstName || item.firstName} {item.user?.lastName || item.lastName}</option>)
-              : <><option value="">Select a driver</option>{tripDriverOptions.map(item => <option key={item._id} value={item.user?._id || item.user}>{item.user?.firstName || item.firstName} {item.user?.lastName || item.lastName}</option>)}</>}
-          </select>
-          </label>
-          <label className="intercity-field" htmlFor="intercity-trip-from">Departure city
-            <input id="intercity-trip-from" required value={trip.departureCity} onChange={e => setTrip({ ...trip, departureCity: e.target.value })} />
-          </label>
-          <label className="intercity-field" htmlFor="intercity-trip-to">Destination city
-            <input id="intercity-trip-to" required placeholder="e.g. Harar" value={trip.destinationCity} onChange={e => setTrip({ ...trip, destinationCity: e.target.value })} />
-          </label>
-          <label className="intercity-field" htmlFor="intercity-trip-departure-terminal">Departure terminal <span className="intercity-optional">(optional)</span>
-            <input id="intercity-trip-departure-terminal" list="intercity-terminals" placeholder="Choose or enter a terminal" value={trip.departureTerminal} onChange={e => setTrip({ ...trip, departureTerminal: e.target.value })} />
-          </label>
-          <label className="intercity-field" htmlFor="intercity-trip-destination-terminal">Destination terminal <span className="intercity-optional">(optional)</span>
-            <input id="intercity-trip-destination-terminal" list="intercity-terminals" placeholder="Choose or enter a terminal" value={trip.destinationTerminal} onChange={e => setTrip({ ...trip, destinationTerminal: e.target.value })} />
-          </label>
-          <datalist id="intercity-terminals">
-            {terminals.map(item => <option key={item._id} value={item.name} label={item.city} />)}
-          </datalist>
-            </div>
-          </section>
-          <section className="intercity-form-section">
-            <h4>Departure and booking settings</h4>
-            <div className="intercity-form-grid">
-          <label className="intercity-field" htmlFor="intercity-trip-departure-time">Departure date and time
-            <input id="intercity-trip-departure-time" required type="datetime-local" value={trip.departureTime} onChange={e => setTrip({ ...trip, departureTime: e.target.value, departureDate: e.target.value })} />
-          </label>
-          <label className="intercity-field" htmlFor="intercity-trip-arrival-time">Estimated arrival <span className="intercity-optional">(optional)</span>
-            <input id="intercity-trip-arrival-time" type="datetime-local" value={trip.estimatedArrivalTime} onChange={e => setTrip({ ...trip, estimatedArrivalTime: e.target.value })} />
-          </label>
-          <label className="intercity-field" htmlFor="intercity-trip-fare">
-            Ticket price per seat (ETB) {trip.fareOverrideEnabled ? '· Manual override' : '· From intercity tariff'}
-            <input
-              id="intercity-trip-fare"
-              required={trip.fareOverrideEnabled}
-              type="number"
-              min="0.01"
-              step="0.01"
-              placeholder={fareQuoteLoading ? 'Calculating…' : 'Calculated from tariff'}
-              value={trip.farePerSeat}
-              readOnly={!trip.fareOverrideEnabled}
-              onChange={e => setTrip({ ...trip, farePerSeat: e.target.value })}
-            />
-          </label>
-          <label className="intercity-field intercity-field-full" htmlFor="intercity-trip-fare-override">
-            <span>
-              <input
-                id="intercity-trip-fare-override"
-                type="checkbox"
-                checked={trip.fareOverrideEnabled}
-                onChange={e => setTrip(current => ({
-                  ...current,
-                  fareOverrideEnabled: e.target.checked,
-                  farePerSeat: !e.target.checked && fareQuote
-                    ? String(fareQuote.farePerSeat)
-                    : current.farePerSeat
-                }))}
-              />
-              Set a manual per-seat price for this trip
-            </span>
-          </label>
-          {(fareQuoteLoading || fareQuoteError || fareQuote?.farePricing?.fareBreakdown) && (
-            <div className="intercity-field intercity-field-full" role={fareQuoteError ? 'alert' : 'status'}>
-              {fareQuoteLoading && <small>Calculating the route fare from the saved intercity tariff…</small>}
-              {fareQuoteError && (
-                <small>
-                  {trip.fareOverrideEnabled
-                    ? `Tariff preview unavailable; the manual price will be used. ${fareQuoteError}`
-                    : fareQuoteError}
-                </small>
-              )}
-              {fareQuote?.farePricing?.fareBreakdown && (
-                <small>
-                  Calculated fare: {fareQuote.farePricing.distanceKm} km · {fareQuote.farePricing.durationMinutes} min ·
-                  base {fareQuote.farePricing.fareBreakdown.baseFare} + distance {fareQuote.farePricing.fareBreakdown.distanceFare} +
-                  time {fareQuote.farePricing.fareBreakdown.timeFare} ETB = {fareQuote.farePricing.calculatedFarePerSeat} ETB / seat
-                  {fareQuote.pricingConfigured ? ' (saved category/zone tariff)' : ' (default intercity rates; no matching saved tariff)'}.
-                  {trip.fareOverrideEnabled && ` Charged price: ${trip.farePerSeat} ETB / seat.`}
-                </small>
-              )}
-            </div>
+
+          {setupStep === 0 && (
+            <section className="intercity-form-section">
+              <h4>1. Destination</h4>
+              <p className="intercity-form-intro">Use the exact passenger-facing destination label. The current passenger search requires an exact match.</p>
+              <div className="intercity-form-grid">
+                <label className="intercity-field intercity-field-full">
+                  Existing destination
+                  <select value={destinationPlaces.some(item => item.label === trip.destinationCity) ? trip.destinationCity : ''} onChange={e => {
+                    const place = destinationPlaces.find(item => item.label === e.target.value);
+                    if (!place) return;
+                    setTrip(current => ({ ...current, destinationCity: place.label }));
+                    setDestinationForm(current => ({
+                      ...current,
+                      name: place.name || place.label,
+                      label: place.label,
+                      lat: place.coordinates?.lat || '',
+                      lon: place.coordinates?.lon || ''
+                    }));
+                  }}>
+                    <option value="">Select destination</option>
+                    {destinationPlaces.map(place => <option key={place._id} value={place.label}>{place.label}</option>)}
+                  </select>
+                </label>
+                <label className="intercity-field">
+                  Destination name
+                  <input value={destinationForm.name} onChange={e => setDestinationForm(current => ({ ...current, name: e.target.value }))} placeholder="Adama" />
+                </label>
+                <label className="intercity-field">
+                  Passenger-facing label
+                  <input value={destinationForm.label} onChange={e => setDestinationForm(current => ({ ...current, label: e.target.value }))} placeholder="Adama (Nazret)" />
+                </label>
+                <label className="intercity-field">
+                  Latitude
+                  <input type="number" step="any" value={destinationForm.lat} onChange={e => setDestinationForm(current => ({ ...current, lat: e.target.value }))} />
+                </label>
+                <label className="intercity-field">
+                  Longitude
+                  <input type="number" step="any" value={destinationForm.lon} onChange={e => setDestinationForm(current => ({ ...current, lon: e.target.value }))} />
+                </label>
+                <label className="intercity-field intercity-field-full">
+                  Destination terminal (optional)
+                  <input list="intercity-terminals" value={destinationForm.terminal} onChange={e => setDestinationForm(current => ({ ...current, terminal: e.target.value }))} />
+                </label>
+              </div>
+              <button type="button" className="btn btn-primary" onClick={saveDestinationSetup} disabled={setupSaving}>
+                {setupSaving ? 'Saving…' : 'Save destination and continue'}
+              </button>
+            </section>
           )}
-          <label className="intercity-field" htmlFor="intercity-trip-hold-duration">Seat hold duration (minutes)
-            <input id="intercity-trip-hold-duration" type="number" min="1" max="120" value={trip.holdDurationMinutes} onChange={e => setTrip({ ...trip, holdDurationMinutes: Number(e.target.value) })} />
-            <small>How long a passenger has to finish payment. Choose 1–120 minutes.</small>
-          </label>
-          <label className="intercity-field intercity-field-full" htmlFor="intercity-trip-baggage">Baggage policy <span className="intercity-optional">(optional)</span>
-            <textarea id="intercity-trip-baggage" rows="3" placeholder="Describe baggage allowance or restrictions" value={trip.baggagePolicy} onChange={e => setTrip({ ...trip, baggagePolicy: e.target.value })} />
-          </label>
-            </div>
-          </section>
-          <div className="intercity-form-actions">
-            <button className="btn btn-ghost" type="button" onClick={closeTripForm} disabled={savingForm}>Cancel</button>
-            <button
-              className="btn btn-primary"
-              type="submit"
-              disabled={savingForm || fareQuoteLoading || (!trip.fareOverrideEnabled && !fareQuote)}
-            >
-              {savingForm ? 'Saving…' : editingTrip ? 'Save Trip Changes' : 'Schedule Trip'}
-            </button>
+
+          {setupStep === 1 && (
+            <section className="intercity-form-section">
+              <h4>2. Vehicle category</h4>
+              <p className="intercity-form-intro">Configure the category used for the scheduled vehicle and tariff.</p>
+              <div className="intercity-form-grid">
+                <label className="intercity-field intercity-field-full">
+                  Existing category
+                  <select value={categoryForm._id} onChange={e => {
+                    const category = vehicleCategories.find(item => item._id === e.target.value);
+                    setCategoryForm(category ? {
+                      _id: category._id,
+                      name: category.name,
+                      displayName: category.displayName || category.name,
+                      capacity: category.capacity?.passengers || 30,
+                      serviceType: 'intercity',
+                      supportsSharedSeats: true,
+                      supportsSeatSelection: true
+                    } : createEmptyCategory());
+                  }}>
+                    <option value="">Create or select category</option>
+                    {vehicleCategories.map(category => <option key={category._id} value={category._id}>{category.displayName || category.name} · {category.capacity?.passengers} seats</option>)}
+                  </select>
+                </label>
+                <label className="intercity-field">
+                  Category key
+                  <input value={categoryForm.name} onChange={e => setCategoryForm(current => ({ ...current, name: e.target.value }))} placeholder="bus" />
+                </label>
+                <label className="intercity-field">
+                  Display name
+                  <input value={categoryForm.displayName} onChange={e => setCategoryForm(current => ({ ...current, displayName: e.target.value }))} placeholder="Bus" />
+                </label>
+                <label className="intercity-field">
+                  Passenger capacity
+                  <input type="number" min="1" max="30" value={categoryForm.capacity} onChange={e => setCategoryForm(current => ({ ...current, capacity: Number(e.target.value) }))} />
+                </label>
+              </div>
+              <button type="button" className="btn btn-primary" onClick={saveCategorySetup} disabled={setupSaving}>
+                {setupSaving ? 'Saving…' : 'Save category and continue'}
+              </button>
+            </section>
+          )}
+
+          {setupStep === 2 && (
+            <section className="intercity-form-section">
+              <h4>3. Vehicle & driver</h4>
+              <div className="intercity-form-grid">
+                <label className="intercity-field intercity-field-full">
+                  Existing fleet vehicle
+                  <select value={trip.vehicle} onChange={e => {
+                    const selected = vehicles.find(item => String(item._id) === e.target.value);
+                    const assigned = selected?.driver?.user
+                      ? String(selected.driver.user?._id || selected.driver.user)
+                      : '';
+                    setTrip(current => ({ ...current, vehicle: e.target.value, driver: assigned }));
+                  }}>
+                    <option value="">Select existing vehicle</option>
+                    {vehicles.filter(item => item.isActive !== false).map(item => <option key={item._id} value={item._id}>{item.plateNumber} · {item.make} {item.model} · {item.capacity} seats</option>)}
+                  </select>
+                </label>
+                <label className="intercity-field">
+                  Driver
+                  <select value={trip.driver} onChange={e => setTrip(current => ({ ...current, driver: e.target.value }))}>
+                    <option value="">Select approved driver</option>
+                    {drivers.map(item => <option key={item._id} value={item.user?._id || item.user}>{item.user?.firstName} {item.user?.lastName}</option>)}
+                  </select>
+                </label>
+                <label className="intercity-field">
+                  Plate number
+                  <input value={fleetVehicleForm.plateNumber} onChange={e => setFleetVehicleForm(current => ({ ...current, plateNumber: e.target.value }))} />
+                </label>
+                <label className="intercity-field">
+                  Make
+                  <input value={fleetVehicleForm.make} onChange={e => setFleetVehicleForm(current => ({ ...current, make: e.target.value }))} />
+                </label>
+                <label className="intercity-field">
+                  Model
+                  <input value={fleetVehicleForm.model} onChange={e => setFleetVehicleForm(current => ({ ...current, model: e.target.value }))} />
+                </label>
+                <label className="intercity-field">
+                  Year
+                  <input type="number" value={fleetVehicleForm.year} onChange={e => setFleetVehicleForm(current => ({ ...current, year: Number(e.target.value) }))} />
+                </label>
+                <label className="intercity-field">
+                  Color
+                  <input value={fleetVehicleForm.color} onChange={e => setFleetVehicleForm(current => ({ ...current, color: e.target.value }))} />
+                </label>
+                <label className="intercity-field">
+                  Capacity
+                  <input type="number" min="1" max="30" value={fleetVehicleForm.capacity} onChange={e => setFleetVehicleForm(current => ({ ...current, capacity: Number(e.target.value) }))} />
+                </label>
+                <label className="intercity-field">
+                  Vehicle photo URL
+                  <input value={fleetVehicleForm.vehiclePhoto} onChange={e => setFleetVehicleForm(current => ({ ...current, vehiclePhoto: e.target.value }))} />
+                </label>
+                <label className="intercity-field">
+                  Registration photo URL
+                  <input value={fleetVehicleForm.registrationPhoto} onChange={e => setFleetVehicleForm(current => ({ ...current, registrationPhoto: e.target.value }))} />
+                </label>
+                <label className="intercity-field">
+                  Insurance photo URL
+                  <input value={fleetVehicleForm.insurancePhoto} onChange={e => setFleetVehicleForm(current => ({ ...current, insurancePhoto: e.target.value }))} />
+                </label>
+                <label className="intercity-field">
+                  Registration expiry
+                  <input type="date" value={fleetVehicleForm.registrationExpiry} onChange={e => setFleetVehicleForm(current => ({ ...current, registrationExpiry: e.target.value }))} />
+                </label>
+                <label className="intercity-field">
+                  Insurance expiry
+                  <input type="date" value={fleetVehicleForm.insuranceExpiry} onChange={e => setFleetVehicleForm(current => ({ ...current, insuranceExpiry: e.target.value }))} />
+                </label>
+                <label className="intercity-field intercity-field-full">
+                  Assigned driver for new vehicle
+                  <select value={fleetVehicleForm.driver} onChange={e => setFleetVehicleForm(current => ({ ...current, driver: e.target.value }))}>
+                    <option value="">Select driver</option>
+                    {drivers.map(item => <option key={item._id} value={item.user?._id || item.user}>{item.user?.firstName} {item.user?.lastName}</option>)}
+                  </select>
+                </label>
+              </div>
+              <button type="button" className="btn btn-primary" onClick={saveFleetVehicleSetup} disabled={setupSaving}>
+                {setupSaving ? 'Saving…' : 'Register new vehicle'}
+              </button>
+            </section>
+          )}
+
+          {setupStep === 3 && (
+            <section className="intercity-form-section">
+              <h4>4. Seat map</h4>
+              <p className="intercity-form-intro">Leave blank for automatic seat numbering, or enter exactly {selectedSetupVehicle?.capacity || 0} seats.</p>
+              <textarea
+                className="intercity-seat-map"
+                rows="6"
+                value={seatLayoutDraft}
+                onChange={e => setSeatLayoutDraft(e.target.value)}
+                placeholder={'1A 1B | 1C 1D\n2A 2B | 2C 2D'}
+              />
+              <button type="button" className="btn btn-primary" onClick={saveSeatMapSetup} disabled={setupSaving}>
+                {setupSaving ? 'Saving…' : 'Save seat map and continue'}
+              </button>
+            </section>
+          )}
+
+          {setupStep === 4 && (
+            <section className="intercity-form-section">
+              <h4>5. Intercity tariff</h4>
+              <div className="intercity-form-grid">
+                <label className="intercity-field intercity-field-full">
+                  Service zone
+                  <select value={tariffForm.zoneId} onChange={e => setTariffForm(current => ({ ...current, zoneId: e.target.value }))}>
+                    <option value="">Select zone</option>
+                    {zones.map(zone => <option key={zone._id} value={zone._id}>{zone.name || zone.label}</option>)}
+                  </select>
+                </label>
+                {['baseFare', 'perKmRate', 'perMinuteRate', 'minimumFare'].map(field => (
+                  <label className="intercity-field" key={field}>
+                    {field === 'baseFare' ? 'Base fare' : field === 'perKmRate' ? 'Per km rate' : field === 'perMinuteRate' ? 'Per minute rate' : 'Minimum fare'}
+                    <input type="number" min="0" step="0.01" value={tariffForm[field]} onChange={e => setTariffForm(current => ({ ...current, [field]: Number(e.target.value) }))} />
+                  </label>
+                ))}
+              </div>
+              <button type="button" className="btn btn-primary" onClick={saveTariffSetup} disabled={setupSaving}>
+                {setupSaving ? 'Saving…' : 'Save tariff and continue'}
+              </button>
+            </section>
+          )}
+
+          {setupStep === 5 && (
+            <section className="intercity-form-section">
+              <h4>6. Schedule trip</h4>
+              <div className="intercity-form-grid">
+                <label className="intercity-field">
+                  Departure date and time
+                  <input required type="datetime-local" value={trip.departureTime} onChange={e => setTrip(current => ({ ...current, departureTime: e.target.value, departureDate: e.target.value }))} />
+                </label>
+                <label className="intercity-field">
+                  Estimated arrival
+                  <input type="datetime-local" value={trip.estimatedArrivalTime} onChange={e => setTrip(current => ({ ...current, estimatedArrivalTime: e.target.value }))} />
+                </label>
+                <label className="intercity-field">
+                  Seat hold duration
+                  <input type="number" min="1" max="120" value={trip.holdDurationMinutes} onChange={e => setTrip(current => ({ ...current, holdDurationMinutes: Number(e.target.value) }))} />
+                </label>
+                <label className="intercity-field intercity-field-full">
+                  Baggage policy
+                  <textarea rows="3" value={trip.baggagePolicy} onChange={e => setTrip(current => ({ ...current, baggagePolicy: e.target.value }))} />
+                </label>
+              </div>
+              {fareQuote?.farePricing?.fareBreakdown && (
+                <div className="intercity-wizard-summary">
+                  Calculated fare: {fareQuote.farePerSeat} ETB / seat
+                </div>
+              )}
+            </section>
+          )}
+
+          {setupStep === 6 && (
+            <section className="intercity-form-section">
+              <h4>7. Review & schedule</h4>
+              <div className="intercity-wizard-review">
+                <span>Destination: <strong>{trip.destinationCity}</strong></span>
+                <span>Vehicle: <strong>{selectedSetupVehicle ? `${selectedSetupVehicle.plateNumber} · ${selectedSetupVehicle.make} ${selectedSetupVehicle.model}` : 'Not selected'}</strong></span>
+                <span>Category: <strong>{categoryForm.name || selectedSetupVehicle?.vehicleType}</strong></span>
+                <span>Driver: <strong>{trip.driver || 'Not selected'}</strong></span>
+                <span>Departure: <strong>{trip.departureTime ? new Date(trip.departureTime).toLocaleString() : 'Not set'}</strong></span>
+                <span>Ticket fare: <strong>{fareQuote?.farePerSeat || trip.farePerSeat || '—'} ETB / seat</strong></span>
+              </div>
+              {!setupReady && <div className="intercity-form-error">Complete every required setup step before scheduling.</div>}
+            </section>
+          )}
+
+          <div className="intercity-form-actions intercity-wizard-actions">
+            <button type="button" className="btn btn-ghost" onClick={closeTripForm} disabled={savingForm || setupSaving}>Cancel</button>
+            {setupStep > 0 && (
+              <button type="button" className="btn btn-ghost" onClick={() => setSetupStep(step => Math.max(0, step - 1))}>
+                <FaChevronLeft /> Back
+              </button>
+            )}
+            {setupStep < 6 ? (
+              <button type="button" className="btn btn-primary" onClick={continueSetupStep} disabled={setupSaving}>
+                Continue <FaChevronRight />
+              </button>
+            ) : (
+              <button type="submit" className="btn btn-primary" disabled={savingForm || fareQuoteLoading || !setupReady}>
+                {savingForm ? 'Saving…' : editingTrip ? 'Save Trip Changes' : 'Schedule Trip'}
+              </button>
+            )}
           </div>
         </form>
       </Modal>

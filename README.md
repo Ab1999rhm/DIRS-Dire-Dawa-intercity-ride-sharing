@@ -340,7 +340,21 @@ Administrative trip actions must be used carefully because they affect live ride
 
 ## 6. Intercity Management
 
-Open **Intercity** to:
+Open **Intercity** and use the **Intercity Setup Wizard** to configure a complete route in one ordered workflow:
+
+1. Create or select the exact destination label and terminal.
+2. Create or select the intercity vehicle category.
+3. Register or select the fleet vehicle and approved driver.
+4. Configure the seat map for future trips.
+5. Configure the intercity tariff for the selected zone and category.
+6. Set departure time, estimated arrival, seat hold duration, and baggage policy.
+7. Review the readiness checklist and schedule the trip.
+
+The wizard uses the exact passenger-facing destination label. For example, use `Adama (Nazret)` rather than `Adama, Ethiopia`.
+
+The older standalone Places and Tariffs pages are redirected to the Intercity setup workflow so administrators do not need to switch pages for scheduled intercity setup.
+
+The Intercity page also provides:
 
 - Create and manage shared intercity trips
 - Assign approved vehicles and drivers

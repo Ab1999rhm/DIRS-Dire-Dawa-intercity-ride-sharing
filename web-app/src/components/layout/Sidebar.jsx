@@ -5,7 +5,7 @@ import {
   FaTachometerAlt, FaUsers, FaCar,
   FaExclamationTriangle, FaFileAlt, FaCog, FaSignOutAlt, FaTimes,
   FaMapMarkerAlt, FaRoute, FaShieldAlt, FaChartLine, FaBell,
-  FaBolt, FaHome, FaUser, FaChevronLeft, FaChevronRight,
+  FaHome, FaUser, FaChevronLeft, FaChevronRight,
   FaSiren, FaNewspaper, FaWrench, FaChartBar, FaChartPie,
   FaUserTie, FaUserGraduate, FaCarSide, FaCarCrash,
   FaBullseye, FaFlag, FaGlobe, FaCheckCircle, FaDatabase,
@@ -129,8 +129,6 @@ const Sidebar = ({ mobileOpen, onClose }) => {
       color: '#6366f1',
       items: [
         { path: '/admin/content', icon: <FaNewspaper />, label: t('admin.contentNotifications'), badge: null },
-        { path: '/admin/places', icon: <FaMapMarkerAlt />, label: 'Places', badge: null },
-        { path: '/admin/tariffs', icon: <FaBolt />, label: t('admin.tariffs') || 'Tariffs & Pricing', badge: null },
         { path: '/admin/configuration', icon: <FaWrench />, label: t('admin.systemConfiguration'), badge: null },
       ]
     },

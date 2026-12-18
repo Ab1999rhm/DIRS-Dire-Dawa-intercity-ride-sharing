@@ -418,6 +418,105 @@
 
 .intercity-form-actions .btn {
   min-width: 130px;
+}
+
+.intercity-wizard {
+  display: grid;
+  gap: 18px;
+}
+
+.intercity-wizard-steps {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border-light);
+  border-radius: 12px;
+  background: var(--bg-secondary, #f8fafc);
+}
+
+.intercity-wizard-step {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  justify-items: center;
+  padding: 8px 4px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+  text-align: center;
+}
+
+.intercity-wizard-step svg {
+  font-size: 15px;
+}
+
+.intercity-wizard-step small {
+  overflow-wrap: anywhere;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.intercity-wizard-step.active {
+  border-color: rgba(37, 99, 235, 0.28);
+  background: rgba(219, 234, 254, 0.7);
+  color: #1d4ed8;
+}
+
+.intercity-wizard-step.complete {
+  color: #15803d;
+}
+
+.intercity-wizard-step:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.intercity-wizard-summary,
+.intercity-wizard-review {
+  padding: 12px;
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  background: var(--bg-secondary, #f8fafc);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.intercity-wizard-review {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+
+.intercity-wizard-review span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.intercity-wizard-actions {
+  position: sticky;
+  bottom: -24px;
+  z-index: 2;
+  margin: 0 -24px -24px;
+  padding: 16px 24px 24px;
+  background: var(--card);
+}
+
+.intercity-seat-map {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: monospace;
+  line-height: 1.6;
+  resize: vertical;
   min-height: 42px;
 }
 
@@ -508,6 +607,20 @@
   .intercity-form-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
+  }
+
+  .intercity-wizard-steps {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .intercity-wizard-review {
+    grid-template-columns: 1fr;
+  }
+
+  .intercity-wizard-actions {
+    position: static;
+    margin: 0;
+    padding: 14px 0 0;
   }
 
   .intercity-field-full {
