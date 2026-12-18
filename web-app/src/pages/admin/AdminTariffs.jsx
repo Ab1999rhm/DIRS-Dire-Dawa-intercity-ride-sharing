@@ -1,0 +1,446 @@
+import React, { useState, useEffect } from 'react';
+import { FaSave, FaUndo, FaBolt } from 'react-icons/fa';
+import { useToast } from '../../components/common/Toast';
+import { useLanguage } from '../../context/LanguageContext';
+import { adminAPI, vehiclesAPI } from '../../services/api';
+import './Admin.css';
+
+const DEFAULT_VEHICLES = [
+  { name: 'bajaj', label: '🛺 Bajaj TukTuk', vehicleType: 'bajaj', capacity: 3, serviceType: 'intra_city' },
+  { name: 'car', label: '🚗 Economy Sedan', vehicleType: 'car', capacity: 4, serviceType: 'both' },
+  { name: 'minivan', label: '🚐 Minivan', vehicleType: 'minivan', capacity: 7, serviceType: 'both' },
+  { name: 'minibus', label: '🚌 Minibus/Coaster', vehicleType: 'minibus', capacity: 16, serviceType: 'intercity' },
+  { name: 'bus', label: '🚌 Bus', vehicleType: 'bus', capacity: 30, serviceType: 'intercity' },
+];
+
+const DEFAULT_RATES = {
+  intra_city: { baseFare: 50, priceKm: 15, perMinuteRate: 2, minimumFare: 30 },
+  intercity: { baseFare: 150, priceKm: 20, perMinuteRate: 3, minimumFare: 100 },
+};
+
+const makeVehicleOptions = (categories) => {
+  const categoriesByName = new Map(categories.map((category) => [category.name, category]));
+  const defaults = DEFAULT_VEHICLES.flatMap((vehicle) => {
+    const category = categoriesByName.get(vehicle.name);
+    if (category?.isActive === false) return [];
+    return [{
+      ...vehicle,
+      label: category?.displayName || vehicle.label,
+      capacity: category?.capacity?.passengers || vehicle.capacity,
+      serviceType: category?.serviceType || vehicle.serviceType,
+    }];
+  });
+  const custom = categories
+    .filter((category) => category.isActive !== false && !DEFAULT_VEHICLES.some((item) => item.name === category.name))
+    .map((category) => ({
+      name: category.name,
+      label: category.displayName || category.name,
+      vehicleType: category.name,
+      capacity: category.capacity?.passengers || 4,
+      serviceType: category.serviceType || 'both',
+    }));
+  return [...defaults, ...custom];
+};
+
+const makeDefaultTariffs = (rideType, vehicles) => Object.fromEntries(
+  vehicles.map((vehicle) => [
+    vehicle.vehicleType,
+    { ...vehicle, ...DEFAULT_RATES[rideType] }
+  ])
+);
+
+const AdminTariffs = () => {
+  const toast = useToast();
+  const { t } = useLanguage();
+  const [vehicles, setVehicles] = useState(DEFAULT_VEHICLES);
+  const [tariffs, setTariffs] = useState(() => makeDefaultTariffs('intra_city', DEFAULT_VEHICLES));
+  const [configIds, setConfigIds] = useState({});
+  const [configs, setConfigs] = useState([]);
+  const [zones, setZones] = useState([]);
+  const [zoneId, setZoneId] = useState('');
+  const [rideType, setRideType] = useState('intra_city');
+  const [surgeActive, setSurgeActive] = useState(false);
+  const [surgeMultiplier, setSurgeMultiplier] = useState(1.5);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    Promise.all([
+      adminAPI.getPricingConfigs({ limit: 500 }),
+      adminAPI.getServiceZones(),
+      vehiclesAPI.getCategories(),
+    ]).then(([pricingRes, zoneRes, vehicleRes]) => {
+      if (!mounted) return;
+      const zones = zoneRes.data?.zones || [];
+      setZones(zones);
+      setZoneId(zones[0]?._id || '');
+      setConfigs(pricingRes.data?.configs || []);
+      setVehicles(makeVehicleOptions(vehicleRes.data?.categories || []));
+    }).catch((err) => {
+      if (mounted) {
+        toast.error(err.response?.data?.error || 'Failed to load pricing configuration');
+      }
+    });
+    return () => { mounted = false; };
+  }, []);
+
+  useEffect(() => {
+    const rideVehicles = vehicles.filter((vehicle) => (
+      vehicle.serviceType === 'both' || vehicle.serviceType === rideType
+    ));
+    if (!zoneId) {
+      setTariffs(makeDefaultTariffs(rideType, rideVehicles));
+      setConfigIds({});
+      return;
+    }
+
+    const now = Date.now();
+    const zoneConfigs = configs.filter((config) => (
+      String(config.zoneId?._id || config.zoneId) === String(zoneId)
+      && config.isActive !== false
+      && (!config.effectiveFrom || new Date(config.effectiveFrom).getTime() <= now)
+      && (!config.effectiveUntil || new Date(config.effectiveUntil).getTime() > now)
+    ));
+    const next = makeDefaultTariffs(rideType, rideVehicles);
+    const ids = {};
+    let surgeConfig = null;
+
+    rideVehicles.forEach(({ vehicleType }) => {
+      const byVehicle = zoneConfigs.filter((config) => (
+        config.vehicleType === vehicleType
+        || config.vehicleType === 'all'
+      ));
+      const config = byVehicle.find((item) => item.vehicleType === vehicleType && item.rideType === rideType)
+        || byVehicle.find((item) => item.vehicleType === vehicleType && (!item.rideType || item.rideType === 'all'))
+        || byVehicle.find((item) => item.vehicleType === 'all' && item.rideType === rideType)
+        || byVehicle.find((item) => item.vehicleType === 'all');
+
+      if (!config) return;
+      if (config.vehicleType === vehicleType && config.rideType === rideType) {
+        ids[vehicleType] = config._id;
+      }
+      next[vehicleType] = {
+        ...next[vehicleType],
+        baseFare: config.baseFare ?? next[vehicleType].baseFare,
+        priceKm: config.perKmRate ?? next[vehicleType].priceKm,
+        perMinuteRate: config.perMinuteRate == null
+          || (Number(config.perMinuteRate) === 0 && (!config.rideType || config.rideType === 'all'))
+          ? DEFAULT_RATES[rideType].perMinuteRate
+          : config.perMinuteRate,
+        minimumFare: config.minimumFare ?? next[vehicleType].minimumFare,
+      };
+      if (!surgeConfig || (config.vehicleType === vehicleType && config.rideType === rideType)) {
+        surgeConfig = config;
+      }
+    });
+
+    setConfigIds(ids);
+    setTariffs(next);
+    setSurgeActive(Boolean(surgeConfig?.surgePricing?.enabled));
+    setSurgeMultiplier(surgeConfig?.surgePricing?.multiplier || 1.5);
+  }, [configs, rideType, vehicles, zoneId]);
+
+  const handleChange = (vehicle, field, value) => {
+    setTariffs(prev => ({
+      ...prev,
+      [vehicle]: { ...prev[vehicle], [field]: Number(value) }
+    }));
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      const entries = Object.entries(tariffs);
+      const savedConfigIds = {};
+      const payloadsByKey = {};
+      if (!zoneId) {
+        throw new Error('Create a service zone before adding pricing configurations');
+      }
+
+      for (const [key, tr] of entries) {
+        const payload = {
+          vehicleType: tr.vehicleType || key,
+          rideType,
+          baseFare: tr.baseFare,
+          perKmRate: tr.priceKm,
+          perMinuteRate: tr.perMinuteRate,
+          minimumFare: tr.minimumFare,
+          surgePricing: { enabled: surgeActive, multiplier: surgeMultiplier },
+        };
+        payloadsByKey[key] = payload;
+        let response;
+        if (configIds[key]) {
+          response = await adminAPI.updatePricingConfig(configIds[key], payload);
+        } else {
+          response = await adminAPI.createPricingConfig({ ...payload, zoneId });
+        }
+
+        const savedConfig = response.data?.config;
+        if (!savedConfig?._id) {
+          throw new Error(`Tariff save response did not include a configuration for ${key}`);
+        }
+        savedConfigIds[key] = savedConfig._id;
+      }
+
+      const refreshedResponse = await adminAPI.getPricingConfigs({ zoneId, limit: 1000 });
+      const refreshedConfigs = refreshedResponse.data?.configs;
+      if (!Array.isArray(refreshedConfigs)) {
+        throw new Error('Could not verify the saved tariffs. Refresh the page and try again.');
+      }
+
+      const verifiedConfigs = [];
+      for (const [key] of entries) {
+        const savedId = savedConfigIds[key];
+        const config = refreshedConfigs.find((item) => String(item._id) === String(savedId));
+        const expected = payloadsByKey[key];
+        const valuesMatch = config
+          && ['baseFare', 'perKmRate', 'perMinuteRate', 'minimumFare'].every(
+            (field) => Number(config[field]) === Number(expected[field])
+          )
+          && Boolean(config.surgePricing?.enabled) === expected.surgePricing.enabled
+          && Number(config.surgePricing?.multiplier) === Number(expected.surgePricing.multiplier);
+        if (!valuesMatch) {
+          throw new Error(`Saved tariff could not be verified for ${key}. Check the backend response and try again.`);
+        }
+        verifiedConfigs.push(config);
+      }
+
+      setConfigIds((prev) => ({ ...prev, ...savedConfigIds }));
+      setConfigs((prev) => {
+        const configsById = new Map(prev.map((config) => [String(config._id), config]));
+        verifiedConfigs.forEach((config) => configsById.set(String(config._id), config));
+        return Array.from(configsById.values());
+      });
+      toast.success('Tariff configuration saved and applied to new fare quotes.');
+    } catch (err) {
+      toast.error(
+        err.response?.data?.error
+        || err.response?.data?.message
+        || err.message
+        || 'Failed to save tariff configuration'
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleReset = () => {
+    setTariffs(makeDefaultTariffs(
+      rideType,
+      vehicles.filter((vehicle) => vehicle.serviceType === 'both' || vehicle.serviceType === rideType)
+    ));
+    setSurgeActive(false);
+    setSurgeMultiplier(1.5);
+    toast.info('Form reset. Save to apply these defaults.');
+  };
+
+  const previewFare = (v, distKm = 5, durationMinutes = 10) => {
+    const tr = tariffs[v];
+    const surge = surgeActive ? surgeMultiplier : 1.0;
+    const baseFare = Number(tr.baseFare) || 0;
+    const distanceFare = distKm * (Number(tr.priceKm) || 0);
+    const timeFare = durationMinutes * (Number(tr.perMinuteRate) || 0);
+    const subtotal = baseFare + distanceFare + timeFare;
+    return {
+      baseFare,
+      distanceFare,
+      timeFare,
+      subtotal,
+      total: Math.max(subtotal * surge, Number(tr.minimumFare) || 0),
+    };
+  };
+
+  return (
+    <div className="admin-page">
+      <div className="admin-logo-bar">
+        <img src="/logo.svg?v=2" alt="DIRS" className="admin-logo" />
+      </div>
+      <div className="admin-header admin-animate-in">
+        <h1>{t('admin.tariffTitle') || '💰 Tariff & Dynamic Pricing Manager'}</h1>
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <label style={{ fontSize: 12, fontWeight: 600 }}>
+            Service zone
+            <select
+              value={zoneId}
+              onChange={(event) => setZoneId(event.target.value)}
+              style={{ display: 'block', minWidth: 150, padding: 8, borderRadius: 6, border: '1px solid var(--border-light)' }}
+            >
+              <option value="">Select a zone</option>
+              {zones.map((zone) => <option key={zone._id} value={zone._id}>{zone.name}</option>)}
+            </select>
+          </label>
+          <label style={{ fontSize: 12, fontWeight: 600 }}>
+            Ride type
+            <select
+              value={rideType}
+              onChange={(event) => setRideType(event.target.value)}
+              style={{ display: 'block', minWidth: 140, padding: 8, borderRadius: 6, border: '1px solid var(--border-light)' }}
+            >
+              <option value="intra_city">Intra-city</option>
+              <option value="intercity">Intercity</option>
+            </select>
+          </label>
+          <a href="/admin/configuration" className="btn btn-ghost" style={{ alignSelf: 'flex-end' }}>
+            Manage service zones
+          </a>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={handleReset}
+            style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+          >
+            <FaUndo /> {t('admin.resetDefaults') || 'Reset Defaults'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={handleSave}
+            disabled={saving}
+            style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+          >
+            <FaSave /> {saving ? (t('admin.saving') || 'Saving...') : (t('admin.saveAllTariffs') || 'Save All Tariffs')}
+          </button>
+        </div>
+      </div>
+
+      {!zones.length && (
+        <div role="alert" style={{ color: '#b91c1c', marginBottom: 16 }}>
+          Create an active service zone before configuring fares. Open System Configuration and choose Service Areas.
+        </div>
+      )}
+
+      <p role="note" style={{ color: 'var(--text-muted)', fontSize: 13, margin: '0 0 16px' }}>
+        This page prices vehicle categories, not individual fleet vehicles or plates. Categories marked “Both” appear
+        for both ride types. Newly registered fleet vehicles inherit the tariff for their category. Manage category
+        availability under System Configuration → Vehicles → Vehicle Categories; active categories then appear here
+        and in the booking flow. A fare quote uses these tariffs only when its
+        pickup is inside the selected active service zone; outside a zone, default fares are used. Use this page for
+        both intra-city and intercity tariff configuration. The Intercity Setup Wizard uses the saved intercity tariff
+        and re-calculates the ticket fare after a tariff is saved.
+      </p>
+
+      {/* Surge Multiplier Toggle */}
+      <div className="admin-animate-in-delay-1" style={{
+        background: surgeActive ? 'linear-gradient(135deg, #fef3c7, #fffbeb)' : 'var(--card)',
+        border: `2px solid ${surgeActive ? '#f59e0b' : 'var(--border-light)'}`,
+        borderRadius: 14,
+        padding: 20,
+        marginBottom: 24,
+        boxShadow: '0 1px 3px rgba(0,0,0,0.07)'
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+              <FaBolt style={{ color: surgeActive ? '#f59e0b' : '#94a3b8', fontSize: 18 }} />
+              <strong style={{ fontSize: 16, color: 'var(--text)' }}>{t('admin.surgePricingMode') || 'Surge Pricing Mode'}</strong>
+              <span style={{
+                fontSize: 10, fontWeight: 800, padding: '2px 8px', borderRadius: 20,
+                background: surgeActive ? '#fef3c7' : '#f1f5f9',
+                color: surgeActive ? '#92400e' : '#94a3b8',
+                border: `1px solid ${surgeActive ? '#fde68a' : 'var(--border-light)'}`
+              }}>
+                {surgeActive ? (t('admin.active') || 'ACTIVE') : (t('admin.inactive') || 'INACTIVE')}
+              </span>
+            </div>
+            <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: 0 }}>
+              Admin-controlled multiplier applied to new quotes for this zone and ride type.
+            </p>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+            <div>
+              <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>{t('admin.surgeMultiplier') || 'Surge Multiplier'}</label>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <input
+                  type="range" min="1.1" max="3.0" step="0.1"
+                  value={surgeMultiplier}
+                  onChange={e => setSurgeMultiplier(Number(e.target.value))}
+                  style={{ width: 120 }}
+                />
+                <span style={{ fontSize: 18, fontWeight: 800, color: '#f59e0b', minWidth: 40 }}>{surgeMultiplier}×</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSurgeActive(!surgeActive)}
+              style={{
+                padding: '10px 20px',
+                background: surgeActive ? '#dc2626' : '#f59e0b',
+                color: 'white',
+                border: 'none',
+                borderRadius: 8,
+                fontWeight: 'bold',
+                cursor: 'pointer',
+                fontSize: 13
+              }}
+            >
+              {surgeActive ? `🔴 ${t('admin.deactivateSurge') || 'Deactivate Surge'}` : `⚡ ${t('admin.activateSurge') || 'Activate Surge'}`}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Per-Vehicle Tariff Cards */}
+      <div className="admin-animate-in-delay-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
+        {Object.entries(tariffs).map(([key, vehicle]) => (
+          <div key={key} style={{ background: 'var(--card)', borderRadius: 14, padding: 20, boxShadow: '0 1px 3px rgba(0,0,0,0.08)', border: '1px solid var(--border-light)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--text)' }}>{vehicle.label}</h3>
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: 11, color: '#94a3b8' }}>5 km / 10 min preview</div>
+                <div style={{ fontSize: 18, fontWeight: 800, color: surgeActive ? '#f59e0b' : '#2563eb' }}>
+                  ETB {previewFare(key, 5).total.toFixed(0)}
+                  {surgeActive && <span style={{ fontSize: 11, marginLeft: 4, color: '#f59e0b' }}>⚡ surge</span>}
+                </div>
+              </div>
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: -10, marginBottom: 14 }}>
+              ETB {vehicle.baseFare} + (5 × {vehicle.priceKm}) + (10 × {vehicle.perMinuteRate}) = ETB {previewFare(key, 5).subtotal.toFixed(2)} before surge/minimum
+            </div>
+
+            {[
+              { field: 'baseFare', label: t('admin.baseFare') || 'Base Fare (ETB)', min: 10, max: 500, step: 5 },
+              { field: 'priceKm', label: t('admin.perKmRate') || 'Per KM Rate (ETB/km)', min: 2, max: 100, step: 1 },
+              { field: 'perMinuteRate', label: 'Per Minute Rate (ETB/min)', min: 0, max: 50, step: 1 },
+              { field: 'minimumFare', label: 'Minimum Fare (ETB)', min: 0, max: 1000, step: 5 },
+            ].map(({ field, label, min, max, step }) => (
+              <div key={field} style={{ marginBottom: 14 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                  <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>{label}</label>
+                  <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>
+                    ETB {vehicle[field]}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <input
+                    type="range"
+                    min={min} max={max} step={step}
+                    value={vehicle[field]}
+                    onChange={e => handleChange(key, field, e.target.value)}
+                    style={{ flex: 1 }}
+                  />
+                  <input
+                    type="number"
+                    min={min} max={max} step={step}
+                    value={vehicle[field]}
+                    onChange={e => handleChange(key, field, e.target.value)}
+                    style={{ width: 60, padding: '4px 6px', borderRadius: 6, border: '1px solid var(--border-light)', fontSize: 12 }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+
+      {/* Save reminder */}
+      <div style={{ background: 'var(--primary-50, rgba(37,99,235,0.05))', border: '1px solid var(--primary-100, rgba(37,99,235,0.15))', borderRadius: 10, padding: 14, marginTop: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <span style={{ fontSize: 13, color: '#1d4ed8' }}>💡 Fare = base + distance + duration. Changes apply to new quotes after saving.</span>
+        <button type="button" className="btn btn-primary" onClick={handleSave} disabled={saving}>
+          {saving ? (t('admin.saving') || 'Saving...') : `💾 ${t('admin.saveNow') || 'Save Now'}`}
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export default AdminTariffs;

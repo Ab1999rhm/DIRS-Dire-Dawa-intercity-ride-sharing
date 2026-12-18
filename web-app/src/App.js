@@ -41,6 +41,8 @@ const AdminTrips = React.lazy(() => import('./pages/admin/AdminTrips'));
 const AdminIntercity = React.lazy(() => import('./pages/admin/AdminIntercity'));
 const AdminSOS = React.lazy(() => import('./pages/admin/AdminSOS'));
 const AdminReports = React.lazy(() => import('./pages/admin/AdminReports'));
+const AdminTariffs = React.lazy(() => import('./pages/admin/AdminTariffs'));
+const AdminPlaces = React.lazy(() => import('./pages/admin/AdminPlaces'));
 const RealTimeMonitoring = React.lazy(() => import('./pages/admin/RealTimeMonitoring'));
 const DriverManagement = React.lazy(() => import('./pages/admin/DriverManagement'));
 const PassengerManagement = React.lazy(() => import('./pages/admin/PassengerManagement'));
@@ -270,7 +272,7 @@ const AdminRoutes = React.memo(() => (
       <Route path="intercity" element={<AdminIntercity />} />
       <Route path="sos" element={<AdminSOS />} />
       <Route path="reports" element={<AdminReports />} />
-      <Route path="tariffs" element={<Navigate to="/admin/intercity" replace />} />
+      <Route path="tariffs" element={<AdminTariffs />} />
       <Route path="monitoring" element={<RealTimeMonitoring />} />
       <Route path="driver-management" element={<DriverManagement />} />
       <Route path="passenger-management" element={<PassengerManagement />} />
@@ -280,7 +282,7 @@ const AdminRoutes = React.memo(() => (
       <Route path="analytics" element={<AnalyticsReporting />} />
       <Route path="content" element={<ContentNotifications />} />
       <Route path="configuration" element={<SystemConfiguration />} />
-      <Route path="places" element={<Navigate to="/admin/intercity" replace />} />
+      <Route path="places" element={<AdminPlaces />} />
       <Route path="*" element={<Navigate to="/admin" />} />
     </Routes>
   </Suspense>

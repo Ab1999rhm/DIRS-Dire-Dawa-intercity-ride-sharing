@@ -94,6 +94,7 @@ const AdminIntercity = () => {
   const [fareQuote, setFareQuote] = useState(null);
   const [fareQuoteError, setFareQuoteError] = useState('');
   const [fareQuoteLoading, setFareQuoteLoading] = useState(false);
+  const [fareQuoteRefreshKey, setFareQuoteRefreshKey] = useState(0);
   const [reassignTrip, setReassignTrip] = useState(null);
   const [reassignDriverId, setReassignDriverId] = useState('');
   const [reassignReason, setReassignReason] = useState('');
@@ -200,7 +201,8 @@ const AdminIntercity = () => {
     trip.departureCity,
     trip.destinationCity,
     trip.departureTime,
-    trip.estimatedArrivalTime
+    trip.estimatedArrivalTime,
+    fareQuoteRefreshKey
   ]);
 
   const saveTrip = async (event) => {
@@ -603,6 +605,9 @@ const AdminIntercity = () => {
           ? current.map(item => item._id === savedConfig._id ? savedConfig : item)
           : [savedConfig, ...current]);
       }
+      setFareQuote(null);
+      setFareQuoteError('');
+      setFareQuoteRefreshKey(current => current + 1);
       setSetupStep(5);
     } catch (err) {
       setFormError(err.response?.data?.error || 'Failed to save intercity tariff');
@@ -1133,7 +1138,20 @@ const AdminIntercity = () => {
               </div>
               {fareQuote?.farePricing?.fareBreakdown && (
                 <div className="intercity-wizard-summary">
-                  Calculated fare: {fareQuote.farePerSeat} ETB / seat
+                  <strong>Calculated fare: {fareQuote.farePerSeat} ETB / seat</strong>
+                  <span>
+                    Route: {fareQuote.farePricing.distanceKm} km · {fareQuote.farePricing.durationMinutes} min
+                  </span>
+                  <span>
+                    Base {fareQuote.farePricing.fareBreakdown.baseFare} ETB +
+                    distance {fareQuote.farePricing.fareBreakdown.distanceFare} ETB +
+                    time {fareQuote.farePricing.fareBreakdown.timeFare} ETB
+                  </span>
+                  <small>
+                    {fareQuote.pricingConfigured
+                      ? 'Using the saved category/zone tariff.'
+                      : 'No matching saved tariff found; using default intercity rates.'}
+                  </small>
                 </div>
               )}
             </section>
