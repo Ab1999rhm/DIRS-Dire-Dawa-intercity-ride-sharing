@@ -71,7 +71,8 @@ const createEmptyTariff = () => ({
   baseFare: 150,
   perKmRate: 20,
   perMinuteRate: 3,
-  minimumFare: 100
+  minimumFare: 100,
+  maximumFare: 1000
 });
 
 const AdminIntercity = () => {
@@ -204,6 +205,26 @@ const AdminIntercity = () => {
     trip.estimatedArrivalTime,
     fareQuoteRefreshKey
   ]);
+
+  useEffect(() => {
+    if (setupStep !== 4 || !categoryForm.name) return;
+    const zoneId = tariffForm.zoneId || zones[0]?._id || '';
+    if (!zoneId) return;
+    const savedConfig = pricingConfigs.find(config => (
+      String(config.zone?._id || config.zone) === String(zoneId)
+      && config.vehicleType === categoryForm.name
+      && config.rideType === 'intercity'
+    ));
+    setTariffForm(current => ({
+      ...current,
+      zoneId,
+      baseFare: savedConfig?.baseFare ?? current.baseFare,
+      perKmRate: savedConfig?.perKmRate ?? current.perKmRate,
+      perMinuteRate: savedConfig?.perMinuteRate ?? current.perMinuteRate,
+      minimumFare: savedConfig?.minimumFare ?? current.minimumFare,
+      maximumFare: savedConfig?.maximumFare ?? 1000
+    }));
+  }, [setupStep, categoryForm.name, tariffForm.zoneId, zones, pricingConfigs]);
 
   const saveTrip = async (event) => {
     event.preventDefault();
@@ -527,7 +548,7 @@ const AdminIntercity = () => {
     setSetupSaving(true);
     setFormError('');
     try {
-      const response = await vehiclesAPI.adminRegister({
+      const payload = {
         ...fleetVehicleForm,
         capacity: Number(fleetVehicleForm.capacity),
         year: Number(fleetVehicleForm.year),
@@ -537,7 +558,8 @@ const AdminIntercity = () => {
         insuranceExpiry: fleetVehicleForm.insuranceExpiry || undefined,
         status: 'active',
         isActive: true
-      });
+      };
+      const response = await vehiclesAPI.adminRegister(payload);
       const savedVehicle = response.data?.vehicle;
       if (savedVehicle) {
         setVehicles(current => [savedVehicle, ...current]);
@@ -547,6 +569,7 @@ const AdminIntercity = () => {
           driver: savedVehicle.driver?.user?._id || savedVehicle.driver?.user || fleetVehicleForm.driver
         }));
       }
+      setSeatLayoutDraft(formatSeatLayout(savedVehicle?.seatLayout || selectedSetupVehicle?.seatLayout));
       setSetupStep(3);
       await load();
     } catch (err) {
@@ -604,6 +627,15 @@ const AdminIntercity = () => {
         setPricingConfigs(current => existingConfig
           ? current.map(item => item._id === savedConfig._id ? savedConfig : item)
           : [savedConfig, ...current]);
+        setTariffForm(current => ({
+          ...current,
+          zoneId: savedConfig.zone?._id || savedConfig.zone || current.zoneId,
+          baseFare: savedConfig.baseFare,
+          perKmRate: savedConfig.perKmRate,
+          perMinuteRate: savedConfig.perMinuteRate,
+          minimumFare: savedConfig.minimumFare,
+          maximumFare: savedConfig.maximumFare ?? 1000
+        }));
       }
       setFareQuote(null);
       setFareQuoteError('');
@@ -648,10 +680,16 @@ const AdminIntercity = () => {
       return;
     }
     if (setupStep === 4) {
-      if (!fareQuote) {
-        setFormError('Save or load a tariff before continuing.');
+      const savedConfig = pricingConfigs.find(config => (
+        String(config.zone?._id || config.zone) === String(tariffForm.zoneId)
+        && config.vehicleType === categoryForm.name
+        && config.rideType === 'intercity'
+      ));
+      if (!savedConfig) {
+        setFormError('Save the tariff before continuing.');
         return;
       }
+      setFareQuoteRefreshKey(current => current + 1);
       setSetupStep(5);
       return;
     }
@@ -1042,27 +1080,27 @@ const AdminIntercity = () => {
                 </label>
                 <label className="intercity-field">
                   Vehicle photo URL
-                  <input value={fleetVehicleForm.vehiclePhoto} onChange={e => setFleetVehicleForm(current => ({ ...current, vehiclePhoto: e.target.value }))} />
+                  <input disabled={Boolean(trip.vehicle)} value={fleetVehicleForm.vehiclePhoto} onChange={e => setFleetVehicleForm(current => ({ ...current, vehiclePhoto: e.target.value }))} />
                 </label>
                 <label className="intercity-field">
                   Registration photo URL
-                  <input value={fleetVehicleForm.registrationPhoto} onChange={e => setFleetVehicleForm(current => ({ ...current, registrationPhoto: e.target.value }))} />
+                  <input disabled={Boolean(trip.vehicle)} value={fleetVehicleForm.registrationPhoto} onChange={e => setFleetVehicleForm(current => ({ ...current, registrationPhoto: e.target.value }))} />
                 </label>
                 <label className="intercity-field">
                   Insurance photo URL
-                  <input value={fleetVehicleForm.insurancePhoto} onChange={e => setFleetVehicleForm(current => ({ ...current, insurancePhoto: e.target.value }))} />
+                  <input disabled={Boolean(trip.vehicle)} value={fleetVehicleForm.insurancePhoto} onChange={e => setFleetVehicleForm(current => ({ ...current, insurancePhoto: e.target.value }))} />
                 </label>
                 <label className="intercity-field">
                   Registration expiry
-                  <input type="date" value={fleetVehicleForm.registrationExpiry} onChange={e => setFleetVehicleForm(current => ({ ...current, registrationExpiry: e.target.value }))} />
+                  <input disabled={Boolean(trip.vehicle)} type="date" value={fleetVehicleForm.registrationExpiry} onChange={e => setFleetVehicleForm(current => ({ ...current, registrationExpiry: e.target.value }))} />
                 </label>
                 <label className="intercity-field">
                   Insurance expiry
-                  <input type="date" value={fleetVehicleForm.insuranceExpiry} onChange={e => setFleetVehicleForm(current => ({ ...current, insuranceExpiry: e.target.value }))} />
+                  <input disabled={Boolean(trip.vehicle)} type="date" value={fleetVehicleForm.insuranceExpiry} onChange={e => setFleetVehicleForm(current => ({ ...current, insuranceExpiry: e.target.value }))} />
                 </label>
                 <label className="intercity-field intercity-field-full">
                   Assigned driver for new vehicle
-                  <select value={fleetVehicleForm.driver} onChange={e => setFleetVehicleForm(current => ({ ...current, driver: e.target.value }))}>
+                  <select disabled={Boolean(trip.vehicle)} value={fleetVehicleForm.driver} onChange={e => setFleetVehicleForm(current => ({ ...current, driver: e.target.value }))}>
                     <option value="">Select driver</option>
                     {drivers.map(item => <option key={item._id} value={item.user?._id || item.user}>{item.user?.firstName} {item.user?.lastName}</option>)}
                   </select>
@@ -1108,6 +1146,11 @@ const AdminIntercity = () => {
                     <input type="number" min="0" step="0.01" value={tariffForm[field]} onChange={e => setTariffForm(current => ({ ...current, [field]: Number(e.target.value) }))} />
                   </label>
                 ))}
+                <label className="intercity-field">
+                  Maximum fare cap
+                  <input type="number" value={tariffForm.maximumFare} disabled />
+                  <small>All scheduled intercity fares are capped at 1,000 ETB.</small>
+                </label>
               </div>
               <button type="button" className="btn btn-primary" onClick={saveTariffSetup} disabled={setupSaving}>
                 {setupSaving ? 'Saving…' : 'Save tariff and continue'}
@@ -1146,6 +1189,9 @@ const AdminIntercity = () => {
                     Base {fareQuote.farePricing.fareBreakdown.baseFare} ETB +
                     distance {fareQuote.farePricing.fareBreakdown.distanceFare} ETB +
                     time {fareQuote.farePricing.fareBreakdown.timeFare} ETB
+                  </span>
+                  <span>
+                    Maximum fare cap: {fareQuote.farePricing.fareBreakdown.maximumFare ?? 1000} ETB
                   </span>
                   <small>
                     {fareQuote.pricingConfigured

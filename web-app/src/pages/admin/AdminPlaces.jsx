@@ -31,6 +31,9 @@ const AdminPlaces = () => {
   const [search, setSearch] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [editingPlace, setEditingPlace] = useState(null);
+  const [addressSearch, setAddressSearch] = useState('');
+  const [addressResults, setAddressResults] = useState([]);
+  const [searchingAddress, setSearchingAddress] = useState(false);
   const [form, setForm] = useState({
     name: '', type: 'intra_city', label: '', emoji: '',
     coordinates: { lat: '', lon: '' }, city: 'Dire Dawa',
@@ -66,6 +69,8 @@ const AdminPlaces = () => {
       coordinates: { lat: '', lon: '' }, city: 'Dire Dawa',
       category: 'other', sortOrder: 0, isActive: true
     });
+    setAddressSearch('');
+    setAddressResults([]);
     setShowModal(true);
   };
 
@@ -82,7 +87,49 @@ const AdminPlaces = () => {
       sortOrder: place.sortOrder || 0,
       isActive: place.isActive !== false
     });
+    setAddressSearch(place.label || place.name || '');
+    setAddressResults([]);
     setShowModal(true);
+  };
+
+  const searchAddress = async () => {
+    const query = addressSearch.trim();
+    if (!query) {
+      toast.error('Enter a place name or address to search');
+      return;
+    }
+    setSearchingAddress(true);
+    try {
+      const response = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=6&countrycodes=et&q=${encodeURIComponent(query)}`,
+        { headers: { 'Accept-Language': 'en' } }
+      );
+      if (!response.ok) throw new Error('Address search failed');
+      const results = await response.json();
+      setAddressResults(Array.isArray(results) ? results : []);
+      if (!results.length) toast.info('No matching address found');
+    } catch (error) {
+      toast.error(error.message || 'Address search failed');
+    } finally {
+      setSearchingAddress(false);
+    }
+  };
+
+  const selectAddressResult = (result) => {
+    const address = result.address || {};
+    const name = address.city || address.town || address.village || address.county || result.display_name.split(',')[0];
+    setForm(current => ({
+      ...current,
+      name: current.name || name,
+      label: result.display_name,
+      city: address.city || address.town || address.village || address.county || current.city,
+      coordinates: {
+        lat: parseFloat(result.lat),
+        lon: parseFloat(result.lon)
+      }
+    }));
+    setAddressResults([]);
+    setAddressSearch(result.display_name);
   };
 
   const handleSave = async () => {
@@ -279,6 +326,47 @@ const AdminPlaces = () => {
               <button onClick={() => setShowModal(false)}><FaTimes /></button>
             </div>
             <div className="admin-modal-body">
+              <div className="admin-form-group" style={{ gridColumn: '1 / -1' }}>
+                <label>Search address</label>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    value={addressSearch}
+                    onChange={(e) => setAddressSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        searchAddress();
+                      }
+                    }}
+                    placeholder="Search a city, place, or terminal..."
+                  />
+                  <button type="button" className="admin-btn admin-btn-primary" onClick={searchAddress} disabled={searchingAddress}>
+                    <FaSearch /> {searchingAddress ? 'Searching...' : 'Search'}
+                  </button>
+                </div>
+                {addressResults.length > 0 && (
+                  <div style={{ display: 'grid', gap: 6, marginTop: 8 }}>
+                    {addressResults.map(result => (
+                      <button
+                        type="button"
+                        key={result.place_id}
+                        onClick={() => selectAddressResult(result)}
+                        style={{
+                          padding: '9px 10px',
+                          border: '1px solid var(--border-light)',
+                          borderRadius: 8,
+                          background: 'var(--card)',
+                          color: 'var(--text)',
+                          textAlign: 'left',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {result.display_name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <div className="admin-form-grid">
                 <div className="admin-form-group">
                   <label>Name *</label>

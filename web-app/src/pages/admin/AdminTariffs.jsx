@@ -14,8 +14,8 @@ const DEFAULT_VEHICLES = [
 ];
 
 const DEFAULT_RATES = {
-  intra_city: { baseFare: 50, priceKm: 15, perMinuteRate: 2, minimumFare: 30 },
-  intercity: { baseFare: 150, priceKm: 20, perMinuteRate: 3, minimumFare: 100 },
+  intra_city: { baseFare: 50, priceKm: 15, perMinuteRate: 2, minimumFare: 30, maximumFare: 1000 },
+  intercity: { baseFare: 150, priceKm: 20, perMinuteRate: 3, minimumFare: 100, maximumFare: 1000 },
 };
 
 const makeVehicleOptions = (categories) => {
@@ -128,6 +128,7 @@ const AdminTariffs = () => {
           ? DEFAULT_RATES[rideType].perMinuteRate
           : config.perMinuteRate,
         minimumFare: config.minimumFare ?? next[vehicleType].minimumFare,
+        maximumFare: config.maximumFare ?? next[vehicleType].maximumFare,
       };
       if (!surgeConfig || (config.vehicleType === vehicleType && config.rideType === rideType)) {
         surgeConfig = config;
@@ -165,6 +166,7 @@ const AdminTariffs = () => {
           perKmRate: tr.priceKm,
           perMinuteRate: tr.perMinuteRate,
           minimumFare: tr.minimumFare,
+          maximumFare: Math.min(Number(tr.maximumFare) || 1000, 1000),
           surgePricing: { enabled: surgeActive, multiplier: surgeMultiplier },
         };
         payloadsByKey[key] = payload;
@@ -194,7 +196,7 @@ const AdminTariffs = () => {
         const config = refreshedConfigs.find((item) => String(item._id) === String(savedId));
         const expected = payloadsByKey[key];
         const valuesMatch = config
-          && ['baseFare', 'perKmRate', 'perMinuteRate', 'minimumFare'].every(
+          && ['baseFare', 'perKmRate', 'perMinuteRate', 'minimumFare', 'maximumFare'].every(
             (field) => Number(config[field]) === Number(expected[field])
           )
           && Boolean(config.surgePricing?.enabled) === expected.surgePricing.enabled
@@ -246,7 +248,10 @@ const AdminTariffs = () => {
       distanceFare,
       timeFare,
       subtotal,
-      total: Math.max(subtotal * surge, Number(tr.minimumFare) || 0),
+      total: Math.min(
+        Math.max(subtotal * surge, Number(tr.minimumFare) || 0),
+        Math.min(Number(tr.maximumFare) || 1000, 1000)
+      ),
     };
   };
 
@@ -402,6 +407,7 @@ const AdminTariffs = () => {
               { field: 'priceKm', label: t('admin.perKmRate') || 'Per KM Rate (ETB/km)', min: 2, max: 100, step: 1 },
               { field: 'perMinuteRate', label: 'Per Minute Rate (ETB/min)', min: 0, max: 50, step: 1 },
               { field: 'minimumFare', label: 'Minimum Fare (ETB)', min: 0, max: 1000, step: 5 },
+              { field: 'maximumFare', label: 'Maximum Fare (ETB)', min: 0, max: 1000, step: 5 },
             ].map(({ field, label, min, max, step }) => (
               <div key={field} style={{ marginBottom: 14 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>

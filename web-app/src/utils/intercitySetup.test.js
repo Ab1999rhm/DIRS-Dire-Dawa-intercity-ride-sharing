@@ -22,7 +22,8 @@ describe('intercity setup utilities', () => {
       baseFare: '150',
       perKmRate: '20',
       perMinuteRate: '3',
-      minimumFare: '100'
+      minimumFare: '100',
+      maximumFare: 1000
     })).toEqual({
       vehicleType: 'bus',
       rideType: 'intercity',
@@ -31,6 +32,7 @@ describe('intercity setup utilities', () => {
       perKmRate: 20,
       perMinuteRate: 3,
       minimumFare: 100,
+      maximumFare: 1000,
       surgePricing: { enabled: false, multiplier: 1 }
     });
   });

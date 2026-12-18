@@ -45,7 +45,8 @@ export const buildIntercityTariffPayload = ({
   baseFare,
   perKmRate,
   perMinuteRate,
-  minimumFare
+  minimumFare,
+  maximumFare = 1000
 }) => ({
   vehicleType,
   rideType: 'intercity',
@@ -54,6 +55,7 @@ export const buildIntercityTariffPayload = ({
   perKmRate: Number(perKmRate),
   perMinuteRate: Number(perMinuteRate),
   minimumFare: Number(minimumFare),
+  maximumFare: Math.min(Number(maximumFare) || 1000, 1000),
   surgePricing: { enabled: false, multiplier: 1 }
 });
 
