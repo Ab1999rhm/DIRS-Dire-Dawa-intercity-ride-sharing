@@ -19,6 +19,15 @@ const { confirmPaidBooking } = require('../src/services/intercityBookingService'
 const { expireIntercitySeatHolds } = require('../src/services/intercitySeatService');
 const { sendIntercityTripReminders } = require('../src/services/intercityReminderService');
 const socketManager = require('../src/sockets/socketManager');
+const { cityAliasRegex } = require('../src/controllers/rides/intercityController');
+
+describe('Intercity city label aliases', () => {
+  test('matches Adama labels with country and Nazret suffix variants', () => {
+    expect(cityAliasRegex('Adama').test('Adama, Ethiopia')).toBe(true);
+    expect(cityAliasRegex('Adama, Ethiopia').test('Adama')).toBe(true);
+    expect(cityAliasRegex('Adama (Nazret)').test('Adama, Ethiopia')).toBe(true);
+  });
+});
 
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'intercity_test_secret';
 const originalSimulatedPayments = process.env.ALLOW_SIMULATED_PAYMENTS;

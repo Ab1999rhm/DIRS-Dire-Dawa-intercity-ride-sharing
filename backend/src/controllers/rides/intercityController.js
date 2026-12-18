@@ -18,6 +18,18 @@ const { getPlatformCommissionRate } = require('../../services/pricingService');
 const { createNotification } = require('../../services/notificationService');
 const { notifyIntercityPaymentReceived } = require('../../services/intercityPaymentNotificationService');
 const Rating = require('../../models/Rating');
+
+const escapeRegExp = (value) => String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const cityAliasRegex = (value) => {
+  const trimmed = String(value || '').trim();
+  if (!trimmed) return null;
+  const withoutCountry = trimmed.replace(/,\s*ethiopia\s*$/i, '').trim();
+  const base = withoutCountry.replace(/\s*\([^)]*\)\s*$/, '').trim();
+  if (!base) return null;
+  return new RegExp(`^${escapeRegExp(base)}(?:\\s*(?:\\([^)]*\\)|,\\s*ethiopia))?$`, 'i');
+};
+exports.cityAliasRegex = cityAliasRegex;
 const { getVehicleCategory, supportsRideType } = require('../../services/vehicleCategoryService');
 const {
   findIntercityScheduleConflict,
@@ -253,8 +265,14 @@ exports.listScheduledTrips = asyncHandler(async (req, res) => {
     status: { $in: ['scheduled', 'boarding'] },
     departureTime: { $gt: new Date() }
   };
-  if (departureCity) query.departureCity = departureCity;
-  if (destinationCity) query.destinationCity = destinationCity;
+  if (departureCity) {
+    const departureAlias = cityAliasRegex(departureCity);
+    query.departureCity = departureAlias || departureCity;
+  }
+  if (destinationCity) {
+    const destinationAlias = cityAliasRegex(destinationCity);
+    query.destinationCity = destinationAlias || destinationCity;
+  }
   if (status === 'all' && req.user.role === 'admin') {
     query.status = { $in: ['scheduled', 'boarding', 'in_progress', 'completed', 'cancelled'] };
     delete query.departureTime;
