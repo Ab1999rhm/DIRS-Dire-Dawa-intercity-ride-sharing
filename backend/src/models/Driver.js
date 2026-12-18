@@ -214,7 +214,6 @@ const driverSchema = new mongoose.Schema({
   }
 });
 
-driverSchema.index({ user: 1 });
 driverSchema.index({ verificationStatus: 1 });
 driverSchema.index({ isAvailable: 1 });
 

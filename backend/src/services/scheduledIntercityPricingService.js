@@ -68,7 +68,13 @@ const calculateScheduledIntercityFare = async ({
   }
 
   const pricingContext = await getPricingContext(departureCoordinates);
-  const pricingConfig = selectPricingConfig(pricingContext.configs, 'intercity', vehicleType);
+  const pricingConfig = selectPricingConfig(
+    pricingContext.configs,
+    'intercity',
+    vehicleType,
+    departureCity,
+    destinationCity
+  );
   const fareBreakdown = calculateFare(
     'intercity',
     route.distanceKm,
@@ -88,6 +94,9 @@ const calculateScheduledIntercityFare = async ({
       durationMinutes,
       routeSource: route.source,
       pricingConfig: pricingConfig?._id || null,
+      pricingScope: pricingConfig?.departureCity && pricingConfig?.destinationCity
+        ? 'route'
+        : 'generic',
       calculatedFarePerSeat,
       fareBreakdown
     }

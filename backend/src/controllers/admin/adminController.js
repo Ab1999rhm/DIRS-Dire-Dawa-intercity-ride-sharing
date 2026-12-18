@@ -6958,23 +6958,56 @@ async function executeAutomation(rule) {
 // ==================== SYSTEM CONFIGURATION APIs ====================
 
 // Pricing & Tariffs
+const normalizePricingRouteKey = (departureCity, destinationCity) => {
+  const normalize = (value) => String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, '')
+    .replace(/\s+/g, ' ');
+  const departure = normalize(departureCity);
+  const destination = normalize(destinationCity);
+  return departure && destination ? `${departure}|${destination}` : null;
+};
+
 exports.createPricingConfig = asyncHandler(async (req, res) => {
   if (req.body.vehicleType !== 'all' && !(await getVehicleCategory(req.body.vehicleType))) {
     return res.status(400).json({ error: 'Select an active vehicle category for this tariff' });
   }
-  const config = await PricingConfig.create({
+  const routeKey = normalizePricingRouteKey(req.body.departureCity, req.body.destinationCity);
+  if ((req.body.departureCity || req.body.destinationCity) && !routeKey) {
+    return res.status(400).json({ error: 'Departure and destination cities are required for route pricing' });
+  }
+  if (routeKey) {
+    const existing = await PricingConfig.findOne({
+      zoneId: req.body.zoneId,
+      vehicleType: req.body.vehicleType,
+      rideType: req.body.rideType || 'intercity',
+      routeKey
+    });
+    if (existing) {
+      return res.status(400).json({ error: 'A tariff already exists for this route, zone, and vehicle category' });
+    }
+  }
+  const configPayload = {
     ...req.body,
     createdBy: req.user._id
-  });
+  };
+  if (routeKey) {
+    configPayload.routeKey = routeKey;
+  } else {
+    delete configPayload.routeKey;
+  }
+  const config = await PricingConfig.create(configPayload);
   await createAuditLog('pricing', config._id, 'create', req.user._id, null, config);
   res.json({ message: 'Pricing config created', config });
 });
 
 exports.getPricingConfigs = asyncHandler(async (req, res) => {
-  const { zoneId, vehicleType, isActive, page = 1, limit = 20 } = req.query;
+  const { zoneId, vehicleType, rideType, isActive, page = 1, limit = 20 } = req.query;
   const query = {};
   if (zoneId) query.zoneId = zoneId;
   if (vehicleType) query.vehicleType = vehicleType;
+  if (rideType) query.rideType = rideType;
   if (isActive !== undefined) query.isActive = isActive === 'true';
   
   const configs = await PricingConfig.find(query)
@@ -6999,9 +7032,44 @@ exports.updatePricingConfig = asyncHandler(async (req, res) => {
   ) {
     return res.status(400).json({ error: 'Select an active vehicle category for this tariff' });
   }
+  const routeKey = normalizePricingRouteKey(
+    req.body.departureCity ?? oldConfig.departureCity,
+    req.body.destinationCity ?? oldConfig.destinationCity
+  );
+  if ((req.body.departureCity || req.body.destinationCity) && !routeKey) {
+    return res.status(400).json({ error: 'Departure and destination cities are required for route pricing' });
+  }
+  if (routeKey) {
+    const duplicate = await PricingConfig.findOne({
+      _id: { $ne: oldConfig._id },
+      zoneId: req.body.zoneId ?? oldConfig.zoneId,
+      vehicleType: req.body.vehicleType ?? oldConfig.vehicleType,
+      rideType: req.body.rideType ?? oldConfig.rideType,
+      routeKey
+    });
+    if (duplicate) {
+      return res.status(400).json({ error: 'A tariff already exists for this route, zone, and vehicle category' });
+    }
+  }
+  const updatePayload = {
+    ...req.body,
+    updatedBy: req.user._id,
+    updatedAt: new Date()
+  };
+  if (routeKey) {
+    updatePayload.routeKey = routeKey;
+  } else {
+    delete updatePayload.routeKey;
+    delete updatePayload.departureCity;
+    delete updatePayload.destinationCity;
+  }
+  const update = { $set: updatePayload };
+  if (!routeKey) {
+    update.$unset = { routeKey: 1, departureCity: 1, destinationCity: 1 };
+  }
   const config = await PricingConfig.findByIdAndUpdate(
     req.params.id,
-    { ...req.body, updatedBy: req.user._id, updatedAt: new Date() },
+    update,
     { new: true, runValidators: true }
   );
   await createAuditLog('pricing', config._id, 'update', req.user._id, oldConfig, config);

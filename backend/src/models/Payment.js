@@ -111,7 +111,6 @@ paymentSchema.index({ trip: 1 });
 paymentSchema.index({ passenger: 1, createdAt: -1 });
 paymentSchema.index({ driver: 1, createdAt: -1 });
 paymentSchema.index({ status: 1 });
-paymentSchema.index({ receiptNumber: 1 });
 paymentSchema.index(
   { rideRequest: 1 },
   {

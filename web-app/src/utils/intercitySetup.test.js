@@ -1,5 +1,7 @@
 import {
   buildIntercityTariffPayload,
+  findSavedIntercityTariff,
+  findSavedRouteIntercityTariff,
   formatSeatLayout,
   getExistingVehicleSetup,
   isIntercitySetupReady,
@@ -35,6 +37,36 @@ describe('intercity setup utilities', () => {
       maximumFare: 1000,
       surgePricing: { enabled: false, multiplier: 1 }
     });
+  });
+
+  test('finds the exact saved intercity tariff for zone and vehicle category', () => {
+    const config = findSavedIntercityTariff([
+      { _id: 'intra', zone: 'zone-1', vehicleType: 'vip_bus', rideType: 'intra_city', baseFare: 15 },
+      { _id: 'inter', zone: 'zone-1', vehicleType: 'vip_bus', rideType: 'intercity', baseFare: 150 },
+      { _id: 'other', zone: 'zone-1', vehicleType: 'bus', rideType: 'intercity', baseFare: 200 }
+    ], 'zone-1', 'vip_bus');
+
+    expect(config?._id).toBe('inter');
+  });
+
+  test('prefers a route-specific tariff over the generic category tariff', () => {
+    const configs = [
+      { _id: 'generic', zoneId: 'zone-1', vehicleType: 'vip_bus', rideType: 'intercity', baseFare: 150 },
+      {
+        _id: 'route',
+        zoneId: { _id: 'zone-1' },
+        vehicleType: 'vip_bus',
+        rideType: 'intercity',
+        departureCity: 'Dire Dawa',
+        destinationCity: 'Adama (Nazret)',
+        baseFare: 300
+      }
+    ];
+
+    expect(findSavedRouteIntercityTariff(configs, 'zone-1', 'vip_bus', 'Dire Dawa', 'Adama (Nazret)')?._id)
+      .toBe('route');
+    expect(findSavedIntercityTariff(configs, 'zone-1', 'vip_bus', 'Dire Dawa', 'Adama (Nazret)')?._id)
+      .toBe('route');
   });
 
   test('requires every setup prerequisite before scheduling', () => {

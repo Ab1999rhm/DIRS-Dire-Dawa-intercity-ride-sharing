@@ -74,6 +74,63 @@ describe('Pricing Service', () => {
         'car'
       )).toBe(exactConfig);
     });
+
+    it('prefers an exact route tariff over generic intercity tariffs', () => {
+      const generic = { vehicleType: 'vip_bus', rideType: 'intercity', _id: 'generic' };
+      const route = {
+        vehicleType: 'vip_bus',
+        rideType: 'intercity',
+        departureCity: 'Dire Dawa',
+        destinationCity: 'Adama',
+        _id: 'route'
+      };
+
+      expect(selectPricingConfig(
+        [generic, route],
+        'intercity',
+        'vip_bus',
+        'Dire Dawa',
+        'Adama'
+      )._id).toBe('route');
+    });
+
+    it('prefers an exact route tariff over a generic tariff', () => {
+      const generic = { vehicleType: 'vip_bus', rideType: 'intercity', _id: 'generic' };
+      const route = {
+        vehicleType: 'vip_bus',
+        rideType: 'intercity',
+        departureCity: 'Dire Dawa',
+        destinationCity: 'Adama',
+        _id: 'route'
+      };
+
+      expect(selectPricingConfig(
+        [generic, route],
+        'intercity',
+        'vip_bus',
+        'Dire Dawa',
+        'Adama'
+      )._id).toBe('route');
+    });
+
+    it('prefers an exact route tariff over generic intercity tariffs', () => {
+      const generic = { vehicleType: 'vip_bus', rideType: 'intercity', _id: 'generic' };
+      const route = {
+        vehicleType: 'vip_bus',
+        rideType: 'intercity',
+        departureCity: 'Dire Dawa',
+        destinationCity: 'Adama',
+        _id: 'route'
+      };
+
+      expect(selectPricingConfig(
+        [generic, route],
+        'intercity',
+        'vip_bus',
+        'Dire Dawa',
+        'Adama'
+      )._id).toBe('route');
+    });
   });
 
   describe('calculateCommission', () => {

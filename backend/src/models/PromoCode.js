@@ -119,7 +119,6 @@ const promoCodeSchema = new mongoose.Schema({
   }
 });
 
-promoCodeSchema.index({ code: 1 });
 promoCodeSchema.index({ status: 1, validUntil: 1 });
 promoCodeSchema.index({ targetAudience: 1 });
 promoCodeSchema.index({ createdAt: -1 });

@@ -77,12 +77,20 @@ const calculateRideFare = ({
   vehicleType,
   passengersCount,
   selectedSeats = [],
-  pricingContext
+  pricingContext,
+  departureCity = null,
+  destinationCity = null
 }) => {
   const vehicleCategory = pricingContext.vehicleCategories.find(
     (category) => category.name === vehicleType
   );
-  const pricingConfig = selectPricingConfig(pricingContext.configs, rideType, vehicleType);
+  const pricingConfig = selectPricingConfig(
+    pricingContext.configs,
+    rideType,
+    vehicleType,
+    departureCity,
+    destinationCity
+  );
   const farePerPassenger = calculateFare(
     rideType,
     distanceKm,
@@ -178,7 +186,9 @@ exports.estimateFare = asyncHandler(async (req, res) => {
     vehicleType: category,
     passengersCount: passengerCount,
     selectedSeats: requestedSeats,
-    pricingContext
+    pricingContext,
+    departureCity: pickup.address,
+    destinationCity: dropoff.address
   }).fare;
   const vehicleFares = Object.fromEntries(
     availableCategories.map((category) => [category.name, fareForVehicle(category.name)])
@@ -278,12 +288,16 @@ exports.createRideRequest = asyncHandler(async (req, res) => {
     vehicleType: selectedVehicleType,
     passengersCount: passengerCount,
     selectedSeats,
-    pricingContext
+    pricingContext,
+    departureCity: pickupLocation.address,
+    destinationCity: dropoffLocation.address
   });
   const pricingConfig = selectPricingConfig(
     pricingContext.configs,
     normalizedRideType,
-    selectedVehicleType
+    selectedVehicleType,
+    pickupLocation.address,
+    dropoffLocation.address
   );
 
   // Frontend sends [lat, lon], MongoDB GeoJSON needs [lng, lat]

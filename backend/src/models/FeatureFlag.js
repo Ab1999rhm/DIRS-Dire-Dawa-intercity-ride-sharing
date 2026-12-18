@@ -94,7 +94,6 @@ const featureFlagSchema = new mongoose.Schema({
   }
 });
 
-featureFlagSchema.index({ key: 1 });
 featureFlagSchema.index({ enabled: 1 });
 featureFlagSchema.index({ category: 1 });
 featureFlagSchema.index({ isActive: 1 });

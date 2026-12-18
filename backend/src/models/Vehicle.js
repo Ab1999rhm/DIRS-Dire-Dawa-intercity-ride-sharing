@@ -141,7 +141,6 @@ const vehicleSchema = new mongoose.Schema({
 });
 
 vehicleSchema.index({ driver: 1 });
-vehicleSchema.index({ plateNumber: 1 });
 vehicleSchema.index({ vehicleType: 1, serviceType: 1 });
 
 vehicleSchema.pre('save', function (next) {

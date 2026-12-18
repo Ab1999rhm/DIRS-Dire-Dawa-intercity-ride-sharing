@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { FaSave, FaUndo, FaBolt } from 'react-icons/fa';
+import { FaSave, FaUndo, FaBolt, FaEdit, FaTrash } from 'react-icons/fa';
 import { useToast } from '../../components/common/Toast';
 import { useLanguage } from '../../context/LanguageContext';
 import { adminAPI, vehiclesAPI } from '../../services/api';
@@ -14,8 +14,8 @@ const DEFAULT_VEHICLES = [
 ];
 
 const DEFAULT_RATES = {
-  intra_city: { baseFare: 50, priceKm: 15, perMinuteRate: 2, minimumFare: 30, maximumFare: 1000 },
-  intercity: { baseFare: 150, priceKm: 20, perMinuteRate: 3, minimumFare: 100, maximumFare: 1000 },
+  intra_city: { baseFare: 50, priceKm: 15, perMinuteRate: 2, minimumFare: 30, maximumFare: null },
+  intercity: { baseFare: 150, priceKm: 20, perMinuteRate: 3, minimumFare: 100, maximumFare: null },
 };
 
 const makeVehicleOptions = (categories) => {
@@ -49,6 +49,17 @@ const makeDefaultTariffs = (rideType, vehicles) => Object.fromEntries(
   ])
 );
 
+const createRouteTariffDraft = () => ({
+  departureCity: 'Dire Dawa',
+  destinationCity: '',
+  vehicleType: '',
+  baseFare: 150,
+  perKmRate: 20,
+  perMinuteRate: 3,
+  minimumFare: 100,
+  maximumFare: null
+});
+
 const AdminTariffs = () => {
   const toast = useToast();
   const { t } = useLanguage();
@@ -57,11 +68,14 @@ const AdminTariffs = () => {
   const [configIds, setConfigIds] = useState({});
   const [configs, setConfigs] = useState([]);
   const [zones, setZones] = useState([]);
+  const [places, setPlaces] = useState([]);
   const [zoneId, setZoneId] = useState('');
   const [rideType, setRideType] = useState('intra_city');
   const [surgeActive, setSurgeActive] = useState(false);
   const [surgeMultiplier, setSurgeMultiplier] = useState(1.5);
   const [saving, setSaving] = useState(false);
+  const [routeDraft, setRouteDraft] = useState(createRouteTariffDraft);
+  const [routeConfigId, setRouteConfigId] = useState(null);
 
   useEffect(() => {
     let mounted = true;
@@ -69,13 +83,15 @@ const AdminTariffs = () => {
       adminAPI.getPricingConfigs({ limit: 500 }),
       adminAPI.getServiceZones(),
       vehiclesAPI.getCategories(),
-    ]).then(([pricingRes, zoneRes, vehicleRes]) => {
+      adminAPI.getPlaces({ type: 'intercity' }),
+    ]).then(([pricingRes, zoneRes, vehicleRes, placeRes]) => {
       if (!mounted) return;
       const zones = zoneRes.data?.zones || [];
       setZones(zones);
       setZoneId(zones[0]?._id || '');
       setConfigs(pricingRes.data?.configs || []);
       setVehicles(makeVehicleOptions(vehicleRes.data?.categories || []));
+      setPlaces((placeRes.data?.places || []).filter(place => place.category !== 'terminal'));
     }).catch((err) => {
       if (mounted) {
         toast.error(err.response?.data?.error || 'Failed to load pricing configuration');
@@ -97,6 +113,8 @@ const AdminTariffs = () => {
     const now = Date.now();
     const zoneConfigs = configs.filter((config) => (
       String(config.zoneId?._id || config.zoneId) === String(zoneId)
+      && !config.departureCity
+      && !config.destinationCity
       && config.isActive !== false
       && (!config.effectiveFrom || new Date(config.effectiveFrom).getTime() <= now)
       && (!config.effectiveUntil || new Date(config.effectiveUntil).getTime() > now)
@@ -128,7 +146,7 @@ const AdminTariffs = () => {
           ? DEFAULT_RATES[rideType].perMinuteRate
           : config.perMinuteRate,
         minimumFare: config.minimumFare ?? next[vehicleType].minimumFare,
-        maximumFare: config.maximumFare ?? next[vehicleType].maximumFare,
+        maximumFare: config.maximumFare == null ? null : config.maximumFare,
       };
       if (!surgeConfig || (config.vehicleType === vehicleType && config.rideType === rideType)) {
         surgeConfig = config;
@@ -142,6 +160,13 @@ const AdminTariffs = () => {
   }, [configs, rideType, vehicles, zoneId]);
 
   const handleChange = (vehicle, field, value) => {
+    if (field === 'maximumFare' && value === '') {
+      setTariffs(prev => ({
+        ...prev,
+        [vehicle]: { ...prev[vehicle], [field]: null }
+      }));
+      return;
+    }
     setTariffs(prev => ({
       ...prev,
       [vehicle]: { ...prev[vehicle], [field]: Number(value) }
@@ -166,7 +191,9 @@ const AdminTariffs = () => {
           perKmRate: tr.priceKm,
           perMinuteRate: tr.perMinuteRate,
           minimumFare: tr.minimumFare,
-          maximumFare: Math.min(Number(tr.maximumFare) || 1000, 1000),
+          maximumFare: tr.maximumFare === '' || tr.maximumFare == null
+            ? null
+            : Number(tr.maximumFare),
           surgePricing: { enabled: surgeActive, multiplier: surgeMultiplier },
         };
         payloadsByKey[key] = payload;
@@ -236,6 +263,81 @@ const AdminTariffs = () => {
     toast.info('Form reset. Save to apply these defaults.');
   };
 
+  const routeConfigs = configs.filter(config => (
+    config.rideType === 'intercity'
+    && config.departureCity
+    && config.destinationCity
+    && String(config.zoneId?._id || config.zoneId) === String(zoneId)
+  ));
+
+  const handleEditRouteTariff = (config) => {
+    setRouteConfigId(config._id);
+    setRouteDraft({
+      departureCity: config.departureCity || 'Dire Dawa',
+      destinationCity: config.destinationCity || '',
+      vehicleType: config.vehicleType || '',
+      baseFare: config.baseFare ?? 150,
+      perKmRate: config.perKmRate ?? 20,
+      perMinuteRate: config.perMinuteRate ?? 3,
+      minimumFare: config.minimumFare ?? 100,
+      maximumFare: config.maximumFare ?? null
+    });
+  };
+
+  const handleDeleteRouteTariff = async (config) => {
+    if (!window.confirm(`Delete the route tariff for ${config.departureCity} → ${config.destinationCity}?`)) return;
+    try {
+      await adminAPI.deletePricingConfig(config._id);
+      setConfigs(current => current.filter(item => item._id !== config._id));
+      if (routeConfigId === config._id) {
+        setRouteConfigId(null);
+        setRouteDraft(createRouteTariffDraft());
+      }
+      toast.success('Route tariff deleted');
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to delete route tariff');
+    }
+  };
+
+  const handleSaveRouteTariff = async () => {
+    if (!zoneId || !routeDraft.destinationCity || !routeDraft.vehicleType) {
+      toast.error('Select a zone, destination, and vehicle category');
+      return;
+    }
+    setSaving(true);
+    try {
+      const payload = {
+        zoneId,
+        vehicleType: routeDraft.vehicleType,
+        rideType: 'intercity',
+        departureCity: routeDraft.departureCity,
+        destinationCity: routeDraft.destinationCity,
+        baseFare: Number(routeDraft.baseFare),
+        perKmRate: Number(routeDraft.perKmRate),
+        perMinuteRate: Number(routeDraft.perMinuteRate),
+        minimumFare: Number(routeDraft.minimumFare),
+        maximumFare: routeDraft.maximumFare === '' || routeDraft.maximumFare == null
+          ? null
+          : Number(routeDraft.maximumFare),
+        surgePricing: { enabled: surgeActive, multiplier: surgeMultiplier }
+      };
+      const response = routeConfigId
+        ? await adminAPI.updatePricingConfig(routeConfigId, payload)
+        : await adminAPI.createPricingConfig(payload);
+      const savedConfig = response.data?.config;
+      if (!savedConfig?._id) throw new Error('Route tariff save did not return a configuration');
+      setConfigs(current => routeConfigId
+        ? current.map(item => item._id === savedConfig._id ? savedConfig : item)
+        : [savedConfig, ...current]);
+      setRouteConfigId(savedConfig._id);
+      toast.success('Route tariff saved');
+    } catch (err) {
+      toast.error(err.response?.data?.error || err.message || 'Failed to save route tariff');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const previewFare = (v, distKm = 5, durationMinutes = 10) => {
     const tr = tariffs[v];
     const surge = surgeActive ? surgeMultiplier : 1.0;
@@ -248,10 +350,12 @@ const AdminTariffs = () => {
       distanceFare,
       timeFare,
       subtotal,
-      total: Math.min(
-        Math.max(subtotal * surge, Number(tr.minimumFare) || 0),
-        Math.min(Number(tr.maximumFare) || 1000, 1000)
-      ),
+      total:       tr.maximumFare == null || tr.maximumFare === ''
+        ? Math.max(subtotal * surge, Number(tr.minimumFare) || 0)
+        : Math.min(
+            Math.max(subtotal * surge, Number(tr.minimumFare) || 0),
+            Number(tr.maximumFare)
+          ),
     };
   };
 
@@ -267,7 +371,11 @@ const AdminTariffs = () => {
             Service zone
             <select
               value={zoneId}
-              onChange={(event) => setZoneId(event.target.value)}
+              onChange={(event) => {
+                setZoneId(event.target.value);
+                setRouteConfigId(null);
+                setRouteDraft(createRouteTariffDraft());
+              }}
               style={{ display: 'block', minWidth: 150, padding: 8, borderRadius: 6, border: '1px solid var(--border-light)' }}
             >
               <option value="">Select a zone</option>
@@ -323,6 +431,97 @@ const AdminTariffs = () => {
         both intra-city and intercity tariff configuration. The Intercity Setup Wizard uses the saved intercity tariff
         and re-calculates the ticket fare after a tariff is saved.
       </p>
+
+      {rideType === 'intercity' && (
+      <section style={{
+        marginBottom: 20,
+        padding: 20,
+        border: '1px solid var(--border-light)',
+        borderRadius: 14,
+        background: 'var(--card)'
+      }}>
+        <h2 style={{ margin: '0 0 6px', fontSize: 17 }}>Route-specific intercity fares</h2>
+        <p style={{ margin: '0 0 16px', color: 'var(--text-muted)', fontSize: 12 }}>
+          Configure a fare for a specific destination and vehicle category. Route tariffs override generic category tariffs.
+        </p>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+          <label style={{ fontSize: 12, fontWeight: 600 }}>
+            Departure
+            <input value={routeDraft.departureCity} onChange={(event) => setRouteDraft(current => ({ ...current, departureCity: event.target.value }))} style={{ display: 'block', width: '100%', marginTop: 5, padding: 9, borderRadius: 8, border: '1px solid var(--border-light)' }} />
+          </label>
+          <label style={{ fontSize: 12, fontWeight: 600 }}>
+            Destination
+            <select value={routeDraft.destinationCity} onChange={(event) => setRouteDraft(current => ({ ...current, destinationCity: event.target.value }))} style={{ display: 'block', width: '100%', marginTop: 5, padding: 9, borderRadius: 8, border: '1px solid var(--border-light)' }}>
+              <option value="">Select destination</option>
+              {places.map(place => <option key={place._id} value={place.label || place.name}>{place.label || place.name}</option>)}
+            </select>
+          </label>
+          <label style={{ fontSize: 12, fontWeight: 600 }}>
+            Vehicle category
+            <select value={routeDraft.vehicleType} onChange={(event) => setRouteDraft(current => ({ ...current, vehicleType: event.target.value }))} style={{ display: 'block', width: '100%', marginTop: 5, padding: 9, borderRadius: 8, border: '1px solid var(--border-light)' }}>
+              <option value="">Select category</option>
+              {vehicles
+                .filter(vehicle => vehicle.serviceType === 'both' || vehicle.serviceType === 'intercity')
+                .map(vehicle => <option key={vehicle.vehicleType} value={vehicle.vehicleType}>{vehicle.label || vehicle.vehicleType}</option>)}
+            </select>
+          </label>
+          {[
+            ['baseFare', 'Base fare'],
+            ['perKmRate', 'Per km rate'],
+            ['perMinuteRate', 'Per minute rate'],
+            ['minimumFare', 'Minimum fare'],
+            ['maximumFare', 'Maximum fare']
+          ].map(([field, label]) => (
+            <label key={field} style={{ fontSize: 12, fontWeight: 600 }}>
+              {label}
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={routeDraft[field] ?? ''}
+                onChange={(event) => setRouteDraft(current => ({
+                  ...current,
+                  [field]: event.target.value
+                }))}
+                style={{ display: 'block', width: '100%', marginTop: 5, padding: 9, borderRadius: 8, border: '1px solid var(--border-light)' }}
+              />
+            </label>
+          ))}
+        </div>
+        <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
+          <button type="button" className="btn btn-primary" onClick={handleSaveRouteTariff} disabled={saving}>
+            <FaSave /> {routeConfigId ? 'Update route tariff' : 'Save route tariff'}
+          </button>
+          {routeConfigId && (
+            <button type="button" className="btn btn-ghost" onClick={() => {
+              setRouteConfigId(null);
+              setRouteDraft(createRouteTariffDraft());
+            }}>
+              Cancel edit
+            </button>
+          )}
+        </div>
+
+        {routeConfigs.length > 0 && (
+          <div style={{ display: 'grid', gap: 8, marginTop: 16 }}>
+            {routeConfigs.map(config => (
+              <div key={config._id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '10px 12px', border: '1px solid var(--border-light)', borderRadius: 10 }}>
+                <div>
+                  <strong>{config.departureCity} → {config.destinationCity}</strong>
+                  <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>
+                    {config.vehicleType} · Base {config.baseFare} · KM {config.perKmRate} · Minute {config.perMinuteRate} · Max {config.maximumFare == null ? 'No cap' : config.maximumFare}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => handleEditRouteTariff(config)}><FaEdit /> Edit</button>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => handleDeleteRouteTariff(config)}><FaTrash /> Delete</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+      )}
 
       {/* Surge Multiplier Toggle */}
       <div className="admin-animate-in-delay-1" style={{
@@ -407,7 +606,7 @@ const AdminTariffs = () => {
               { field: 'priceKm', label: t('admin.perKmRate') || 'Per KM Rate (ETB/km)', min: 2, max: 100, step: 1 },
               { field: 'perMinuteRate', label: 'Per Minute Rate (ETB/min)', min: 0, max: 50, step: 1 },
               { field: 'minimumFare', label: 'Minimum Fare (ETB)', min: 0, max: 1000, step: 5 },
-              { field: 'maximumFare', label: 'Maximum Fare (ETB)', min: 0, max: 1000, step: 5 },
+              { field: 'maximumFare', label: 'Maximum Fare (ETB, blank for no cap)', min: 0, step: 5 },
             ].map(({ field, label, min, max, step }) => (
               <div key={field} style={{ marginBottom: 14 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
@@ -417,19 +616,22 @@ const AdminTariffs = () => {
                   </span>
                 </div>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <input
-                    type="range"
-                    min={min} max={max} step={step}
-                    value={vehicle[field]}
-                    onChange={e => handleChange(key, field, e.target.value)}
-                    style={{ flex: 1 }}
-                  />
+                  {field !== 'maximumFare' && (
+                    <input
+                      type="range"
+                      min={min} max={max} step={step}
+                      value={vehicle[field]}
+                      onChange={e => handleChange(key, field, e.target.value)}
+                      style={{ flex: 1 }}
+                    />
+                  )}
                   <input
                     type="number"
-                    min={min} max={max} step={step}
-                    value={vehicle[field]}
+                    min={min} step={step}
+                    value={vehicle[field] ?? ''}
                     onChange={e => handleChange(key, field, e.target.value)}
-                    style={{ width: 60, padding: '4px 6px', borderRadius: 6, border: '1px solid var(--border-light)', fontSize: 12 }}
+                    placeholder={field === 'maximumFare' ? 'No cap' : undefined}
+                    style={{ width: field === 'maximumFare' ? 100 : 60, padding: '4px 6px', borderRadius: 6, border: '1px solid var(--border-light)', fontSize: 12 }}
                   />
                 </div>
               </div>

@@ -128,8 +128,16 @@ const getPricingContext = async (coordinates) => {
   return { zoneId: zone._id, configs, vehicleCategories };
 };
 
-const selectPricingConfig = (configs, rideType, vehicleType) => {
+const normalizeRouteCity = (value) => String(value || '')
+  .trim()
+  .toLowerCase()
+  .replace(/[^a-z0-9\s]/g, '')
+  .replace(/\s+/g, ' ');
+
+const selectPricingConfig = (configs, rideType, vehicleType, departureCity = null, destinationCity = null) => {
   const normalizedRideType = normalizeRideType(rideType);
+  const routeDeparture = normalizeRouteCity(departureCity);
+  const routeDestination = normalizeRouteCity(destinationCity);
   const matches = configs.filter((config) => {
     const configRideType = config.rideType || 'all';
     return (configRideType === normalizedRideType || configRideType === 'all')
@@ -139,7 +147,15 @@ const selectPricingConfig = (configs, rideType, vehicleType) => {
   matches.sort((left, right) => {
     const specificity = (config) =>
       (config.vehicleType === vehicleType ? 2 : 0)
-      + ((config.rideType || 'all') === normalizedRideType ? 1 : 0);
+      + ((config.rideType || 'all') === normalizedRideType ? 1 : 0)
+      + (
+        routeDeparture
+        && routeDestination
+        && normalizeRouteCity(config.departureCity) === routeDeparture
+        && normalizeRouteCity(config.destinationCity) === routeDestination
+          ? 4
+          : 0
+      );
     return specificity(right) - specificity(left)
       || new Date(right.effectiveFrom || 0) - new Date(left.effectiveFrom || 0);
   });

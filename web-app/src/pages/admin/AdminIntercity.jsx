@@ -6,7 +6,7 @@ import {
 import { adminAPI, ridesAPI, vehiclesAPI } from '../../services/api';
 import Modal from '../../components/common/Modal';
 import {
-  buildIntercityTariffPayload,
+  findSavedIntercityTariff,
   formatSeatLayout,
   getExistingVehicleSetup,
   isIntercitySetupReady,
@@ -68,11 +68,11 @@ const createEmptyFleetVehicle = () => ({
 
 const createEmptyTariff = () => ({
   zoneId: '',
-  baseFare: 150,
-  perKmRate: 20,
-  perMinuteRate: 3,
-  minimumFare: 100,
-  maximumFare: 1000
+  baseFare: '',
+  perKmRate: '',
+  perMinuteRate: '',
+  minimumFare: '',
+  maximumFare: null
 });
 
 const AdminIntercity = () => {
@@ -210,21 +210,38 @@ const AdminIntercity = () => {
     if (setupStep !== 4 || !categoryForm.name) return;
     const zoneId = tariffForm.zoneId || zones[0]?._id || '';
     if (!zoneId) return;
-    const savedConfig = pricingConfigs.find(config => (
-      String(config.zone?._id || config.zone) === String(zoneId)
-      && config.vehicleType === categoryForm.name
-      && config.rideType === 'intercity'
-    ));
-    setTariffForm(current => ({
-      ...current,
+    const savedConfig = findSavedIntercityTariff(
+      pricingConfigs,
       zoneId,
-      baseFare: savedConfig?.baseFare ?? current.baseFare,
-      perKmRate: savedConfig?.perKmRate ?? current.perKmRate,
-      perMinuteRate: savedConfig?.perMinuteRate ?? current.perMinuteRate,
-      minimumFare: savedConfig?.minimumFare ?? current.minimumFare,
-      maximumFare: savedConfig?.maximumFare ?? 1000
-    }));
-  }, [setupStep, categoryForm.name, tariffForm.zoneId, zones, pricingConfigs]);
+      categoryForm.name,
+      trip.departureCity,
+      trip.destinationCity
+    );
+    setTariffForm({
+      zoneId,
+      baseFare: savedConfig?.baseFare ?? '',
+      perKmRate: savedConfig?.perKmRate ?? '',
+      perMinuteRate: savedConfig?.perMinuteRate ?? '',
+      minimumFare: savedConfig?.minimumFare ?? '',
+      maximumFare: savedConfig?.maximumFare ?? null
+    });
+  }, [
+    setupStep,
+    categoryForm.name,
+    tariffForm.zoneId,
+    trip.departureCity,
+    trip.destinationCity,
+    zones,
+    pricingConfigs
+  ]);
+
+  const savedTariffConfig = findSavedIntercityTariff(
+    pricingConfigs,
+    tariffForm.zoneId,
+    categoryForm.name,
+    trip.departureCity,
+    trip.destinationCity
+  );
 
   const saveTrip = async (event) => {
     event.preventDefault();
@@ -602,52 +619,6 @@ const AdminIntercity = () => {
     }
   };
 
-  const saveTariffSetup = async () => {
-    if (!tariffForm.zoneId || !categoryForm.name) {
-      setFormError('Select a service zone and vehicle category.');
-      return;
-    }
-    setSetupSaving(true);
-    setFormError('');
-    try {
-      const payload = buildIntercityTariffPayload({
-        ...tariffForm,
-        vehicleType: categoryForm.name
-      });
-      const existingConfig = pricingConfigs.find(config => (
-        String(config.zone?._id || config.zone) === String(tariffForm.zoneId)
-        && config.vehicleType === categoryForm.name
-        && config.rideType === 'intercity'
-      ));
-      const response = existingConfig
-        ? await adminAPI.updatePricingConfig(existingConfig._id, payload)
-        : await adminAPI.createPricingConfig(payload);
-      const savedConfig = response.data?.config;
-      if (savedConfig) {
-        setPricingConfigs(current => existingConfig
-          ? current.map(item => item._id === savedConfig._id ? savedConfig : item)
-          : [savedConfig, ...current]);
-        setTariffForm(current => ({
-          ...current,
-          zoneId: savedConfig.zone?._id || savedConfig.zone || current.zoneId,
-          baseFare: savedConfig.baseFare,
-          perKmRate: savedConfig.perKmRate,
-          perMinuteRate: savedConfig.perMinuteRate,
-          minimumFare: savedConfig.minimumFare,
-          maximumFare: savedConfig.maximumFare ?? 1000
-        }));
-      }
-      setFareQuote(null);
-      setFareQuoteError('');
-      setFareQuoteRefreshKey(current => current + 1);
-      setSetupStep(5);
-    } catch (err) {
-      setFormError(err.response?.data?.error || 'Failed to save intercity tariff');
-    } finally {
-      setSetupSaving(false);
-    }
-  };
-
   const continueSetupStep = () => {
     setFormError('');
     if (setupStep === 0) {
@@ -680,11 +651,13 @@ const AdminIntercity = () => {
       return;
     }
     if (setupStep === 4) {
-      const savedConfig = pricingConfigs.find(config => (
-        String(config.zone?._id || config.zone) === String(tariffForm.zoneId)
-        && config.vehicleType === categoryForm.name
-        && config.rideType === 'intercity'
-      ));
+      const savedConfig = findSavedIntercityTariff(
+        pricingConfigs,
+        tariffForm.zoneId,
+        categoryForm.name,
+        trip.departureCity,
+        trip.destinationCity
+      );
       if (!savedConfig) {
         setFormError('Save the tariff before continuing.');
         return;
@@ -1132,10 +1105,22 @@ const AdminIntercity = () => {
           {setupStep === 4 && (
             <section className="intercity-form-section">
               <h4>5. Intercity tariff</h4>
+              {savedTariffConfig ? (
+                <div className="intercity-wizard-summary">
+                  Saved intercity tariff loaded for {categoryForm.name} in {zones.find(zone => String(zone._id) === String(tariffForm.zoneId))?.name || 'the selected zone'}.
+                  {savedTariffConfig.departureCity && savedTariffConfig.destinationCity
+                    ? ` Route: ${savedTariffConfig.departureCity} → ${savedTariffConfig.destinationCity}.`
+                    : ' Generic category tariff.'}
+                </div>
+              ) : (
+                <div className="intercity-form-error">
+                  No saved intercity tariff was found for this route/category and zone. Configure it on the Tariffs page.
+                </div>
+              )}
               <div className="intercity-form-grid">
                 <label className="intercity-field intercity-field-full">
                   Service zone
-                  <select value={tariffForm.zoneId} onChange={e => setTariffForm(current => ({ ...current, zoneId: e.target.value }))}>
+                  <select disabled value={tariffForm.zoneId}>
                     <option value="">Select zone</option>
                     {zones.map(zone => <option key={zone._id} value={zone._id}>{zone.name || zone.label}</option>)}
                   </select>
@@ -1143,18 +1128,16 @@ const AdminIntercity = () => {
                 {['baseFare', 'perKmRate', 'perMinuteRate', 'minimumFare'].map(field => (
                   <label className="intercity-field" key={field}>
                     {field === 'baseFare' ? 'Base fare' : field === 'perKmRate' ? 'Per km rate' : field === 'perMinuteRate' ? 'Per minute rate' : 'Minimum fare'}
-                    <input type="number" min="0" step="0.01" value={tariffForm[field]} onChange={e => setTariffForm(current => ({ ...current, [field]: Number(e.target.value) }))} />
+                    <input type="number" min="0" step="0.01" value={tariffForm[field]} disabled />
                   </label>
                 ))}
                 <label className="intercity-field">
                   Maximum fare cap
-                  <input type="number" value={tariffForm.maximumFare} disabled />
-                  <small>All scheduled intercity fares are capped at 1,000 ETB.</small>
+                  <input type="number" value={tariffForm.maximumFare == null ? '' : tariffForm.maximumFare} disabled />
+                  <small>{tariffForm.maximumFare == null ? 'No maximum fare cap.' : `Maximum fare: ${tariffForm.maximumFare} ETB.`}</small>
                 </label>
               </div>
-              <button type="button" className="btn btn-primary" onClick={saveTariffSetup} disabled={setupSaving}>
-                {setupSaving ? 'Saving…' : 'Save tariff and continue'}
-              </button>
+              <a className="btn btn-ghost" href="/admin/tariffs">Open Tariffs page</a>
             </section>
           )}
 
@@ -1191,7 +1174,9 @@ const AdminIntercity = () => {
                     time {fareQuote.farePricing.fareBreakdown.timeFare} ETB
                   </span>
                   <span>
-                    Maximum fare cap: {fareQuote.farePricing.fareBreakdown.maximumFare ?? 1000} ETB
+                    Maximum fare cap: {fareQuote.farePricing.fareBreakdown.maximumFare == null
+                      ? 'No cap'
+                      : `${fareQuote.farePricing.fareBreakdown.maximumFare} ETB`}
                   </span>
                   <small>
                     {fareQuote.pricingConfigured

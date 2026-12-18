@@ -104,7 +104,6 @@ const vehicleCategorySchema = new mongoose.Schema({
   }
 });
 
-vehicleCategorySchema.index({ name: 1 });
 vehicleCategorySchema.index({ isActive: 1 });
 vehicleCategorySchema.index({ sortOrder: 1 });
 

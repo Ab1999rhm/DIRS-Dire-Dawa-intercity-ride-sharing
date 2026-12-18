@@ -18,6 +18,22 @@ const pricingConfigSchema = new mongoose.Schema({
     enum: ['intra_city', 'intercity', 'all'],
     default: 'all'
   },
+  departureCity: {
+    type: String,
+    trim: true,
+    default: null
+  },
+  destinationCity: {
+    type: String,
+    trim: true,
+    default: null
+  },
+  routeKey: {
+    type: String,
+    trim: true,
+    lowercase: true,
+    default: undefined
+  },
   baseFare: {
     type: Number,
     required: true,
@@ -123,6 +139,13 @@ const pricingConfigSchema = new mongoose.Schema({
 pricingConfigSchema.index({ zoneId: 1, vehicleType: 1, rideType: 1, isActive: 1 });
 pricingConfigSchema.index({ isActive: 1 });
 pricingConfigSchema.index({ effectiveFrom: 1, effectiveUntil: 1 });
+pricingConfigSchema.index(
+  { zoneId: 1, vehicleType: 1, rideType: 1, routeKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { routeKey: { $type: 'string' } }
+  }
+);
 
 pricingConfigSchema.pre('validate', function (next) {
   if (this.maximumFare != null && this.maximumFare < this.minimumFare) {

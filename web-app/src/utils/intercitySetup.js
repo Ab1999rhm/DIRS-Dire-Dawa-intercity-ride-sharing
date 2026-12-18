@@ -46,7 +46,9 @@ export const buildIntercityTariffPayload = ({
   perKmRate,
   perMinuteRate,
   minimumFare,
-  maximumFare = 1000
+  maximumFare = null,
+  departureCity,
+  destinationCity
 }) => ({
   vehicleType,
   rideType: 'intercity',
@@ -55,9 +57,66 @@ export const buildIntercityTariffPayload = ({
   perKmRate: Number(perKmRate),
   perMinuteRate: Number(perMinuteRate),
   minimumFare: Number(minimumFare),
-  maximumFare: Math.min(Number(maximumFare) || 1000, 1000),
+  maximumFare: maximumFare === '' || maximumFare == null
+    ? null
+    : Number(maximumFare),
+  ...(departureCity ? { departureCity } : {}),
+  ...(destinationCity ? { destinationCity } : {}),
   surgePricing: { enabled: false, multiplier: 1 }
 });
+
+const normalizeRouteCity = (value) => String(value || '')
+  .trim()
+  .toLowerCase()
+  .replace(/[^a-z0-9\s]/g, '')
+  .replace(/\s+/g, ' ');
+
+export const findSavedRouteIntercityTariff = (
+  configs,
+  zoneId,
+  vehicleType,
+  departureCity,
+  destinationCity
+) => {
+  const departure = normalizeRouteCity(departureCity);
+  const destination = normalizeRouteCity(destinationCity);
+  if (!departure || !destination) return null;
+  const configZoneId = config => String(
+    config?.zoneId?._id || config?.zoneId || config?.zone?._id || config?.zone || ''
+  );
+  return configs.find(config => (
+    configZoneId(config) === String(zoneId)
+    && config.vehicleType === vehicleType
+    && config.rideType === 'intercity'
+    && normalizeRouteCity(config.departureCity) === departure
+    && normalizeRouteCity(config.destinationCity) === destination
+  )) || null;
+};
+
+export const findSavedIntercityTariff = (
+  configs,
+  zoneId,
+  vehicleType,
+  departureCity,
+  destinationCity
+) => (
+  findSavedRouteIntercityTariff(
+    configs,
+    zoneId,
+    vehicleType,
+    departureCity,
+    destinationCity
+  )
+  || configs.find(config => (
+    String(
+      config?.zoneId?._id || config?.zoneId || config?.zone?._id || config?.zone || ''
+    ) === String(zoneId)
+    && config.vehicleType === vehicleType
+    && config.rideType === 'intercity'
+    && !config.departureCity
+    && !config.destinationCity
+  )) || null
+);
 
 export const isIntercitySetupReady = ({
   destinationCity,

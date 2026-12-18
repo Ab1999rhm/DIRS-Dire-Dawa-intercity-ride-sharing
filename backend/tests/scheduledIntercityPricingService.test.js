@@ -67,7 +67,9 @@ describe('scheduled intercity pricing', () => {
     expect(pricingService.selectPricingConfig).toHaveBeenCalledWith(
       [pricingConfig],
       'intercity',
-      'vip_bus'
+      'vip_bus',
+      'Dire Dawa',
+      'Harar'
     );
     expect(pricingService.calculateFare).toHaveBeenCalledWith(
       'intercity',

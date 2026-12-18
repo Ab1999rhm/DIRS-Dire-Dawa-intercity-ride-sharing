@@ -103,7 +103,6 @@ ticketSchema.index({ assignedTo: 1, status: 1 });
 ticketSchema.index({ status: 1 });
 ticketSchema.index({ category: 1 });
 ticketSchema.index({ priority: 1 });
-ticketSchema.index({ ticketNumber: 1 });
 
 ticketSchema.pre('save', function (next) {
   this.updatedAt = Date.now();
