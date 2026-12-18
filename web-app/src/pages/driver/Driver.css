@@ -2981,6 +2981,7 @@
   font-size: 15px;
   font-weight: 700;
   line-height: 1.3;
+  white-space: nowrap;
 }
 
 .driver-vehicle-list-meta {
@@ -2994,12 +2995,14 @@
   display: inline-flex;
   align-items: center;
   width: fit-content;
+  max-width: 100%;
   margin-top: 3px;
   padding: 4px 9px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 700;
   line-height: 1.3;
+  white-space: nowrap;
 }
 
 .driver-vehicle-list-status.is-approved,
@@ -3105,6 +3108,9 @@
   letter-spacing: -0.25px;
   line-height: 1.3;
   overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .vehicle-detail-meta {
@@ -3113,6 +3119,9 @@
   font-size: 12px;
   line-height: 1.5;
   text-transform: capitalize;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .vehicle-detail-meta span {
@@ -3210,6 +3219,7 @@
 
   .vehicle-detail-status {
     margin-left: 61px;
+    flex: 0 0 auto;
   }
 
   .driver-vehicle-detail-card .vehicle-info-grid {
