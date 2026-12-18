@@ -425,6 +425,69 @@
   gap: 18px;
 }
 
+.intercity-wizard-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 16px;
+  padding: 18px;
+  border: 1px solid rgba(37, 99, 235, 0.18);
+  border-radius: 14px;
+  background:
+    radial-gradient(circle at 100% 0, rgba(37, 99, 235, 0.16), transparent 42%),
+    linear-gradient(135deg, #eff6ff, #f8fafc);
+  color: var(--text);
+}
+
+.intercity-wizard-eyebrow {
+  display: block;
+  margin-bottom: 4px;
+  color: #2563eb;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.intercity-wizard-header h3 {
+  margin: 0;
+  color: #15324b;
+  font-size: 20px;
+}
+
+.intercity-wizard-header p {
+  margin: 5px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.intercity-wizard-count {
+  align-self: start;
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: #fff;
+  color: #1d4ed8;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+}
+
+.intercity-wizard-progress {
+  grid-column: 1 / -1;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #dbeafe;
+}
+
+.intercity-wizard-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #2563eb, #0f766e);
+  transition: width 0.25s ease;
+}
+
 .intercity-wizard-steps {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -462,9 +525,10 @@
 }
 
 .intercity-wizard-step.active {
-  border-color: rgba(37, 99, 235, 0.28);
-  background: rgba(219, 234, 254, 0.7);
+  border-color: rgba(37, 99, 235, 0.38);
+  background: #fff;
   color: #1d4ed8;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.12);
 }
 
 .intercity-wizard-step.complete {
@@ -478,10 +542,10 @@
 
 .intercity-wizard-summary,
 .intercity-wizard-review {
-  padding: 12px;
-  border: 1px solid var(--border-light);
-  border-radius: 10px;
-  background: var(--bg-secondary, #f8fafc);
+  padding: 14px;
+  border: 1px solid rgba(15, 118, 110, 0.18);
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(236, 253, 245, 0.7), #fff);
   color: var(--text);
   font-size: 13px;
 }
@@ -490,6 +554,13 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px 14px;
+}
+
+.intercity-wizard-review span {
+  padding: 9px 10px;
+  border: 1px solid var(--border-light);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.78);
 }
 
 .intercity-wizard-review span {
@@ -504,6 +575,19 @@
   margin: 0 -24px -24px;
   padding: 16px 24px 24px;
   background: var(--card);
+}
+
+.intercity-wizard .intercity-form-section {
+  padding: 16px;
+  border: 1px solid var(--border-light);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+}
+
+.intercity-wizard .intercity-form-section h4 {
+  color: #15324b;
+  font-size: 16px;
 }
 
 .intercity-seat-map {
@@ -613,6 +697,14 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
+  .intercity-wizard-header {
+    padding: 14px;
+  }
+
+  .intercity-wizard-header h3 {
+    font-size: 18px;
+  }
+
   .intercity-wizard-review {
     grid-template-columns: 1fr;
   }
@@ -621,6 +713,10 @@
     position: static;
     margin: 0;
     padding: 14px 0 0;
+  }
+
+  .intercity-wizard .intercity-form-section {
+    padding: 12px;
   }
 
   .intercity-field-full {
@@ -638,5 +734,22 @@
   .intercity-form-actions .btn {
     flex: 1;
     min-width: 0;
+  }
+
+  .intercity-wizard-actions {
+    position: static;
+    margin: 0;
+    padding: 14px 0 0;
+  }
+}
+
+@media (max-width: 390px) {
+  .intercity-wizard-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .intercity-wizard-count {
+    grid-column: 1 / -1;
+    justify-self: start;
   }
 }

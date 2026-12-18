@@ -398,13 +398,13 @@ const AdminIntercity = () => {
   };
 
   const setupSteps = [
-    { label: 'Destination', icon: <FaMapMarkerAlt /> },
-    { label: 'Vehicle category', icon: <FaBus /> },
-    { label: 'Vehicle & driver', icon: <FaCarSide /> },
-    { label: 'Seat map', icon: <FaChair /> },
-    { label: 'Tariff', icon: <FaMoneyBillWave /> },
-    { label: 'Schedule', icon: <FaCalendarAlt /> },
-    { label: 'Review', icon: <FaCheckCircle /> }
+    { label: 'Destination', icon: <FaMapMarkerAlt />, description: 'Choose the exact passenger-facing destination.' },
+    { label: 'Vehicle category', icon: <FaBus />, description: 'Configure the category used by the vehicle and tariff.' },
+    { label: 'Vehicle & driver', icon: <FaCarSide />, description: 'Select an active fleet vehicle and approved driver.' },
+    { label: 'Seat map', icon: <FaChair />, description: 'Use automatic numbering or set a custom seat map.' },
+    { label: 'Tariff', icon: <FaMoneyBillWave />, description: 'Save the intercity tariff for this category and zone.' },
+    { label: 'Schedule', icon: <FaCalendarAlt />, description: 'Set departure, arrival, hold time, and baggage policy.' },
+    { label: 'Review', icon: <FaCheckCircle />, description: 'Confirm readiness and schedule the trip.' }
   ];
 
   const selectedSetupVehicle = vehicles.find(item => String(item._id) === String(trip.vehicle));
@@ -841,6 +841,19 @@ const AdminIntercity = () => {
         size="lg"
       >
         <form className="intercity-form intercity-wizard" onSubmit={saveTrip}>
+          <div className="intercity-wizard-header">
+            <div>
+              <span className="intercity-wizard-eyebrow">INTERCITY SETUP</span>
+              <h3>{setupSteps[setupStep].label}</h3>
+              <p>{setupSteps[setupStep].description}</p>
+            </div>
+            <span className="intercity-wizard-count">
+              Step {setupStep + 1} of {setupSteps.length}
+            </span>
+            <div className="intercity-wizard-progress" aria-hidden="true">
+              <span style={{ width: `${((setupStep + 1) / setupSteps.length) * 100}%` }} />
+            </div>
+          </div>
           <div className="intercity-wizard-steps" aria-label="Intercity setup steps">
             {setupSteps.map((step, index) => (
               <button
