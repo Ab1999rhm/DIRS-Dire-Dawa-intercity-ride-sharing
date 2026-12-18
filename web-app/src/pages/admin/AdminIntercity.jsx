@@ -251,7 +251,8 @@ const AdminIntercity = () => {
       const tariffOnlyTrip = {
         ...trip,
         fareOverrideEnabled: false,
-        farePerSeat: fareQuote?.farePerSeat ?? trip.farePerSeat
+        farePerSeat: fareQuote?.farePerSeat ?? trip.farePerSeat,
+        farePricingSnapshot: fareQuote?.farePricing
       };
       if (editingTrip) {
         await ridesAPI.updateIntercityTrip(editingTrip._id, tariffOnlyTrip);

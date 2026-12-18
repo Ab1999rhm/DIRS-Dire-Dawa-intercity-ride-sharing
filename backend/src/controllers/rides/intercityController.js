@@ -141,7 +141,7 @@ exports.createScheduledTrip = asyncHandler(async (req, res) => {
   const {
     vehicle, driver, departureCity = 'Dire Dawa', destinationCity,
     departureTerminal, destinationTerminal, departureDate, departureTime,
-    estimatedArrivalTime, farePerSeat, fareOverrideEnabled = false, baggagePolicy,
+    estimatedArrivalTime, farePerSeat, fareOverrideEnabled = false, farePricingSnapshot, baggagePolicy,
     holdDurationMinutes = 60
   } = req.body;
 
@@ -168,15 +168,27 @@ exports.createScheduledTrip = asyncHandler(async (req, res) => {
   if (vehicleDoc.capacity > Number(category.capacity.passengers)) {
     return res.status(400).json({ error: `Vehicle capacity cannot exceed ${category.capacity.passengers} seats for this category` });
   }
-  const fare = await calculateScheduledIntercityFare({
-    departureCity,
-    destinationCity,
-    departureTime: departure,
-    estimatedArrivalTime,
-    vehicleType: vehicleDoc.vehicleType,
-    fareOverrideEnabled,
-    farePerSeat
-  });
+  const snapshotFare = Number(farePerSeat);
+  const canSnapshotTariff = fareOverrideEnabled !== true
+    && fareOverrideEnabled !== 'true'
+    && farePricingSnapshot?.source === 'tariff'
+    && Number.isFinite(snapshotFare)
+    && snapshotFare > 0
+    && Number(farePricingSnapshot.calculatedFarePerSeat) === snapshotFare;
+  const fare = canSnapshotTariff
+    ? {
+      farePerSeat: snapshotFare,
+      farePricing: farePricingSnapshot
+    }
+    : await calculateScheduledIntercityFare({
+      departureCity,
+      destinationCity,
+      departureTime: departure,
+      estimatedArrivalTime,
+      vehicleType: vehicleDoc.vehicleType,
+      fareOverrideEnabled,
+      farePerSeat
+    });
 
   let tripDriver = driver || null;
   if (!tripDriver && vehicleDoc.driver) {
@@ -586,15 +598,24 @@ exports.updateScheduledTrip = asyncHandler(async (req, res) => {
   const fareOverrideEnabled = Object.prototype.hasOwnProperty.call(req.body, 'fareOverrideEnabled')
     ? req.body.fareOverrideEnabled === true || req.body.fareOverrideEnabled === 'true'
     : trip.farePricing?.source !== 'tariff';
-  const fare = await calculateScheduledIntercityFare({
-    departureCity: trip.departureCity,
-    destinationCity: trip.destinationCity,
-    departureTime: trip.departureTime,
-    estimatedArrivalTime: trip.estimatedArrivalTime,
-    vehicleType: vehicleDoc.vehicleType,
-    fareOverrideEnabled,
-    farePerSeat: req.body.farePerSeat ?? trip.farePerSeat
-  });
+  const snapshotFare = Number(req.body.farePerSeat ?? trip.farePerSeat);
+  const farePricingSnapshot = req.body.farePricingSnapshot;
+  const canSnapshotTariff = !fareOverrideEnabled
+    && farePricingSnapshot?.source === 'tariff'
+    && Number.isFinite(snapshotFare)
+    && snapshotFare > 0
+    && Number(farePricingSnapshot.calculatedFarePerSeat) === snapshotFare;
+  const fare = canSnapshotTariff
+    ? { farePerSeat: snapshotFare, farePricing: farePricingSnapshot }
+    : await calculateScheduledIntercityFare({
+      departureCity: trip.departureCity,
+      destinationCity: trip.destinationCity,
+      departureTime: trip.departureTime,
+      estimatedArrivalTime: trip.estimatedArrivalTime,
+      vehicleType: vehicleDoc.vehicleType,
+      fareOverrideEnabled,
+      farePerSeat: req.body.farePerSeat ?? trip.farePerSeat
+    });
   const proposedEndTime = getProposedTripEndTime({
     departureTime: trip.departureTime,
     estimatedArrivalTime: trip.estimatedArrivalTime,
