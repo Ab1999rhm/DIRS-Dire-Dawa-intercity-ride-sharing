@@ -118,6 +118,12 @@
   color: #86d5cd;
 }
 
+@media (max-width: 767px) {
+  .sidebar-open .global-preferences {
+    z-index: 498;
+  }
+}
+
 @media (max-width: 480px) {
   .global-preferences {
     min-height: 48px;
