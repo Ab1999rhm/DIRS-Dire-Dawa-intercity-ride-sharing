@@ -406,10 +406,16 @@
   }
 }
 
+@media (max-width: 767px) {
+  .admin-intercity-page {
+    padding-top: 82px;
+  }
+}
+
 @media (max-width: 640px) {
   .admin-intercity-page {
     width: calc(100% - 24px);
-    padding-top: 20px;
+    padding-top: 82px;
   }
 
   .intercity-page-actions {
