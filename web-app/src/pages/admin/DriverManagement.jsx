@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   FaCar, FaUserCheck, FaFileAlt, FaStar, FaMoneyBillWave,
   FaSearch, FaEye, FaCheckCircle, FaTimesCircle, FaClock,
@@ -189,6 +189,8 @@ const DriverManagement = () => {
   const [seatLayoutDrafts, setSeatLayoutDrafts] = useState({});
   const [approvalDataErrors, setApprovalDataErrors] = useState({});
   const [tabNotificationCounts, setTabNotificationCounts] = useState({});
+  const [documentReviewInFlight, setDocumentReviewInFlight] = useState(null);
+  const documentReviewInFlightRef = useRef(null);
 
   useEffect(() => {
     let active = true;
@@ -447,6 +449,8 @@ const DriverManagement = () => {
     }
   };
   const handleReviewDriverDocument = async (id, docType, status) => {
+    const reviewKey = `${id}:${docType}`;
+    if (documentReviewInFlightRef.current === reviewKey) return;
     let reason = '';
     if (status === 'rejected') {
       reason = window.prompt('Reason for rejecting this document:', 'Document could not be verified');
@@ -457,6 +461,8 @@ const DriverManagement = () => {
       }
     }
     try {
+      documentReviewInFlightRef.current = reviewKey;
+      setDocumentReviewInFlight(reviewKey);
       const response = await adminAPI.reviewDriverDocument(id, docType, status, reason);
       const updatedDocuments = response.data?.driver?.documents;
       if (updatedDocuments) {
@@ -470,6 +476,9 @@ const DriverManagement = () => {
       toast.success(status === 'approved' ? 'Document approved' : 'Document rejected');
     } catch (error) {
       toast.error(error.response?.data?.error || 'Failed to review document');
+    } finally {
+      documentReviewInFlightRef.current = null;
+      setDocumentReviewInFlight(null);
     }
   };
   const handleReactivate = async (id) => {
@@ -548,7 +557,11 @@ const DriverManagement = () => {
   };
 
   const handleRequestResubmit = async (id, docType) => {
+    const reviewKey = `${id}:${docType}`;
+    if (documentReviewInFlightRef.current === reviewKey) return;
     try {
+      documentReviewInFlightRef.current = reviewKey;
+      setDocumentReviewInFlight(reviewKey);
       const response = await adminAPI.requestDocumentResubmit(id, docType);
       const updatedDocuments = response.data?.driver?.documents;
       if (updatedDocuments) {
@@ -563,6 +576,9 @@ const DriverManagement = () => {
     } catch (err) {
       console.error('Failed to request resubmit:', err);
       toast.error('Failed to request document resubmission');
+    } finally {
+      documentReviewInFlightRef.current = null;
+      setDocumentReviewInFlight(null);
     }
   };
 
@@ -1746,24 +1762,36 @@ const DriverManagement = () => {
                     )}
                     {doc.docType ? (
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        <button
-                          className="btn btn-sm"
-                          style={{ background: '#10b981', color: 'white', opacity: doc.url ? 1 : 0.55 }}
-                          disabled={!doc.url}
-                          onClick={() => handleReviewDriverDocument(selectedDriver._id, doc.docType, 'approved')}
-                        >Approve</button>
-                        <button
-                          className="btn btn-sm"
-                          style={{ background: '#ef4444', color: 'white', opacity: doc.url ? 1 : 0.55 }}
-                          disabled={!doc.url}
-                          onClick={() => handleReviewDriverDocument(selectedDriver._id, doc.docType, 'rejected')}
-                        >Reject</button>
-                        <button
-                          className="btn btn-sm"
-                          style={{ background: '#f59e0b15', color: '#d97706', opacity: doc.url ? 1 : 0.55 }}
-                          disabled={!doc.url}
-                          onClick={() => handleRequestResubmit(selectedDriver._id, doc.docType)}
-                        >Request Re-submit</button>
+                        {doc.status === 'approved' ? (
+                          <button
+                            className="btn btn-sm"
+                            style={{ background: '#10b981', color: 'white', cursor: 'default' }}
+                            disabled
+                          >
+                            <FaCheckCircle /> Approved
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              className="btn btn-sm"
+                              style={{ background: '#10b981', color: 'white', opacity: doc.url ? 1 : 0.55 }}
+                              disabled={!doc.url || documentReviewInFlight === `${selectedDriver._id}:${doc.docType}`}
+                              onClick={() => handleReviewDriverDocument(selectedDriver._id, doc.docType, 'approved')}
+                            >Approve</button>
+                            <button
+                              className="btn btn-sm"
+                              style={{ background: '#ef4444', color: 'white', opacity: doc.url ? 1 : 0.55 }}
+                              disabled={!doc.url || documentReviewInFlight === `${selectedDriver._id}:${doc.docType}`}
+                              onClick={() => handleReviewDriverDocument(selectedDriver._id, doc.docType, 'rejected')}
+                            >Reject</button>
+                            <button
+                              className="btn btn-sm"
+                              style={{ background: '#f59e0b15', color: '#d97706', opacity: doc.url ? 1 : 0.55 }}
+                              disabled={!doc.url || documentReviewInFlight === `${selectedDriver._id}:${doc.docType}`}
+                              onClick={() => handleRequestResubmit(selectedDriver._id, doc.docType)}
+                            >Request Re-submit</button>
+                          </>
+                        )}
                       </div>
                     ) : (
                       <div style={{ fontSize: 11, color: '#6b7280' }}>
