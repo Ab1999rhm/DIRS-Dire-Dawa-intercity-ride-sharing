@@ -107,9 +107,12 @@ class NotificationService {
   }
 
   async notifyTripCompleted(fare) {
+    const totalFare = typeof fare === 'object' && fare !== null
+      ? Number(fare.totalFare ?? fare.total)
+      : Number(fare);
     await this.showLocalNotification(
       'Trip Complete!',
-      `Trip completed. Fare: ${fare} ETB`,
+      `Trip completed. Fare: ${Number.isFinite(totalFare) ? totalFare : 'N/A'} ETB`,
       { tag: 'trip-completed', url: '/passenger/history' }
     );
   }

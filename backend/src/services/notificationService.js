@@ -109,6 +109,16 @@ const sendPushNotification = async (userId, title, body, data = {}, type = null)
   }
 };
 
+const formatTripFare = (fare) => {
+  if (typeof fare === 'number' && Number.isFinite(fare)) return fare;
+  if (typeof fare === 'string' && fare.trim()) return fare;
+  if (fare && typeof fare === 'object') {
+    const totalFare = Number(fare.totalFare ?? fare.total);
+    if (Number.isFinite(totalFare)) return totalFare;
+  }
+  return 'N/A';
+};
+
 const notifyRideUpdate = async (recipientId, type, rideData) => {
   const titles = {
     ride_request: 'New Ride Request',
@@ -133,7 +143,7 @@ const notifyRideUpdate = async (recipientId, type, rideData) => {
     ride_cancelled: `Ride has been cancelled`,
     driver_arriving: `Your driver is approaching the pickup location`,
     trip_started: 'Your trip has started',
-    trip_completed: `Trip completed. Fare: ${rideData.fare || 'N/A'} ETB`,
+    trip_completed: `Trip completed. Fare: ${formatTripFare(rideData.fare)} ETB`,
     payment_received: `Payment of ${rideData.amount || 'N/A'} ETB received`,
     payment_failed: 'Payment processing failed. Please try again.',
     rating_received: `You received a ${rideData.rating}-star rating`,
@@ -177,6 +187,7 @@ module.exports = {
   createNotification,
   sendPushNotification,
   notifyRideUpdate,
+  formatTripFare,
   getUnreadCount,
   markAsRead,
   markAllAsRead

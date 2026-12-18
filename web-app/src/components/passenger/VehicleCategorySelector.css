@@ -45,8 +45,9 @@
 
 .tier-name-row {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
 }
 
 .tier-name {
@@ -59,6 +60,7 @@
   font-size: 13px;
   font-weight: 800;
   color: #16a34a;
+  line-height: 1.2;
 }
 
 .tier-price-per-person {
@@ -77,4 +79,27 @@
   color: #9ca3af;
   margin: 0;
   line-height: 1.2;
+}
+
+@media (max-width: 480px) {
+  .tier-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tier-card {
+    min-width: 0;
+  }
+
+  .tier-name,
+  .tier-price,
+  .tier-sub,
+  .tier-desc {
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 340px) {
+  .tier-grid {
+    grid-template-columns: 1fr;
+  }
 }
