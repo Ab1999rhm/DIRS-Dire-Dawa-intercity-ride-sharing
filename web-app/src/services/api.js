@@ -2,6 +2,7 @@ import axios from 'axios';
 import offlineService from './offlineService';
 
 const API_URL = process.env.REACT_APP_API_URL || 'https://dirs-dire-dawa-intercity-ride-sharing.onrender.com/api';
+const REFRESH_TIMEOUT_MS = 15000;
 
 const api = axios.create({
   baseURL: API_URL,
@@ -26,11 +27,15 @@ api.interceptors.response.use(
     return response;
   },
   async (error) => {
-    if (error.response?.status === 401) {
+    if (error.response?.status === 401 && !error.config?._retry) {
       const refreshToken = localStorage.getItem('refreshToken');
       if (refreshToken) {
         try {
-          const res = await axios.post(`${API_URL}/auth/refresh-token`, { refreshToken });
+          const res = await axios.post(
+            `${API_URL}/auth/refresh-token`,
+            { refreshToken },
+            { timeout: REFRESH_TIMEOUT_MS }
+          );
           localStorage.setItem('accessToken', res.data.accessToken);
           localStorage.setItem('refreshToken', res.data.refreshToken);
           if (error.config && (!error.config.headers || typeof error.config.headers !== 'object')) {
@@ -38,6 +43,7 @@ api.interceptors.response.use(
           }
           if (error.config) {
             error.config.headers.Authorization = `Bearer ${res.data.accessToken}`;
+            error.config._retry = true;
             return api(error.config);
           }
         } catch {
