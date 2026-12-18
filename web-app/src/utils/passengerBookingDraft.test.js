@@ -72,4 +72,27 @@ describe('passenger booking drafts', () => {
       promoCode: ''
     })).toBeNull();
   });
+
+  it('migrates saved intra-city steps after removing the promo step and drops saved promo codes', () => {
+    const restored = parsePassengerBookingDraft(JSON.stringify({
+      version: 1,
+      rideType: 'intraCity',
+      bookingStep: 8,
+      promoCode: 'OLDPROMO'
+    }));
+
+    expect(restored.bookingStep).toBe(7);
+    expect(restored.promoCode).toBeUndefined();
+    expect(JSON.parse(serializePassengerBookingDraft({
+      pickup: 'Dire Dawa',
+      dropoff: 'Harar',
+      pickupCoords: null,
+      dropoffCoords: null,
+      bookingStep: 5,
+      selectedVehicleId: null,
+      selectedSeats: [],
+      scheduledTime: '',
+      promoCode: 'OLDPROMO'
+    }))).not.toHaveProperty('promoCode');
+  });
 });

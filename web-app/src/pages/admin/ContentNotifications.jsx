@@ -662,11 +662,6 @@ const ContentNotifications = () => {
     { key: 'push', icon: <FaBell />, label: 'Push', count: notifications.length },
     { key: 'announcements', icon: <FaBullhorn />, label: 'Announcements', count: announcements.length },
     { key: 'promotions', icon: <FaTag />, label: 'Promotions', count: promotions.length },
-    { key: 'email', icon: <FaEnvelope />, label: 'Email', count: emailCampaigns.length },
-    { key: 'sms', icon: <FaSms />, label: 'SMS', count: smsCampaigns.length },
-    { key: 'inapp', icon: <FaMobileAlt />, label: 'In-App', count: inAppContent.length },
-    { key: 'segments', icon: <FaLayerGroup />, label: 'Segments', count: segments.length },
-    { key: 'automation', icon: <FaRobot />, label: 'Automation', count: automationRules.length },
   ];
 
   const meta = TAB_META[activeTab];
@@ -701,7 +696,6 @@ const ContentNotifications = () => {
           { icon: <FaBell />, val: notifications.filter(n => n.status === 'sent').length || notifications.length, label: 'Push Notifications', color: '#3b82f6' },
           { icon: <FaBullhorn />, val: announcements.filter(a => a.status === 'active').length, label: 'Active Announcements', color: '#10b981' },
           { icon: <FaTag />, val: promotions.filter(p => p.status === 'active').length, label: 'Active Promos', color: '#f59e0b' },
-          { icon: <FaRobot />, val: automationRules.filter(r => r.isActive).length, label: 'Active Automations', color: '#7c3aed' },
         ].map((s, i) => (
           <div key={i} className="admin-stat-card" style={{ animationDelay: `${i * 0.1}s` }}>
             <div className="admin-stat-icon" style={{ background: `${s.color}12`, color: s.color }}>{s.icon}</div>

@@ -973,13 +973,7 @@ const SystemConfiguration = () => {
     { key: 'vehicles', icon: <FaCar />, label: 'Vehicle Categories', count: vehicleCategories.length },
     { key: 'platform', icon: <FaCreditCard />, label: 'Platform' },
     { key: 'notifications', icon: <FaBell />, label: 'Notifications' },
-    { key: 'security', icon: <FaShieldAlt />, label: 'Security' },
-    { key: 'features', icon: <FaFlag />, label: 'Features', count: featureFlags.length },
     { key: 'performance', icon: <FaTachometerAlt />, label: 'Performance' },
-    { key: 'localization', icon: <FaGlobe />, label: 'Localization' },
-    { key: 'audit', icon: <FaHistory />, label: 'Audit', count: auditLogs.length },
-    { key: 'api', icon: <FaKey />, label: 'API Keys', count: apiKeys.length },
-    { key: 'webhooks', icon: <FaLink />, label: 'Webhooks', count: webhooks.length },
   ];
 
   if (loading) {
@@ -1017,7 +1011,6 @@ const SystemConfiguration = () => {
           { icon: <FaMoneyBillWave />, val: tariffs.length, label: 'Tariff Zones', color: '#3b82f6' },
           { icon: <FaMap />, val: serviceAreas.length, label: 'Service Areas', color: '#10b981' },
           { icon: <FaCar />, val: vehicleCategories.length, label: 'Vehicle Types', color: '#f59e0b' },
-          { icon: <FaKey />, val: apiKeys.length, label: 'API Keys', color: '#7c3aed' },
         ].map((s, i) => (
           <div key={i} className="admin-stat-card" style={{ animationDelay: `${i * 0.1}s` }}>
             <div className="admin-stat-icon" style={{ background: `${s.color}12`, color: s.color }}>{s.icon}</div>

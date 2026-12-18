@@ -30,11 +30,11 @@ const getDriverApprovalError = async (driver) => {
     status: 'active'
   });
   const requiredDriverDocuments = [
-    driver.licensePhoto,
-    driver.nationalIdPhoto,
-    driver.documents?.librePhoto?.data,
-    driver.documents?.insurancePhoto?.data,
-    driver.documents?.policeClearancePhoto?.data
+    { data: driver.licensePhoto, status: driver.documents?.licensePhoto?.status },
+    { data: driver.nationalIdPhoto, status: driver.documents?.nationalIdPhoto?.status },
+    driver.documents?.librePhoto,
+    driver.documents?.insurancePhoto,
+    driver.documents?.policeClearancePhoto
   ];
   const approvedVehicle = vehicles.find((vehicle) => {
     const ownerIsVerified = vehicle.ownershipType !== 'third_party_owned'
@@ -61,7 +61,7 @@ const getDriverApprovalError = async (driver) => {
   }
 
   if (
-    requiredDriverDocuments.some(document => !document || document === 'pending')
+    requiredDriverDocuments.some(document => !document?.data || document.status !== 'approved')
     || !driver.licenseNumber
     || driver.licenseNumber.startsWith('PENDING-')
     || !driver.licenseExpiry
@@ -1281,6 +1281,64 @@ exports.getDriverDocuments = asyncHandler(async (req, res) => {
   });
 });
 
+const DRIVER_DOCUMENT_FIELDS = {
+  licensePhoto: driver => driver.licensePhoto,
+  nationalIdPhoto: driver => driver.nationalIdPhoto,
+  librePhoto: driver => driver.documents?.librePhoto?.data,
+  insurancePhoto: driver => driver.documents?.insurancePhoto?.data,
+  policeClearancePhoto: driver => driver.documents?.policeClearancePhoto?.data
+};
+
+exports.reviewDriverDocument = asyncHandler(async (req, res) => {
+  const { docType } = req.params;
+  const { status, reason } = req.body;
+  if (!Object.prototype.hasOwnProperty.call(DRIVER_DOCUMENT_FIELDS, docType)) {
+    return res.status(400).json({ error: 'Invalid driver document type.' });
+  }
+  if (!['approved', 'rejected'].includes(status)) {
+    return res.status(400).json({ error: 'Document status must be approved or rejected.' });
+  }
+  if (status === 'rejected' && !String(reason || '').trim()) {
+    return res.status(400).json({ error: 'A reason is required when rejecting a document.' });
+  }
+
+  const driver = await Driver.findById(req.params.driverId);
+  if (!driver) return res.status(404).json({ error: 'Driver not found.' });
+  if (!DRIVER_DOCUMENT_FIELDS[docType](driver)) {
+    return res.status(400).json({ error: 'This driver document has not been uploaded.' });
+  }
+
+  if (!driver.documents) driver.documents = {};
+  const previous = driver.documents[docType]?.toObject?.() || driver.documents[docType] || {};
+  driver.documents[docType] = {
+    ...previous,
+    data: DRIVER_DOCUMENT_FIELDS[docType](driver),
+    status,
+    updatedAt: new Date(),
+    reviewedAt: new Date(),
+    reviewedBy: req.user._id,
+    reviewNotes: status === 'rejected' ? String(reason).trim() : null
+  };
+  if (status === 'rejected') {
+    driver.verificationStatus = 'pending';
+    driver.verifiedAt = null;
+    driver.verifiedBy = null;
+    driver.rejectionReason = null;
+  }
+  await driver.save();
+
+  const documentLabel = docType.replace(/Photo$/, '').replace(/([A-Z])/g, ' $1').trim();
+  await createNotification(
+    driver.user,
+    'document_update',
+    status === 'approved' ? 'Document Approved' : 'Document Rejected',
+    status === 'approved'
+      ? `Your ${documentLabel} document has been approved.`
+      : `Your ${documentLabel} document was rejected. Reason: ${String(reason).trim()}`
+  );
+  res.json({ message: `Driver ${documentLabel} ${status}.`, driver });
+});
+
 exports.approveDriverDirect = asyncHandler(async (req, res) => {
   const driver = await Driver.findById(req.params.driverId);
   if (!driver) return res.status(404).json({ message: 'Driver not found' });
@@ -1413,16 +1471,37 @@ exports.requestDocumentResubmit = asyncHandler(async (req, res) => {
   const { docType } = req.body;
   const driver = await Driver.findById(req.params.driverId).populate('user');
   if (!driver) return res.status(404).json({ message: 'Driver not found' });
-  
-  // Mark document as needing resubmission
-  if (docType === 'license') driver.licenseStatus = 'resubmit_required';
-  if (docType === 'insurance') driver.insuranceStatus = 'resubmit_required';
-  if (docType === 'registration') driver.registrationStatus = 'resubmit_required';
-  
+
+  const normalizedDocType = ({
+    license: 'licensePhoto',
+    nationalId: 'nationalIdPhoto'
+  })[docType] || docType;
+  if (!Object.prototype.hasOwnProperty.call(DRIVER_DOCUMENT_FIELDS, normalizedDocType)) {
+    return res.status(400).json({ error: 'Invalid driver document type.' });
+  }
+  if (!DRIVER_DOCUMENT_FIELDS[normalizedDocType](driver)) {
+    return res.status(400).json({ error: 'This driver document has not been uploaded.' });
+  }
+  if (!driver.documents) driver.documents = {};
+  const previous = driver.documents[normalizedDocType]?.toObject?.() || driver.documents[normalizedDocType] || {};
+  driver.documents[normalizedDocType] = {
+    ...previous,
+    data: DRIVER_DOCUMENT_FIELDS[normalizedDocType](driver),
+    status: 'resubmit_required',
+    updatedAt: new Date(),
+    reviewedAt: new Date(),
+    reviewedBy: req.user._id,
+    reviewNotes: 'Please upload a replacement document.'
+  };
+  driver.verificationStatus = 'pending';
+  driver.verifiedAt = null;
+  driver.verifiedBy = null;
+  driver.rejectionReason = null;
   await driver.save();
-  
-  await createNotification(driver.user._id, 'document_update', 'Document Resubmission Required', `Please resubmit your ${docType} document.`);
-  
+
+  const documentLabel = normalizedDocType.replace(/Photo$/, '').replace(/([A-Z])/g, ' $1').trim();
+  await createNotification(driver.user._id, 'document_update', 'Document Resubmission Required', `Please resubmit your ${documentLabel} document.`);
+
   res.json({ message: 'Document resubmission requested', driver });
 });
 

@@ -1,5 +1,5 @@
-const DRAFT_VERSION = 1;
-const MAX_BOOKING_STEP = 8;
+const DRAFT_VERSION = 2;
+const MAX_BOOKING_STEP = 7;
 
 export const passengerBookingDraftKey = (userId) => (
   userId ? `dirs-passenger-booking-draft-${userId}` : null
@@ -20,16 +20,20 @@ export const parsePassengerBookingDraft = (serializedDraft, vehicleCategories = 
   } catch (_) {
     return null;
   }
-  if (!draft || draft.version !== DRAFT_VERSION) return null;
+  if (!draft || ![1, DRAFT_VERSION].includes(draft.version)) return null;
 
   const selectedVehicleId = typeof draft.selectedVehicleId === 'string'
     ? draft.selectedVehicleId
     : null;
   const selectedVehicle = vehicleCategories.find(vehicle => vehicle.id === selectedVehicleId) || null;
   const requestedStep = Number(draft.bookingStep);
-  const bookingStep = Number.isInteger(requestedStep)
-    ? Math.max(1, Math.min(MAX_BOOKING_STEP, requestedStep))
+  let bookingStep = Number.isInteger(requestedStep)
+    ? Math.max(1, Math.min(draft.version === 1 ? 8 : MAX_BOOKING_STEP, requestedStep))
     : 1;
+  const rideType = ['intraCity', 'intercity'].includes(draft.rideType) ? draft.rideType : 'intraCity';
+  if (draft.version === 1 && rideType !== 'intercity' && bookingStep >= 6) {
+    bookingStep -= 1;
+  }
   const passengersCount = Number(draft.passengersCount);
 
   return {
@@ -39,7 +43,7 @@ export const parsePassengerBookingDraft = (serializedDraft, vehicleCategories = 
     dropoffCoords: normalizeCoordinates(draft.dropoffCoords),
     pickupPlaceId: typeof draft.pickupPlaceId === 'string' ? draft.pickupPlaceId : null,
     dropoffPlaceId: typeof draft.dropoffPlaceId === 'string' ? draft.dropoffPlaceId : null,
-    rideType: ['intraCity', 'intercity'].includes(draft.rideType) ? draft.rideType : 'intraCity',
+    rideType,
     selectedVehicle,
     bookingStep: selectedVehicleId && !selectedVehicle ? Math.min(bookingStep, 2) : bookingStep,
     paymentMethod: typeof draft.paymentMethod === 'string' ? draft.paymentMethod : 'cash',
@@ -50,8 +54,7 @@ export const parsePassengerBookingDraft = (serializedDraft, vehicleCategories = 
       ? passengersCount
       : 1,
     scheduleEnabled: Boolean(draft.scheduleEnabled),
-    scheduledTime: typeof draft.scheduledTime === 'string' ? draft.scheduledTime : '',
-    promoCode: typeof draft.promoCode === 'string' ? draft.promoCode : ''
+    scheduledTime: typeof draft.scheduledTime === 'string' ? draft.scheduledTime : ''
   };
 };
 
@@ -65,9 +68,10 @@ export const serializePassengerBookingDraft = (draft) => {
     || draft.selectedVehicleId
     || draft.selectedSeats.length
     || draft.scheduledTime
-    || draft.promoCode
   );
   if (!hasDraft) return null;
 
-  return JSON.stringify({ ...draft, version: DRAFT_VERSION });
+  const serializedDraft = { ...draft, version: DRAFT_VERSION };
+  delete serializedDraft.promoCode;
+  return JSON.stringify(serializedDraft);
 };

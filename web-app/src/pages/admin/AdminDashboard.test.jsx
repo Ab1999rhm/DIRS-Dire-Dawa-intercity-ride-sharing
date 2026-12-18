@@ -60,6 +60,7 @@ describe('AdminDashboard notifications', () => {
     });
     notificationsAPI.get.mockResolvedValue({
       data: {
+        unreadCount: 1,
         notifications: [
           { _id: 'notification-1', type: 'driver_update', message: 'Driver updated', isRead: false }
         ]
@@ -115,5 +116,25 @@ describe('AdminDashboard notifications', () => {
 
     expect(notificationsAPI.markRead).toHaveBeenCalledWith('notification-1');
     expect(mockRefreshAuthNotifications).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not show an unread badge when the server reports no unread notifications', async () => {
+    adminAPI.dashboard.mockResolvedValue({
+      data: {
+        stats: { sosAlerts: 2 },
+        recentActivity: [],
+        activeTrips: [],
+        onlineDrivers: [],
+        recentSOS: [{ _id: 'sos-1', status: 'active' }],
+        systemHealth: {}
+      }
+    });
+    notificationsAPI.get.mockResolvedValue({
+      data: { notifications: [], unreadCount: 0 }
+    });
+
+    await renderDashboard();
+
+    expect(container.querySelector('.admin-header-actions .badge')).toBeNull();
   });
 });

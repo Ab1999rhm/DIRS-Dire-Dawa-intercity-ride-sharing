@@ -255,7 +255,6 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
   const [loading, setLoading] = useState(false);
   const [stats, setStats] = useState({ totalTrips: 0, totalSpent: 0, favoriteRoutes: 0 });
   const [mapCenter, setMapCenter] = useState([9.6009, 41.8508]);
-  const [promoCode, setPromoCode] = useState('');
   const [fareEstimateLoading, setFareEstimateLoading] = useState(false);
   const [fareEstimateError, setFareEstimateError] = useState('');
   const [ratingComment, setRatingComment] = useState('');
@@ -329,7 +328,6 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
       setPassengersCount(1);
       setScheduleEnabled(false);
       setScheduledTime('');
-      setPromoCode('');
       setBookingStep(1);
     }
 
@@ -359,7 +357,6 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
         setPassengersCount(draft.passengersCount);
         setScheduleEnabled(draft.scheduleEnabled);
         setScheduledTime(draft.scheduledTime);
-        setPromoCode(draft.promoCode);
         setBookingStep(draft.bookingStep);
       } else if (serializedDraft) {
         localStorage.removeItem(bookingDraftKey);
@@ -392,8 +389,7 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
       selectedSeats,
       passengersCount,
       scheduleEnabled,
-      scheduledTime,
-      promoCode
+      scheduledTime
     });
 
     try {
@@ -420,8 +416,7 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
     selectedSeats,
     passengersCount,
     scheduleEnabled,
-    scheduledTime,
-    promoCode
+    scheduledTime
   ]);
 
   useEffect(() => {
@@ -1111,10 +1106,6 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
       toast.error(fareEstimateError || 'Please wait for the fare estimate before booking.');
       return;
     }
-    if (promoCode.trim()) {
-      toast.error('Promo codes are not currently supported for ride bookings. Clear the code to continue.');
-      return;
-    }
     if (!selectedVehicle) {
       setSelectedVehicle(vehicleCategories[0] || VEHICLES[0]);
     }
@@ -1122,7 +1113,7 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
   };
 
   const handleConfirmBooking = async () => {
-    if (!fareEstimateReady || fareEstimateLoading || promoCode.trim()) {
+    if (!fareEstimateReady || fareEstimateLoading) {
       toast.error('Please review the route and fare before booking.');
       return;
     }
@@ -2650,7 +2641,7 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
                 if (hasSeats) {
                   setBookingStep(4); // Go to seat picker for shared vehicles
                 } else {
-                  setBookingStep(5); // Skip seat picker for cars
+                  setBookingStep(5);
                 }
               }}>
                 Continue <FaArrowRight />
@@ -2716,43 +2707,11 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
           </div>
         )}
 
-        {/* STEP 5: Promo Code */}
+        {/* STEP 5: Schedule Ride */}
         {bookingStep >= 5 && rideType !== 'intercity' && (
           <div className="booking-step">
             <div className="booking-step-header">
               <span className="booking-step-number">5</span>
-              <span className="booking-step-label">Promo Code</span>
-              {promoCode && <span className="booking-step-done">✓ {promoCode}</span>}
-            </div>
-            <div className="promo-code-input">
-              <input
-                className="location-input"
-                type="text"
-                placeholder="Enter promo code (optional)"
-                value={promoCode}
-                onChange={(e) => setPromoCode(e.target.value)}
-              />
-            </div>
-            <p className="fare-estimate-status">Promo codes are not currently available for ride bookings.</p>
-            {bookingStep === 5 && (
-              <button className="booking-continue-btn" onClick={() => {
-                if (promoCode.trim()) {
-                  toast.error('Promo codes are not currently supported. Clear the code to continue.');
-                  return;
-                }
-                setBookingStep(6);
-              }}>
-                Continue <FaArrowRight />
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* STEP 6: Schedule Ride */}
-        {bookingStep >= 6 && rideType !== 'intercity' && (
-          <div className="booking-step">
-            <div className="booking-step-header">
-              <span className="booking-step-number">6</span>
               <span className="booking-step-label">Schedule Ride</span>
               {scheduleEnabled && scheduledTime && (
                 <span className="booking-step-done">✓ {new Date(scheduledTime).toLocaleString()}</span>
@@ -2776,19 +2735,19 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
                 style={{ marginTop: 8 }}
               />
             )}
-            {bookingStep === 6 && (
-              <button className="booking-continue-btn" onClick={() => setBookingStep(7)}>
+            {bookingStep === 5 && (
+              <button className="booking-continue-btn" onClick={() => setBookingStep(6)}>
                 Continue <FaArrowRight />
               </button>
             )}
           </div>
         )}
 
-        {/* STEP 7: Payment Method */}
-        {bookingStep >= 7 && rideType !== 'intercity' && (
+        {/* STEP 6: Payment Method */}
+        {bookingStep >= 6 && rideType !== 'intercity' && (
           <div className="booking-step">
             <div className="booking-step-header">
-              <span className="booking-step-number">7</span>
+              <span className="booking-step-number">6</span>
               <span className="booking-step-label">Payment Method</span>
             </div>
             <div className="passenger-payment-grid">
@@ -2808,19 +2767,19 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
                 </div>
               ))}
             </div>
-            {bookingStep === 7 && (
-              <button className="booking-continue-btn" onClick={() => setBookingStep(8)}>
+            {bookingStep === 6 && (
+              <button className="booking-continue-btn" onClick={() => setBookingStep(7)}>
                 Continue <FaArrowRight />
               </button>
             )}
           </div>
         )}
 
-        {/* STEP 8: Book Now */}
-        {bookingStep >= 8 && rideType !== 'intercity' && (
+        {/* STEP 7: Book Now */}
+        {bookingStep >= 7 && rideType !== 'intercity' && (
           <div className="booking-step booking-final-step">
             <div className="booking-step-header">
-              <span className="booking-step-number">8</span>
+              <span className="booking-step-number">7</span>
               <div>
                 <span className="booking-step-label">Review your booking</span>
                 <p className="booking-final-subtitle">Check your trip details and payment total before requesting a driver.</p>

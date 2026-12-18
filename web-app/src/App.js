@@ -42,14 +42,12 @@ const AdminIntercity = React.lazy(() => import('./pages/admin/AdminIntercity'));
 const AdminSOS = React.lazy(() => import('./pages/admin/AdminSOS'));
 const AdminReports = React.lazy(() => import('./pages/admin/AdminReports'));
 const AdminTariffs = React.lazy(() => import('./pages/admin/AdminTariffs'));
-const AdminPromos = React.lazy(() => import('./pages/admin/AdminPromos'));
 const RealTimeMonitoring = React.lazy(() => import('./pages/admin/RealTimeMonitoring'));
 const DriverManagement = React.lazy(() => import('./pages/admin/DriverManagement'));
 const PassengerManagement = React.lazy(() => import('./pages/admin/PassengerManagement'));
 const TripManagement = React.lazy(() => import('./pages/admin/TripManagement'));
 const SafetySecurity = React.lazy(() => import('./pages/admin/SafetyDashboard'));
 const DispatchContacts = React.lazy(() => import('./pages/admin/DispatchContacts'));
-const SupportSystem = React.lazy(() => import('./pages/admin/SupportDashboard'));
 const AnalyticsReporting = React.lazy(() => import('./pages/admin/AnalyticsReporting'));
 const ContentNotifications = React.lazy(() => import('./pages/admin/ContentNotifications'));
 const SystemConfiguration = React.lazy(() => import('./pages/admin/SystemConfiguration'));
@@ -275,14 +273,12 @@ const AdminRoutes = React.memo(() => (
       <Route path="sos" element={<AdminSOS />} />
       <Route path="reports" element={<AdminReports />} />
       <Route path="tariffs" element={<AdminTariffs />} />
-      <Route path="promos" element={<AdminPromos />} />
       <Route path="monitoring" element={<RealTimeMonitoring />} />
       <Route path="driver-management" element={<DriverManagement />} />
       <Route path="passenger-management" element={<PassengerManagement />} />
       <Route path="trip-management" element={<TripManagement />} />
       <Route path="safety" element={<SafetySecurity />} />
       <Route path="dispatch-contacts" element={<DispatchContacts />} />
-      <Route path="support" element={<SupportSystem />} />
       <Route path="analytics" element={<AnalyticsReporting />} />
       <Route path="content" element={<ContentNotifications />} />
       <Route path="configuration" element={<SystemConfiguration />} />

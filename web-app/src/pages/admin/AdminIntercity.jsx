@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FaBus, FaEdit, FaExchangeAlt, FaPlus, FaTimes, FaTrash } from 'react-icons/fa';
+import { FaBus, FaCarSide, FaEdit, FaExchangeAlt, FaPlus, FaTimes, FaTrash } from 'react-icons/fa';
 import { adminAPI, ridesAPI, vehiclesAPI } from '../../services/api';
 import Modal from '../../components/common/Modal';
 import './Admin.css';
@@ -336,8 +336,27 @@ const AdminIntercity = () => {
         <div className="admin-table intercity-table">
         {vehicles.map(item => (
           <div className="admin-table-row intercity-table-row intercity-vehicle-row" key={item._id}>
-            <div><strong>{item.make} {item.model}</strong><small>{item.vehicleType} · {item.capacity} seats</small></div>
-            <div><span className="intercity-data-label">Plate</span>{item.plateNumber}</div>
+            <div className="intercity-vehicle-identity">
+              <div className="intercity-vehicle-image">
+                <FaCarSide aria-hidden="true" />
+                {item.vehiclePhoto && (
+                  <img
+                    src={item.vehiclePhoto}
+                    alt={`${item.make} ${item.model}`}
+                    onError={(event) => { event.currentTarget.style.display = 'none'; }}
+                  />
+                )}
+              </div>
+              <div className="intercity-vehicle-copy">
+                <strong>{item.make} {item.model}</strong>
+                <small>{item.vehicleType} · {item.capacity} seats</small>
+                <span className="intercity-vehicle-service">{(item.serviceType || 'both').replace('_', '-')}</span>
+              </div>
+            </div>
+            <div className="intercity-vehicle-plate">
+              <span className="intercity-data-label">Plate Number</span>
+              <strong>{item.plateNumber}</strong>
+            </div>
             <label className="intercity-status-control"><span className="intercity-data-label">Status</span>
               <select value={item.status || (item.isActive ? 'active' : 'inactive')} onChange={e => updateVehicleStatus(item._id, e.target.value)}>
               <option value="active">Active</option>

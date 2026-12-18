@@ -1,15 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  FaCar, FaUserCheck, FaUserTimes, FaFileAlt, FaStar, FaMoneyBillWave,
-  FaSearch, FaFilter, FaEye, FaCheckCircle, FaTimesCircle, FaClock,
+  FaCar, FaUserCheck, FaFileAlt, FaStar, FaMoneyBillWave,
+  FaSearch, FaEye, FaCheckCircle, FaTimesCircle, FaClock,
   FaExclamationTriangle, FaBan, FaWallet, FaChartLine, FaIdCard, FaCarSide,
-  FaDownload, FaBell, FaComment, FaExclamationCircle, FaBoxOpen,
-  FaHandshake, FaEnvelope, FaUserShield, FaCalendarAlt, FaToggleOn,
-  FaToggleOff, FaRedo, FaLock, FaUnlock, FaTrash, FaBullhorn, FaPaperPlane,
-  FaMapMarkerAlt, FaListUl, FaChartBar, FaUsers, FaSync, FaCog, FaEdit,
-  FaReply, FaCheck, FaTimes, FaInfoCircle, FaFileExport,
-  FaHistory, FaExchangeAlt, FaUserClock, FaFlag, FaBolt, FaFire,
-  FaChartArea, FaClipboardList, FaUserGraduate, FaShieldAlt, FaFileImage
+  FaExclamationCircle, FaBoxOpen, FaHandshake, FaEnvelope, FaUserShield,
+  FaTrash, FaChartBar, FaUsers, FaSync, FaCheck, FaTimes, FaFileExport,
+  FaExchangeAlt, FaShieldAlt, FaFileImage
 } from 'react-icons/fa';
 import { useLanguage } from '../../context/LanguageContext';
 import { adminAPI, notificationsAPI, vehiclesAPI } from '../../services/api';
@@ -134,14 +130,14 @@ const getDriverApprovalIssue = (driver) => {
   }
 
   const requiredDriverDocuments = [
-    driver.licensePhoto,
-    driver.nationalIdPhoto,
-    driver.documents?.librePhoto?.data,
-    driver.documents?.insurancePhoto?.data,
-    driver.documents?.policeClearancePhoto?.data
+    { data: driver.licensePhoto, status: driver.documents?.licensePhoto?.status },
+    { data: driver.nationalIdPhoto, status: driver.documents?.nationalIdPhoto?.status },
+    driver.documents?.librePhoto,
+    driver.documents?.insurancePhoto,
+    driver.documents?.policeClearancePhoto
   ];
   if (
-    requiredDriverDocuments.some((document) => !document || document === 'pending')
+    requiredDriverDocuments.some((document) => !document?.data || document.status !== 'approved')
     || !driver.licenseNumber
     || driver.licenseNumber.startsWith('PENDING-')
     || !driver.licenseExpiry
@@ -166,31 +162,24 @@ const DriverManagement = () => {
   const [safetyTrainingCompleted, setSafetyTrainingCompleted] = useState(false);
   const [safetyReviewSaving, setSafetyReviewSaving] = useState(false);
   const [filterStatus, setFilterStatus] = useState('all');
+  const [serviceTypeFilter, setServiceTypeFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
 
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [detailTab, setDetailTab] = useState('overview');
-  const [showMessageModal, setShowMessageModal] = useState(false);
   const [showWarnModal, setShowWarnModal] = useState(false);
   const [showSuspendModal, setShowSuspendModal] = useState(false);
   const [showBanModal, setShowBanModal] = useState(false);
-  const [showAnnouncementModal, setShowAnnouncementModal] = useState(false);
   const [showDisputeModal, setShowDisputeModal] = useState(false);
 
-  const [messageText, setMessageText] = useState('');
   const [warnReason, setWarnReason] = useState('');
   const [suspendReason, setSuspendReason] = useState('');
   const [banReason, setBanReason] = useState('');
-  const [announcementText, setAnnouncementText] = useState('');
-  const [announcementTarget, setAnnouncementTarget] = useState('all');
   const [disputeResolution, setDisputeResolution] = useState('');
 
   const [disputes, setDisputes] = useState([]);
   const [lostItems, setLostItems] = useState([]);
   const [issues, setIssues] = useState([]);
-  const [driverHeatmap, setDriverHeatmap] = useState(null);
-  const [driverRetention, setDriverRetention] = useState(null);
-  const [peakHours, setPeakHours] = useState(null);
   const [fareAdjustment, setFareAdjustment] = useState(0);
   const [selectedDriverTrips, setSelectedDriverTrips] = useState([]);
   const [showTripsModal, setShowTripsModal] = useState(false);
@@ -257,7 +246,6 @@ const DriverManagement = () => {
     fetchDisputes();
     fetchLostItems();
     fetchDriverIssues();
-    fetchDriverAnalytics();
     fetchDriverWithdrawals();
   }, [fetchFleetVehicles, fetchVehicleAssignments]);
 
@@ -352,21 +340,6 @@ const DriverManagement = () => {
     }
   };
 
-  const fetchDriverAnalytics = async () => {
-    try {
-      const [heatmapRes, retentionRes, peakHoursRes] = await Promise.all([
-        adminAPI.getDriverActivityHeatmap(),
-        adminAPI.getDriverRetention(),
-        adminAPI.getPeakHours()
-      ]);
-      setDriverHeatmap(heatmapRes.data);
-      setDriverRetention(retentionRes.data);
-      setPeakHours(peakHoursRes.data);
-    } catch (err) {
-      console.error('Failed to fetch driver analytics:', err);
-    }
-  };
-
   const fetchDriverTrips = async (driverId) => {
     try {
       const res = await adminAPI.getDriverPerformance(driverId);
@@ -405,6 +378,22 @@ const DriverManagement = () => {
     return '#f59e0b';
   };
 
+  const driverMatchesServiceType = (driver, serviceType) => {
+    if (serviceType === 'all') return true;
+    const vehicles = driver.vehicles?.length ? driver.vehicles : [driver.vehicle].filter(Boolean);
+    return vehicles.some(vehicle => (vehicle.serviceType || 'both') === 'both' || vehicle.serviceType === serviceType);
+  };
+
+  const getDriverServiceLabels = (driver) => {
+    const vehicles = driver.vehicles?.length ? driver.vehicles : [driver.vehicle].filter(Boolean);
+    const serviceTypes = new Set(vehicles.map(vehicle => vehicle.serviceType || 'both'));
+    if (serviceTypes.has('both')) return ['Intra-city', 'Intercity'];
+    return [
+      ...(serviceTypes.has('intra_city') ? ['Intra-city'] : []),
+      ...(serviceTypes.has('intercity') ? ['Intercity'] : [])
+    ];
+  };
+
   const filteredDrivers = drivers.filter(d => {
     const matchStatus = filterStatus === 'all' || d.status === filterStatus;
     const firstName = d.user?.firstName || d.firstName || '';
@@ -414,7 +403,7 @@ const DriverManagement = () => {
     const matchSearch = name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       phone.includes(searchQuery) ||
       (d.vehicle?.plateNumber || '').toLowerCase().includes(searchQuery.toLowerCase());
-    return matchStatus && matchSearch;
+    return matchStatus && matchSearch && driverMatchesServiceType(d, serviceTypeFilter);
   });
 
   const activeCount = drivers.filter(d => d.status === 'active').length;
@@ -457,6 +446,32 @@ const DriverManagement = () => {
       toast.error('Failed to reject driver');
     }
   };
+  const handleReviewDriverDocument = async (id, docType, status) => {
+    let reason = '';
+    if (status === 'rejected') {
+      reason = window.prompt('Reason for rejecting this document:', 'Document could not be verified');
+      if (reason === null) return;
+      if (!reason.trim()) {
+        toast.error('Enter a reason to reject the document');
+        return;
+      }
+    }
+    try {
+      const response = await adminAPI.reviewDriverDocument(id, docType, status, reason);
+      const updatedDocuments = response.data?.driver?.documents;
+      if (updatedDocuments) {
+        setSelectedDriver(current => current?._id === id
+          ? { ...current, documents: updatedDocuments }
+          : current);
+        setDrivers(current => current.map(driver => driver._id === id
+          ? { ...driver, documents: updatedDocuments }
+          : driver));
+      }
+      toast.success(status === 'approved' ? 'Document approved' : 'Document rejected');
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Failed to review document');
+    }
+  };
   const handleReactivate = async (id) => {
     try {
       await adminAPI.reactivateDriver(id);
@@ -489,16 +504,6 @@ const DriverManagement = () => {
       toast.error('Failed to ban driver');
     }
   };
-  const handleSendMessage = async (id) => {
-    try {
-      await adminAPI.sendDriverMessage(id, messageText);
-      toast.success('Message sent to driver');
-      setShowMessageModal(false); setMessageText('');
-    } catch (err) {
-      console.error('Failed to send message:', err);
-      toast.error('Failed to send message');
-    }
-  };
   const handleWarn = async (id) => {
     try {
       await adminAPI.issueDriverWarning(id, warnReason);
@@ -508,16 +513,6 @@ const DriverManagement = () => {
     } catch (err) {
       console.error('Failed to issue warning:', err);
       toast.error('Failed to issue warning');
-    }
-  };
-  const handleSendAnnouncement = async () => {
-    try {
-      await adminAPI.sendDriverAnnouncement({ message: announcementText, target: announcementTarget });
-      toast.success(`Announcement sent to ${announcementTarget === 'all' ? 'all drivers' : announcementTarget}`);
-      setShowAnnouncementModal(false); setAnnouncementText('');
-    } catch (err) {
-      console.error('Failed to send announcement:', err);
-      toast.error('Failed to send announcement');
     }
   };
   const handleResolveDispute = async (id) => {
@@ -554,7 +549,16 @@ const DriverManagement = () => {
 
   const handleRequestResubmit = async (id, docType) => {
     try {
-      await adminAPI.requestDocumentResubmit(id, docType);
+      const response = await adminAPI.requestDocumentResubmit(id, docType);
+      const updatedDocuments = response.data?.driver?.documents;
+      if (updatedDocuments) {
+        setSelectedDriver(current => current?._id === id
+          ? { ...current, documents: updatedDocuments }
+          : current);
+        setDrivers(current => current.map(driver => driver._id === id
+          ? { ...driver, documents: updatedDocuments }
+          : driver));
+      }
       toast.success(`Requested ${docType} resubmission from driver`);
     } catch (err) {
       console.error('Failed to request resubmit:', err);
@@ -783,8 +787,6 @@ const DriverManagement = () => {
     { id: 'performance', label: 'Performance', count: getTabCount('performance'), icon: <FaChartLine /> },
     { id: 'financial', label: 'Financial', count: getTabCount('financial', driverWithdrawals.length), icon: <FaMoneyBillWave /> },
     { id: 'support', label: 'Support', count: getTabCount('support', openSupportCount), icon: <FaHandshake /> },
-    { id: 'communication', label: 'Messages', count: getTabCount('messages'), icon: <FaEnvelope /> },
-    { id: 'analytics', label: 'Analytics', count: getTabCount('analytics'), icon: <FaChartArea /> },
   ];
 
   const statCards = [
@@ -796,9 +798,6 @@ const DriverManagement = () => {
     { label: 'Total Trips', value: totalTrips.toLocaleString(), color: '#0891b2', icon: <FaChartLine /> },
     { label: 'Total Revenue', value: `ETB ${totalRevenue.toLocaleString()}`, color: '#10b981', icon: <FaMoneyBillWave /> },
   ];
-  const heatmapDays = driverHeatmap?.heatmap || [];
-  const maxDailyTrips = Math.max(1, ...heatmapDays.map(day => day.count || 0));
-
   return (
     <div className="admin-page admin-management driver-management">
       <header className="admin-management-hero driver-management-hero">
@@ -815,9 +814,6 @@ const DriverManagement = () => {
           </button>
           <button className="admin-management-hero-button admin-management-hero-button-light" onClick={exportCSV} title="Export driver data">
             <FaFileExport /> <span>Export CSV</span>
-          </button>
-          <button className="admin-management-hero-button admin-management-hero-button-light" onClick={() => setShowAnnouncementModal(true)} title="Send driver announcement">
-            <FaBullhorn /> <span>Announce</span>
           </button>
         </div>
       </header>
@@ -881,6 +877,27 @@ const DriverManagement = () => {
               );
             })}
           </div>
+          <div className="admin-filter-tabs admin-management-status-tabs" aria-label="Filter drivers by service">
+            {[
+              { value: 'all', label: 'All Services' },
+              { value: 'intra_city', label: 'Intra-city' },
+              { value: 'intercity', label: 'Intercity' }
+            ].map(service => {
+              const count = service.value === 'all'
+                ? drivers.length
+                : drivers.filter(driver => driverMatchesServiceType(driver, service.value)).length;
+              return (
+                <button
+                  key={service.value}
+                  className={`admin-management-tab ${serviceTypeFilter === service.value ? 'is-active' : ''}`}
+                  onClick={() => setServiceTypeFilter(service.value)}
+                >
+                  {service.label}
+                  <span className="admin-management-tab-count">{count}</span>
+                </button>
+              );
+            })}
+          </div>
           <div className="admin-section-title"><FaCar /> All Drivers ({filteredDrivers.length})</div>
           <div className="admin-management-list">
             {filteredDrivers.length === 0 ? (
@@ -918,6 +935,7 @@ const DriverManagement = () => {
                 {/* Middle row: Vehicle, Stats */}
                 <div style={{ display: 'flex', gap: 16, fontSize: 12, color: 'var(--text-secondary)', marginBottom: 10, flexWrap: 'wrap' }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><FaCar style={{ color: '#3b82f6', fontSize: 11 }} />{driver.vehicle?.make} {driver.vehicle?.model} · {driver.vehicle?.plateNumber}</span>
+                  <span>Services: {getDriverServiceLabels(driver).join(', ') || 'Not set'}</span>
                   <span><FaCar style={{ color: '#3b82f6', marginRight: 4 }} />{driver.totalTrips || 0} trips</span>
                   <span><FaWallet style={{ color: '#10b981', marginRight: 4 }} />ETB {(driver.totalEarnings || 0).toLocaleString()}</span>
                 </div>
@@ -925,7 +943,6 @@ const DriverManagement = () => {
                 {/* Bottom row: Action Buttons */}
                 <div onClick={e => e.stopPropagation()}>
                   <button className="admin-management-action is-view" onClick={() => openDetail(driver)}><FaEye /> View</button>
-                  <button className="admin-management-action is-message" onClick={() => { setSelectedDriver(driver); setShowMessageModal(true); }}><FaPaperPlane /> Message</button>
                   <button className="admin-management-action is-warning" onClick={() => { setSelectedDriver(driver); setShowWarnModal(true); }}><FaExclamationTriangle /> Warn</button>
                   {driver.status === 'active' && <button className="admin-management-action is-neutral" onClick={() => { setSelectedDriver(driver); setShowSuspendModal(true); }}><FaBan /> Suspend</button>}
                   {driver.status !== 'banned' && <button className="admin-management-action is-danger" onClick={() => { setSelectedDriver(driver); setShowBanModal(true); }}><FaTrash /> Ban</button>}
@@ -1212,93 +1229,6 @@ const DriverManagement = () => {
                 </div>
               </div>
             ))}
-          </div>
-        </>
-      )}
-
-      {/* ===== COMMUNICATION TAB ===== */}
-      {activeTab === 'communication' && (
-        <>
-          <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-            <button className="btn btn-primary" style={{ background: 'linear-gradient(135deg, #3b82f6, #7c3aed)', display: 'flex', alignItems: 'center', gap: 6, borderRadius: 10, padding: '10px 18px' }} onClick={() => setShowAnnouncementModal(true)}>
-              <FaBullhorn /> Send Announcement
-            </button>
-            <button className="btn" style={{ background: 'linear-gradient(135deg, #f59e0b, #d97706)', color: 'white', display: 'flex', alignItems: 'center', gap: 6, borderRadius: 10, padding: '10px 18px' }} onClick={() => setShowAnnouncementModal(true)}>
-              <FaFileAlt /> Broadcast Policy Update
-            </button>
-          </div>
-          <div className="admin-section-title"><FaEnvelope /> Individual Driver Communication</div>
-          <div className="admin-activity-list">
-            {drivers.filter(d => d.status === 'active').map(driver => (
-              <div key={driver._id} className="admin-activity-item" style={{ borderLeft: '3px solid #3b82f6', borderRadius: 10, padding: 14, marginBottom: 8 }}>
-                <div className="admin-activity-icon" style={{ background: 'rgba(37,99,235,0.08)', color: '#2563eb' }}><FaCarSide /></div>
-                <div className="admin-activity-info" style={{ flex: 1 }}>
-                  <div className="admin-activity-text" style={{ fontWeight: 700 }}>{driver.user?.firstName || driver.firstName} {driver.user?.lastName || driver.lastName}</div>
-                  <div className="admin-activity-time">{driver.user?.phoneNumber || driver.phoneNumber} · Warnings: <span style={{ color: (driver.warnings || 0) > 0 ? '#ef4444' : '#10b981', fontWeight: 600 }}>{driver.warnings || 0}</span></div>
-                </div>
-                <div style={{ display: 'flex', gap: 4 }} onClick={e => e.stopPropagation()}>
-                  <button className="admin-icon-btn" style={{ width: 30, height: 30, fontSize: 12, borderRadius: 8 }} title="Send Message" onClick={() => { setSelectedDriver(driver); setShowMessageModal(true); }}><FaPaperPlane /></button>
-                  <button className="admin-icon-btn" style={{ width: 30, height: 30, fontSize: 12, borderRadius: 8 }} title="Issue Warning" onClick={() => { setSelectedDriver(driver); setShowWarnModal(true); }}><FaExclamationTriangle /></button>
-                  {driver.status === 'active' && <button className="admin-icon-btn" style={{ width: 30, height: 30, fontSize: 12, borderRadius: 8, color: '#ef4444' }} title="Suspend" onClick={() => { setSelectedDriver(driver); setShowSuspendModal(true); }}><FaBan /></button>}
-                  {driver.status !== 'banned' && <button className="admin-icon-btn" style={{ width: 30, height: 30, fontSize: 12, borderRadius: 8, color: '#7f1d1d' }} title="Permanent Ban" onClick={() => { setSelectedDriver(driver); setShowBanModal(true); }}><FaTrash /></button>}
-                </div>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-
-      {/* ===== ANALYTICS TAB ===== */}
-      {activeTab === 'analytics' && (
-        <>
-          <div className="admin-section-title"><FaChartArea /> Driver Analytics</div>
-          <div className="admin-stats-grid" style={{ marginBottom: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}>
-            {[
-              { label: 'Active Drivers', value: driverRetention?.activeDrivers || 0, color: '#10b981', icon: <FaUsers /> },
-              { label: 'Retention Rate', value: `${driverRetention?.avgRetentionRate || 0}%`, color: '#f59e0b', icon: <FaUserClock /> },
-              { label: 'New This Month', value: driverRetention?.newDriversThisMonth || 0, color: '#3b82f6', icon: <FaClipboardList /> },
-            ].map((stat, idx) => (
-              <div key={stat.label} className={`admin-stat-card admin-animate-in admin-animate-in-delay-${idx + 1}`} style={{ borderLeft: `4px solid ${stat.color}` }}>
-                <div className="admin-stat-icon" style={{ background: `${stat.color}15`, color: stat.color, borderRadius: '50%', width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16 }}>{stat.icon}</div>
-                <div>
-                  <div className="admin-stat-value" style={{ color: stat.color }}>{stat.value}</div>
-                  <div className="admin-stat-label">{stat.label}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="admin-section-title" style={{ marginTop: 20 }}><FaMapMarkerAlt /> Activity Heatmap</div>
-          <div style={{ padding: 24, background: '#f9fafb', borderRadius: 12, textAlign: 'center', color: '#6b7280', border: '1px dashed #e5e7eb' }}>
-            {driverHeatmap ? (
-              <div>
-                <div style={{ fontSize: 24, fontWeight: 700, color: '#3b82f6', marginBottom: 4 }}>{driverHeatmap.totalTrips || 0}</div>
-                <div style={{ fontSize: 12 }}>completed trips in the last 28 days</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4, marginTop: 12, maxWidth: 280, margin: '12px auto 0' }}>
-                  {heatmapDays.map(day => (
-                    <div
-                      key={day.date}
-                      title={`${day.date}: ${day.count} trips`}
-                      style={{
-                        width: '100%',
-                        aspectRatio: '1',
-                        borderRadius: 3,
-                        background: `rgba(59,130,246,${day.count ? 0.15 + (day.count / maxDailyTrips) * 0.75 : 0.06})`
-                      }}
-                    />
-                  ))}
-                </div>
-              </div>
-            ) : <div>Loading activity heatmap...</div>}
-          </div>
-          <div className="admin-section-title" style={{ marginTop: 24 }}><FaClock /> Peak Hours Performance</div>
-          <div className="admin-stats-grid" style={{ marginBottom: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))' }}>
-            {(peakHours?.hours || []).slice(0, 6).map((hour, idx) => (
-              <div key={idx} className={`admin-stat-card admin-animate-in admin-animate-in-delay-${Math.min(idx + 1, 5)}`} style={{ borderLeft: '4px solid #3b82f6', textAlign: 'center' }}>
-                <div className="admin-stat-icon" style={{ background: '#3b82f615', color: '#3b82f6', borderRadius: '50%', width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, margin: '0 auto' }}><FaClock /></div>
-                <div className="admin-stat-value" style={{ color: '#3b82f6' }}>{hour.hour}:00</div>
-                <div className="admin-stat-label">{hour.trips || 0} trips</div>
-              </div>
-            )) || <div style={{ padding: 24, background: '#f9fafb', borderRadius: 12, textAlign: 'center', color: '#6b7280' }}>Loading peak hours...</div>}
           </div>
         </>
       )}
@@ -1794,18 +1724,18 @@ const DriverManagement = () => {
             {detailTab === 'documents' && (
               <div className="driver-detail">
                 {[
-                  { label: 'Driving License', url: selectedDriver.licensePhoto, status: selectedDriver.verificationStatus === 'approved' ? 'approved' : 'pending' },
-                  { label: 'National ID', url: selectedDriver.nationalIdPhoto, status: selectedDriver.verificationStatus === 'approved' ? 'approved' : 'pending' },
+                  { label: 'Driving License', docType: 'licensePhoto', url: selectedDriver.licensePhoto, status: selectedDriver.documents?.licensePhoto?.status || (selectedDriver.licensePhoto ? 'pending' : 'not uploaded') },
+                  { label: 'National ID', docType: 'nationalIdPhoto', url: selectedDriver.nationalIdPhoto, status: selectedDriver.documents?.nationalIdPhoto?.status || (selectedDriver.nationalIdPhoto ? 'pending' : 'not uploaded') },
                   { label: 'Vehicle Photo', url: selectedDriver.vehicle?.vehiclePhoto, status: selectedDriver.vehicle?.vehiclePhoto ? 'uploaded' : 'not uploaded' },
-                  { label: 'Vehicle Libre', url: selectedDriver.documents?.librePhoto?.data, status: selectedDriver.documents?.librePhoto?.status || 'pending' },
+                  { label: 'Vehicle Libre', docType: 'librePhoto', url: selectedDriver.documents?.librePhoto?.data, status: selectedDriver.documents?.librePhoto?.status || 'pending' },
                   { label: 'Registration', url: selectedDriver.vehicle?.registrationPhoto, status: selectedDriver.vehicle?.registrationPhoto ? 'uploaded' : 'not uploaded' },
-                  { label: 'Insurance', url: selectedDriver.documents?.insurancePhoto?.data, status: selectedDriver.documents?.insurancePhoto?.status || 'pending' },
-                  { label: 'Police Clearance', url: selectedDriver.documents?.policeClearancePhoto?.data, status: selectedDriver.documents?.policeClearancePhoto?.status || 'pending' },
+                  { label: 'Insurance', docType: 'insurancePhoto', url: selectedDriver.documents?.insurancePhoto?.data, status: selectedDriver.documents?.insurancePhoto?.status || 'pending' },
+                  { label: 'Police Clearance', docType: 'policeClearancePhoto', url: selectedDriver.documents?.policeClearancePhoto?.data, status: selectedDriver.documents?.policeClearancePhoto?.status || 'pending' },
                 ].map(doc => (
                   <div key={doc.label} style={{ marginBottom: 12, padding: 14, background: '#f9fafb', borderRadius: 10, border: `1px solid ${getDocStatusColor(doc.status)}30` }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                       <span style={{ fontWeight: 600, fontSize: 13 }}>{doc.label}</span>
-                      <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 8, background: `${getDocStatusColor(doc.status)}15`, color: getDocStatusColor(doc.status), fontWeight: 600 }}>{doc.status}</span>
+                      <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 8, background: `${getDocStatusColor(doc.status)}15`, color: getDocStatusColor(doc.status), fontWeight: 600 }}>{doc.status.replace(/_/g, ' ')}</span>
                     </div>
                     {doc.url ? (
                       <a href={doc.url} target="_blank" rel="noopener noreferrer" style={{ display: 'block', marginBottom: 8 }}>
@@ -1814,11 +1744,32 @@ const DriverManagement = () => {
                     ) : (
                       <div style={{ fontSize: 12, color: '#9ca3af', marginBottom: 8, fontStyle: 'italic' }}>No document uploaded</div>
                     )}
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <button className="btn btn-sm" style={{ background: '#10b981', color: 'white' }} onClick={() => handleApprove(selectedDriver._id)}>Approve</button>
-                      <button className="btn btn-sm" style={{ background: '#ef4444', color: 'white' }} onClick={() => handleReject(selectedDriver._id, `${doc.label} not verified`)}>Reject</button>
-                      <button className="btn btn-sm" style={{ background: '#f59e0b15', color: '#d97706' }} onClick={() => handleRequestResubmit(selectedDriver._id, doc.label)}>Request Re-submit</button>
-                    </div>
+                    {doc.docType ? (
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <button
+                          className="btn btn-sm"
+                          style={{ background: '#10b981', color: 'white', opacity: doc.url ? 1 : 0.55 }}
+                          disabled={!doc.url}
+                          onClick={() => handleReviewDriverDocument(selectedDriver._id, doc.docType, 'approved')}
+                        >Approve</button>
+                        <button
+                          className="btn btn-sm"
+                          style={{ background: '#ef4444', color: 'white', opacity: doc.url ? 1 : 0.55 }}
+                          disabled={!doc.url}
+                          onClick={() => handleReviewDriverDocument(selectedDriver._id, doc.docType, 'rejected')}
+                        >Reject</button>
+                        <button
+                          className="btn btn-sm"
+                          style={{ background: '#f59e0b15', color: '#d97706', opacity: doc.url ? 1 : 0.55 }}
+                          disabled={!doc.url}
+                          onClick={() => handleRequestResubmit(selectedDriver._id, doc.docType)}
+                        >Request Re-submit</button>
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: 11, color: '#6b7280' }}>
+                        Review this vehicle document in Vehicle Approvals.
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -1925,7 +1876,6 @@ const DriverManagement = () => {
                       {selectedDriver.status === 'active' ? 'Deactivate' : 'Activate'}
                     </button>
                   </div>
-                  <button className="btn" style={{ background: '#eff6ff', color: '#2563eb', display: 'flex', alignItems: 'center', gap: 8, padding: 12 }} onClick={() => setShowMessageModal(true)}><FaEnvelope /> Send Message</button>
                   <button className="btn" style={{ background: '#fef3c7', color: '#b45309', display: 'flex', alignItems: 'center', gap: 8, padding: 12 }} onClick={() => setShowWarnModal(true)}><FaExclamationTriangle /> Issue Warning</button>
                   <button className="btn" style={{ background: '#fee2e2', color: '#dc2626', display: 'flex', alignItems: 'center', gap: 8, padding: 12 }} onClick={() => setShowSuspendModal(true)}><FaBan /> Suspend Driver</button>
                   <button className="btn" style={{ background: '#7f1d1d15', color: '#7f1d1d', display: 'flex', alignItems: 'center', gap: 8, padding: 12 }} onClick={() => setShowBanModal(true)}><FaBan /> Permanently Ban</button>
@@ -1933,23 +1883,6 @@ const DriverManagement = () => {
                 </div>
               </div>
             )}
-          </div>
-        </div>
-      )}
-
-      {/* ===== MESSAGE MODAL ===== */}
-      {showMessageModal && selectedDriver && (
-        <div className="modal-overlay" onClick={() => setShowMessageModal(false)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ borderRadius: 20, padding: 24, maxWidth: 400, maxHeight: '85vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.15)' }}>
-            <div className="modal-header" style={{ borderBottom: '1px solid var(--border-light)', paddingBottom: 16, marginBottom: 20 }}>
-              <h3>Send Message to {selectedDriver.user?.firstName || selectedDriver.firstName}</h3>
-              <button className="modal-close" onClick={() => setShowMessageModal(false)}><FaTimes /></button>
-            </div>
-            <textarea value={messageText} onChange={e => setMessageText(e.target.value)} placeholder="Type your message..." style={{ width: '100%', minHeight: 100, padding: 12, borderRadius: 10, border: '1px solid #e5e7eb', fontSize: 13, resize: 'vertical' }} />
-            <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-              <button className="btn btn-primary" style={{ background: 'linear-gradient(135deg, #3b82f6, #7c3aed)' }} onClick={() => handleSendMessage(selectedDriver._id)}>Send</button>
-              <button className="btn" style={{ background: '#f3f4f6' }} onClick={() => setShowMessageModal(false)}>Cancel</button>
-            </div>
           </div>
         </div>
       )}
@@ -2011,32 +1944,6 @@ const DriverManagement = () => {
             <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
               <button className="btn btn-danger" onClick={() => handleBan(selectedDriver._id, banReason || 'Severe policy violation')}>Ban Permanently</button>
               <button className="btn" style={{ background: '#f3f4f6' }} onClick={() => setShowBanModal(false)}>Cancel</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ===== ANNOUNCEMENT MODAL ===== */}
-      {showAnnouncementModal && (
-        <div className="modal-overlay" onClick={() => setShowAnnouncementModal(false)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ borderRadius: 20, padding: 24, maxWidth: 450, maxHeight: '85vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.15)' }}>
-            <div className="modal-header" style={{ borderBottom: '1px solid var(--border-light)', paddingBottom: 16, marginBottom: 20 }}>
-              <h3><FaBullhorn /> Send Announcement</h3>
-              <button className="modal-close" onClick={() => setShowAnnouncementModal(false)}><FaTimes /></button>
-            </div>
-            <div style={{ marginBottom: 12 }}>
-              <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>Target Audience</label>
-              <select value={announcementTarget} onChange={e => setAnnouncementTarget(e.target.value)} style={{ width: '100%', padding: 8, borderRadius: 8, border: '1px solid #e5e7eb', fontSize: 13 }}>
-                <option value="all">All Drivers</option>
-                <option value="active">Active Drivers Only</option>
-                <option value="suspended">Suspended Drivers Only</option>
-                <option value="top_rated">Top Rated (4.5+)</option>
-              </select>
-            </div>
-            <textarea value={announcementText} onChange={e => setAnnouncementText(e.target.value)} placeholder="Type your announcement..." style={{ width: '100%', minHeight: 120, padding: 12, borderRadius: 10, border: '1px solid #e5e7eb', fontSize: 13, resize: 'vertical' }} />
-            <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-              <button className="btn btn-primary" style={{ background: 'linear-gradient(135deg, #3b82f6, #7c3aed)' }} onClick={handleSendAnnouncement}>Send Announcement</button>
-              <button className="btn" style={{ background: '#f3f4f6' }} onClick={() => setShowAnnouncementModal(false)}>Cancel</button>
             </div>
           </div>
         </div>

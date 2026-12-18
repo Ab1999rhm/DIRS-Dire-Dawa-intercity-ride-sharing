@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import {
-  FaUsers, FaUserCheck, FaStar, FaWallet, FaSearch,
+  FaUsers, FaStar, FaWallet, FaSearch,
   FaEye, FaCheckCircle, FaTimesCircle, FaClock, FaBan,
   FaMoneyBillWave, FaIdCard, FaExclamationTriangle, FaExclamationCircle,
   FaEnvelope,
   FaUserSlash, FaToggleOn, FaDownload, FaSync, FaPlus,
-  FaPaperPlane, FaChartBar, FaCar, FaTimes, FaCheck, FaTrash,
+  FaPaperPlane, FaCar, FaTimes, FaCheck, FaTrash,
   FaUser, FaUserShield
 } from 'react-icons/fa';
 import { useLanguage } from '../../context/LanguageContext';
@@ -276,11 +276,6 @@ const PassengerManagement = () => {
   const getRating = (p) => {
     return getRatingValue(p) || 0;
   };
-  const ratedPassengers = passengers.filter((passenger) => getRatingValue(passenger) !== null);
-  const averagePassengerRating = ratedPassengers.length
-    ? (ratedPassengers.reduce((total, passenger) => total + getRating(passenger), 0) / ratedPassengers.length).toFixed(1)
-    : 'No ratings yet';
-
   const getStatus = (p) => {
     if (p.status) return p.status;
     if (p.isBanned) return 'banned';
@@ -344,7 +339,6 @@ const PassengerManagement = () => {
           { key: 'behavior', label: t('admin.behavior') || 'Behavior', icon: <FaExclamationTriangle /> },
           { key: 'profile-review', label: 'Profile Review', count: passengers.filter(hasPendingProfileChange).length, icon: <FaIdCard /> },
           { key: 'wallet', label: 'Wallet', icon: <FaWallet /> },
-          { key: 'analytics', label: t('admin.analytics') || 'Analytics', icon: <FaChartBar /> },
         ].map(tab => (
           <button key={tab.key} className={`admin-management-tab ${activeTab === tab.key ? 'is-active' : ''}`} onClick={() => setActiveTab(tab.key)}>
             {tab.icon && tab.icon}
@@ -353,21 +347,6 @@ const PassengerManagement = () => {
               <span className="admin-management-tab-count">{tab.count}</span>
             )}
           </button>
-        ))}
-      </div>
-
-      {/* Stats */}
-      <div className="admin-stats-grid admin-management-kpis admin-animate-in-delay-1">
-        {[
-          { icon: <FaUserCheck />, val: passengers.filter(p => getStatus(p) === 'active').length, label: t('admin.active') || 'Active', color: '#10b981' },
-          { icon: <FaBan />, val: passengers.filter(p => getStatus(p) === 'suspended' || getStatus(p) === 'banned' || getStatus(p) === 'inactive').length, label: t('admin.suspended') || 'Suspended', color: '#ef4444' },
-          { icon: <FaWallet />, val: `ETB ${passengers.reduce((a, p) => a + (p.walletBalance || 0), 0).toLocaleString()}`, label: t('admin.totalWalletBalance') || 'Total Balance', color: '#3b82f6' },
-          { icon: <FaStar />, val: averagePassengerRating, label: t('admin.avgRating') || 'Avg Rating', color: '#f59e0b' },
-        ].map((s, i) => (
-          <div key={i} className="admin-stat-card" style={{ animationDelay: `${i * 0.1}s` }}>
-            <div className="admin-stat-icon" style={{ background: `${s.color}12`, color: s.color }}>{s.icon}</div>
-            <div><div className="admin-stat-value">{s.val}</div><div className="admin-stat-label">{s.label}</div></div>
-          </div>
         ))}
       </div>
 
@@ -546,31 +525,6 @@ const PassengerManagement = () => {
                 </div>
               </div>
             ))}
-          </div>
-        </div>
-      )}
-
-      {/* Analytics Tab */}
-      {activeTab === 'analytics' && (
-        <div className="admin-animate-in-delay-3">
-          <div className="admin-section-title"><FaChartBar /> {t('admin.analytics') || 'Analytics'}</div>
-          <div className="admin-stats-grid" style={{ marginBottom: 16 }}>
-            <div className="admin-stat-card">
-              <div className="admin-stat-icon" style={{ background: 'rgba(16, 185, 129, 0.08)', color: '#10b981' }}><FaUsers /></div>
-              <div><div className="admin-stat-value">{passengers.length}</div><div className="admin-stat-label">Total Passengers</div></div>
-            </div>
-            <div className="admin-stat-card">
-              <div className="admin-stat-icon" style={{ background: 'rgba(59, 130, 246, 0.08)', color: '#3b82f6' }}><FaWallet /></div>
-              <div><div className="admin-stat-value">ETB {passengers.reduce((acc, p) => acc + (p.totalSpent || 0), 0).toLocaleString()}</div><div className="admin-stat-label">Total Revenue</div></div>
-            </div>
-            <div className="admin-stat-card">
-              <div className="admin-stat-icon" style={{ background: 'rgba(245, 158, 11, 0.08)', color: '#f59e0b' }}><FaCar /></div>
-              <div><div className="admin-stat-value">{passengers.reduce((acc, p) => acc + (p.totalTrips || 0), 0)}</div><div className="admin-stat-label">Total Trips</div></div>
-            </div>
-            <div className="admin-stat-card">
-              <div className="admin-stat-icon" style={{ background: 'rgba(139, 92, 246, 0.08)', color: '#8b5cf6' }}><FaStar /></div>
-              <div><div className="admin-stat-value">{averagePassengerRating}</div><div className="admin-stat-label">Avg Rating</div></div>
-            </div>
           </div>
         </div>
       )}

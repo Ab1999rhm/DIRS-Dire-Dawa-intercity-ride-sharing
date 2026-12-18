@@ -419,23 +419,24 @@ const DriverVehicle = () => {
       {error && <div className="error-banner" onClick={() => setError(null)}>{error}</div>}
 
       {vehicles.length > 0 && !isEditing && (
-        <Card padding="lg">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+        <Card padding="lg" className="driver-vehicle-list-card">
+          <div className="driver-vehicle-list-header">
             <div>
-              <h2 className="section-title" style={{ margin: 0 }}>My Vehicles ({vehicles.length})</h2>
-              <p style={{ margin: '4px 0 0', color: 'var(--text-muted)' }}>Manage each vehicle assigned to your driver account.</p>
+              <h2 className="section-title" style={{ margin: 0 }}>My Vehicles <span className="driver-vehicle-count">{vehicles.length}</span></h2>
+              <p>Manage the vehicles assigned to your driver account.</p>
             </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <div className="driver-vehicle-list-actions">
               <Button onClick={() => setShowAssignmentForm(value => !value)} icon={<FaHandshake />}>
                 Request Existing Vehicle
               </Button>
               <Button onClick={startAddVehicle} icon={<FaPlus />}>Add Vehicle</Button>
             </div>
           </div>
-          <div style={{ display: 'grid', gap: 10 }}>
+          <div className="driver-vehicle-list">
             {vehicles.map((item) => (
               <div
                 key={item._id}
+                className={`driver-vehicle-list-item${selectedVehicleId === item._id ? ' is-selected' : ''}`}
                 style={{
                   display: 'flex',
                   justifyContent: 'space-between',
@@ -450,11 +451,15 @@ const DriverVehicle = () => {
                 <button
                   type="button"
                   onClick={() => setSelectedVehicleId(item._id)}
-                  style={{ flex: 1, minWidth: 180, textAlign: 'left', background: 'transparent', border: 0, color: 'inherit', cursor: 'pointer' }}
+                  className="driver-vehicle-select"
+                  aria-pressed={selectedVehicleId === item._id}
                 >
-                  <strong>{item.make} {item.model}</strong>
-                  <span style={{ display: 'block', color: 'var(--text-muted)', fontSize: 13 }}>
-                    {item.plateNumber} · {getTypeLabel(item.vehicleType)} · {item.serviceType?.replace('_', '-') || 'both'} · {item.ownershipType === 'third_party_owned' ? `Owner: ${item.ownerFullName || 'Third-party'} (${item.ownerVerificationStatus || 'pending owner review'})` : 'Self-owned'} · {item.isActive && item.status !== 'inactive' ? 'Approved (Active)' : 'Pending Admin Approval'}
+                  <span className="driver-vehicle-list-name">{item.make} {item.model}</span>
+                  <span className="driver-vehicle-list-meta">
+                    {item.plateNumber} <span aria-hidden="true">·</span> {getTypeLabel(item.vehicleType)} <span aria-hidden="true">·</span> {item.serviceType?.replace('_', '-') || 'both'}
+                  </span>
+                  <span className={`driver-vehicle-list-status${item.isActive && item.status !== 'inactive' ? ' is-approved' : ' is-pending'}`}>
+                    {item.isActive && item.status !== 'inactive' ? 'Approved · Active' : 'Pending Admin Approval'}
                   </span>
                 </button>
                 <Button variant="ghost" size="sm" onClick={() => startEditVehicle(item)} icon={<FaEdit />}>
@@ -582,8 +587,15 @@ const DriverVehicle = () => {
           </div>
         </Card>
       ) : isEditing ? (
-        <Card padding="lg">
-          <h2 className="section-title">{editingVehicleId ? t('driver.editVehicle') : t('driver.addVehicle')}</h2>
+        <Card padding="lg" className="driver-vehicle-form-card">
+          <div className="driver-vehicle-form-header">
+            <span className="driver-vehicle-form-icon"><FaCar /></span>
+            <div>
+              <span className="driver-vehicle-form-eyebrow">{editingVehicleId ? 'Vehicle details' : 'Get started'}</span>
+              <h2 className="section-title">{editingVehicleId ? t('driver.editVehicle') : t('driver.addVehicle')}</h2>
+              <p>{editingVehicleId ? 'Keep your vehicle information and documents up to date.' : 'Add your vehicle information so it can be reviewed and assigned to trips.'}</p>
+            </div>
+          </div>
           <form onSubmit={handleSubmit}>
             <div className="form-grid">
               <Input
@@ -768,37 +780,43 @@ const DriverVehicle = () => {
           </form>
         </Card>
       ) : (
-        <Card padding="lg">
+        <Card padding="lg" className="driver-vehicle-detail-card">
           <div className="vehicle-detail-row">
             <span className="vehicle-detail-icon">{getTypeIcon(vehicle.vehicleType)}</span>
-            <div>
-              <h4>{vehicle.make} {vehicle.model}</h4>
-              <p>{vehicle.year} • {vehicle.color} • {vehicle.serviceType?.replace('_', '-') || 'both'}</p>
+            <div className="vehicle-detail-heading">
+              <h4 className="vehicle-detail-title">{vehicle.make} {vehicle.model}</h4>
+              <p className="vehicle-detail-meta">{vehicle.year} <span>·</span> {vehicle.color} <span>·</span> {vehicle.serviceType?.replace('_', '-') || 'both'}</p>
             </div>
+            <span className={`vehicle-detail-status${vehicle.isActive && vehicle.status !== 'inactive' ? ' is-approved' : ' is-pending'}`}>
+              {vehicle.isActive && vehicle.status !== 'inactive' ? 'Approved · Active' : 'Pending Admin Approval'}
+            </span>
           </div>
 
           <div className="vehicle-info-grid">
             <div className="vehicle-info-item">
               <span className="info-label">{t('vehicle.plateNumber')}</span>
-              <span className="info-value">{vehicle.plateNumber}</span>
+              <span className="info-value driver-vehicle-info-value">{vehicle.plateNumber}</span>
             </div>
             <div className="vehicle-info-item">
               <span className="info-label">{t('vehicle.type')}</span>
-              <span className="info-value">{getTypeLabel(vehicle.vehicleType)}</span>
+              <span className="info-value driver-vehicle-info-value">{getTypeLabel(vehicle.vehicleType)}</span>
             </div>
-            <div className="vehicle-info-item">
-              <span className="info-label">{t('vehicle.status')}</span>
-              <span className={`status-badge ${vehicle.status}`}>
-                {vehicle.isActive && vehicle.status !== 'inactive' ? 'Approved (Active)' : 'Pending Admin Approval'}
-              </span>
-            </div>
-            <div className="vehicle-info-item">
+            <div className="vehicle-info-item driver-vehicle-ownership">
               <span className="info-label">Ownership</span>
-              <span className="info-value">
-                {vehicle.ownershipType === 'third_party_owned'
-                  ? `Owned by ${vehicle.ownerFullName || 'Third party'}${vehicle.ownerPhoneNumber ? ` (${vehicle.ownerPhoneNumber})` : ''}${vehicle.ownerNationalId ? ` · Fayda: ${vehicle.ownerNationalId}` : ''} · Owner review: ${vehicle.ownerVerificationStatus || 'pending'}`
-                  : 'Self-owned by driver'}
-              </span>
+              {vehicle.ownershipType === 'third_party_owned' ? (
+                <div className="driver-vehicle-owner">
+                  <strong>{vehicle.ownerFullName || 'Third-party owner'}</strong>
+                  <div className="driver-vehicle-owner-meta">
+                    {vehicle.ownerPhoneNumber && <span>{vehicle.ownerPhoneNumber}</span>}
+                    {vehicle.ownerNationalId && <span>Fayda ID: {vehicle.ownerNationalId}</span>}
+                  </div>
+                  <span className="driver-vehicle-owner-review">
+                    Owner review: {(vehicle.ownerVerificationStatus || 'pending').replace(/_/g, ' ')}
+                  </span>
+                </div>
+              ) : (
+                <span className="info-value driver-vehicle-info-value">Self-owned by driver</span>
+              )}
             </div>
           </div>
 

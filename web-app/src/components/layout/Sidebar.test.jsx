@@ -62,7 +62,8 @@ describe('Sidebar notification badges', () => {
 
     expect(notificationsAPI.get).toHaveBeenCalledWith({ unreadOnly: true, limit: 100 });
     expect(container.querySelector('a[href="/admin/driver-management"] .sidebar-link-badge')?.textContent).toBe('4');
-    expect(container.querySelector('a[href="/admin/support"] .sidebar-link-badge')?.textContent).toBe('1');
+    expect(container.querySelector('a[href="/admin/support"]')).toBeNull();
+    expect(container.querySelector('a[href="/admin/promos"]')).toBeNull();
 
     mockNotifications = [{ _id: 'read-notification', isRead: true }];
     await act(async () => {

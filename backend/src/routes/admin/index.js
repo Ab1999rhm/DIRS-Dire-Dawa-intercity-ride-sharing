@@ -248,6 +248,7 @@ router.get('/passengers/analytics', protect, authorize('admin'), adminController
 
 // Driver details
 router.get('/drivers/:driverId/documents', protect, authorize('admin'), adminController.getDriverDocuments);
+router.put('/drivers/:driverId/documents/:docType/review', protect, authorize('admin'), adminController.reviewDriverDocument);
 router.put('/drivers/:driverId/approve', protect, authorize('admin'), adminController.approveDriverDirect);
 router.put('/drivers/:driverId/reject', protect, authorize('admin'), adminController.rejectDriverDirect);
 router.put('/drivers/:driverId/suspend', protect, authorize('admin'), adminController.suspendDriver);

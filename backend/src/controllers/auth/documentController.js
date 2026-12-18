@@ -13,6 +13,16 @@ const requireDriverReverification = (driver) => {
   driver.rejectionReason = null;
 };
 
+const resetDocumentReview = (driver, docType) => {
+  const document = driver.documents?.[docType];
+  if (!document?.data) return;
+  driver.documents[docType] = {
+    data: document.data,
+    status: 'pending',
+    updatedAt: new Date()
+  };
+};
+
 exports.uploadProfilePhoto = asyncHandler(async (req, res) => {
   const { photoUrl } = req.body;
   if (!photoUrl) {
@@ -40,21 +50,27 @@ exports.uploadDocuments = asyncHandler(async (req, res) => {
     policeClearancePhotoUrl
   ].some(Boolean);
 
-  if (licensePhotoUrl) driver.licensePhoto = licensePhotoUrl;
-  if (nationalIdPhotoUrl) driver.nationalIdPhoto = nationalIdPhotoUrl;
+  if (!driver.documents) driver.documents = {};
+  if (licenseNumber || licenseExpiry) resetDocumentReview(driver, 'licensePhoto');
+  if (nationalId) resetDocumentReview(driver, 'nationalIdPhoto');
+  if (licensePhotoUrl) {
+    driver.licensePhoto = licensePhotoUrl;
+    driver.documents.licensePhoto = { data: licensePhotoUrl, status: 'pending', updatedAt: new Date() };
+  }
+  if (nationalIdPhotoUrl) {
+    driver.nationalIdPhoto = nationalIdPhotoUrl;
+    driver.documents.nationalIdPhoto = { data: nationalIdPhotoUrl, status: 'pending', updatedAt: new Date() };
+  }
   if (licenseNumber) driver.licenseNumber = licenseNumber;
   if (licenseExpiry) driver.licenseExpiry = licenseExpiry;
   if (nationalId) driver.nationalId = nationalId;
   if (librePhotoUrl) {
-    if (!driver.documents) driver.documents = {};
     driver.documents.librePhoto = { data: librePhotoUrl, status: 'pending', updatedAt: new Date() };
   }
   if (insurancePhotoUrl) {
-    if (!driver.documents) driver.documents = {};
     driver.documents.insurancePhoto = { data: insurancePhotoUrl, status: 'pending', updatedAt: new Date() };
   }
   if (policeClearancePhotoUrl) {
-    if (!driver.documents) driver.documents = {};
     driver.documents.policeClearancePhoto = { data: policeClearancePhotoUrl, status: 'pending', updatedAt: new Date() };
   }
 
@@ -198,12 +214,14 @@ exports.submitDriverOnboarding = asyncHandler(async (req, res) => {
     insurancePhoto: vehicleInsurancePhotoUrl
   });
 
+  if (!driver.documents) driver.documents = {};
   driver.licensePhoto = licensePhotoUrl;
+  driver.documents.licensePhoto = { data: licensePhotoUrl, status: 'pending', updatedAt: new Date() };
   driver.licenseNumber = normalizedLicenseNumber;
   driver.licenseExpiry = licenseExpiryDate;
   driver.nationalId = String(nationalId).trim();
   driver.nationalIdPhoto = nationalIdPhotoUrl;
-  if (!driver.documents) driver.documents = {};
+  driver.documents.nationalIdPhoto = { data: nationalIdPhotoUrl, status: 'pending', updatedAt: new Date() };
   driver.documents.librePhoto = { data: librePhotoUrl, status: 'pending', updatedAt: new Date() };
   driver.documents.insurancePhoto = {
     data: commercialInsurancePhotoUrl,

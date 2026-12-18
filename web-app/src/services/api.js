@@ -324,6 +324,7 @@ export const adminAPI = {
   respondToSOS: (sosId) => api.post(`/admin/monitoring/sos/${sosId}/respond`),
   // Driver management endpoints
   getDriverDocuments: (driverId) => api.get(`/admin/drivers/${driverId}/documents`),
+  reviewDriverDocument: (driverId, docType, status, reason) => api.put(`/admin/drivers/${driverId}/documents/${docType}/review`, { status, reason }),
   approveDriver: (driverId) => api.put(`/admin/drivers/${driverId}/approve`),
   rejectDriver: (driverId, reason) => api.put(`/admin/drivers/${driverId}/reject`, { reason }),
   suspendDriver: (driverId, reason) => api.put(`/admin/drivers/${driverId}/suspend`, { reason }),

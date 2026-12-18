@@ -1,5 +1,25 @@
 const mongoose = require('mongoose');
 
+const driverDocumentSchema = new mongoose.Schema({
+  data: String,
+  status: {
+    type: String,
+    enum: ['pending', 'uploaded', 'approved', 'rejected', 'resubmit_required'],
+    default: 'pending'
+  },
+  updatedAt: Date,
+  reviewedAt: Date,
+  reviewedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
+  },
+  reviewNotes: {
+    type: String,
+    default: null
+  }
+}, { _id: false });
+
 const driverSchema = new mongoose.Schema({
   user: {
     type: mongoose.Schema.Types.ObjectId,
@@ -70,10 +90,11 @@ const driverSchema = new mongoose.Schema({
   },
   safetyTrainingReviewedAt: Date,
   documents: {
-    licensePhoto: { data: String, status: { type: String, default: 'pending' }, updatedAt: Date },
-    librePhoto: { data: String, status: { type: String, default: 'pending' }, updatedAt: Date },
-    insurancePhoto: { data: String, status: { type: String, default: 'pending' }, updatedAt: Date },
-    policeClearancePhoto: { data: String, status: { type: String, default: 'pending' }, updatedAt: Date },
+    licensePhoto: { type: driverDocumentSchema, default: () => ({}) },
+    nationalIdPhoto: { type: driverDocumentSchema, default: () => ({}) },
+    librePhoto: { type: driverDocumentSchema, default: () => ({}) },
+    insurancePhoto: { type: driverDocumentSchema, default: () => ({}) },
+    policeClearancePhoto: { type: driverDocumentSchema, default: () => ({}) },
   },
   isAvailable: {
     type: Boolean,

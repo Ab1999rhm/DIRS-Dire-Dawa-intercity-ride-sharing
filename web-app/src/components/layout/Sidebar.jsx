@@ -4,8 +4,8 @@ import { useAuth } from '../../context/AuthContext';
 import {
   FaTachometerAlt, FaUsers, FaCar,
   FaExclamationTriangle, FaFileAlt, FaCog, FaSignOutAlt, FaTimes,
-  FaMapMarkerAlt, FaRoute, FaShieldAlt, FaHeadset, FaChartLine, FaBell,
-  FaBolt, FaTag, FaHome, FaUser, FaChevronLeft, FaChevronRight,
+  FaMapMarkerAlt, FaRoute, FaShieldAlt, FaChartLine, FaBell,
+  FaBolt, FaHome, FaUser, FaChevronLeft, FaChevronRight,
   FaSiren, FaNewspaper, FaWrench, FaChartBar, FaChartPie,
   FaUserTie, FaUserGraduate, FaCarSide, FaCarCrash,
   FaBullseye, FaFlag, FaGlobe, FaCheckCircle, FaDatabase,
@@ -108,7 +108,6 @@ const Sidebar = ({ mobileOpen, onClose }) => {
       items: [
         { path: '/admin/safety', icon: <FaShieldAlt />, label: t('admin.safetySecurity'), badge: null },
         { path: '/admin/dispatch-contacts', icon: <FaPhone />, label: 'Dispatch Contacts', badge: null },
-        { path: '/admin/support', icon: <FaHeadset />, label: t('admin.supportSystem'), badge: null },
       ]
     },
     {
@@ -127,7 +126,6 @@ const Sidebar = ({ mobileOpen, onClose }) => {
         { path: '/admin/content', icon: <FaNewspaper />, label: t('admin.contentNotifications'), badge: null },
         { path: '/admin/places', icon: <FaMapMarkerAlt />, label: 'Places', badge: null },
         { path: '/admin/tariffs', icon: <FaBolt />, label: t('admin.tariffs') || 'Tariffs & Pricing', badge: null },
-        { path: '/admin/promos', icon: <FaTag />, label: t('admin.promos') || 'Promo Codes', badge: null },
         { path: '/admin/configuration', icon: <FaWrench />, label: t('admin.systemConfiguration'), badge: null },
       ]
     },
