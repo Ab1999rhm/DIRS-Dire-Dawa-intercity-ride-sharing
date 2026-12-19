@@ -1820,7 +1820,7 @@ describe('Intercity chat access', () => {
 });
 
 describe('Overdue intercity trips', () => {
-  it('rejects starting a boarding trip after its scheduled day has passed', async () => {
+  it('rejects starting a boarding trip after departure plus configured grace', async () => {
     const overdueDriverUser = await User.create({
       firstName: 'Overdue',
       lastName: 'Driver',
@@ -1877,7 +1877,7 @@ describe('Overdue intercity trips', () => {
       .set('Authorization', `Bearer ${overdueToken}`);
 
     expect(response.statusCode).toBe(409);
-    expect(response.body.error).toContain('scheduled departure day has passed');
+    expect(response.body.error).toMatch(/departure grace period \(30 minutes\)/i);
     expect((await VehicleTrip.findById(trip._id)).status).toBe('boarding');
   });
 });

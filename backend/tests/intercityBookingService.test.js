@@ -1731,6 +1731,15 @@ describe('intercity booking settlement', () => {
     expect(outsideConfiguredWindow.body.error).toMatch(/60 minutes before/i);
     await VehicleTrip.updateOne(
       { _id: trip._id },
+      { $set: { departureTime: new Date(Date.now() - 31 * 60 * 1000) } }
+    );
+    const pastDepartureGrace = await request(app)
+      .post(`/api/rides/intercity/trips/${trip._id}/start`)
+      .set('Authorization', `Bearer ${driverToken}`);
+    expect(pastDepartureGrace.statusCode).toBe(409);
+    expect(pastDepartureGrace.body.error).toMatch(/departure grace period/i);
+    await VehicleTrip.updateOne(
+      { _id: trip._id },
       { $set: { departureTime: new Date(Date.now() + 45 * 60 * 1000) } }
     );
 

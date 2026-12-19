@@ -292,15 +292,20 @@ describe('DriverTrips ticket scanner', () => {
     container.remove();
   });
 
-  test('marks a boarding trip overdue and removes Start Trip after its scheduled day', async () => {
+  test('marks a boarding trip overdue and removes Start Trip after departure grace', async () => {
     const yesterday = new Date(Date.now() - 36 * 60 * 60 * 1000).toISOString();
     ridesAPI.driverTrips.mockResolvedValue({
-      data: { trips: [], vehicleTrips: [createIntercityTrip('boarding', yesterday)] }
+      data: {
+        trips: [],
+        departureGraceMinutes: 30,
+        vehicleTrips: [createIntercityTrip('boarding', yesterday)]
+      }
     });
 
     const { container, root } = await renderDriverTrips();
 
     expect(container.textContent).toContain('Overdue');
+    expect(container.textContent).toContain('departure grace period has passed');
     expect(container.textContent).toContain('await passenger refund requests and admin review');
     expect([...container.querySelectorAll('button')].some(button => button.textContent.includes('Start Trip'))).toBe(false);
     expect(ridesAPI.startIntercityTrip).not.toHaveBeenCalled();

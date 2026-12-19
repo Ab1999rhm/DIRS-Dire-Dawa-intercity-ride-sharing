@@ -1805,14 +1805,18 @@ exports.getDriverTrips = asyncHandler(async (req, res) => {
       .populate('passengers', 'passenger selectedSeats estimatedFare status')
       .sort({ createdAt: -1 })
       .limit(parseInt(limit)),
-    PlatformSettings.findOne({ isActive: true }).select('intercity.tripStartWindowMinutes').lean()
+    PlatformSettings.findOne({ isActive: true }).select('intercity.tripStartWindowMinutes intercity.departureGraceMinutes').lean()
   ]);
   const configuredStartWindow = settings?.intercity?.tripStartWindowMinutes;
   const tripStartWindowMinutes = Number.isInteger(configuredStartWindow) && configuredStartWindow >= 0 && configuredStartWindow <= 180
     ? configuredStartWindow
     : 30;
+  const configuredDepartureGrace = settings?.intercity?.departureGraceMinutes;
+  const departureGraceMinutes = Number.isInteger(configuredDepartureGrace) && configuredDepartureGrace >= 0 && configuredDepartureGrace <= 240
+    ? configuredDepartureGrace
+    : 30;
 
-  res.json({ trips, vehicleTrips, tripStartWindowMinutes, total, page: parseInt(page), pages: Math.ceil(total / limit) });
+  res.json({ trips, vehicleTrips, tripStartWindowMinutes, departureGraceMinutes, total, page: parseInt(page), pages: Math.ceil(total / limit) });
 });
 
 exports.getTripDetails = asyncHandler(async (req, res) => {

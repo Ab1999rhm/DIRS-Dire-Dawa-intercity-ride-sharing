@@ -1524,14 +1524,8 @@ exports.startScheduledTrip = asyncHandler(async (req, res) => {
           : `Trip cannot start while its status is ${currentTrip.status}`
       };
     }
-    if (getAddisAbabaDateKey(currentTrip.departureTime) < getAddisAbabaDateKey(new Date())) {
-      return {
-        status: 409,
-        error: 'The scheduled departure day has passed; this trip is overdue and cannot be started'
-      };
-    }
     const settings = await PlatformSettings.findOne({ isActive: true })
-      .select('intercity.tripStartWindowMinutes')
+      .select('intercity.tripStartWindowMinutes intercity.departureGraceMinutes')
       .lean();
     const configuredWindow = settings?.intercity?.tripStartWindowMinutes;
     const tripStartWindowMinutes = Number.isInteger(configuredWindow)
@@ -1539,16 +1533,38 @@ exports.startScheduledTrip = asyncHandler(async (req, res) => {
       && configuredWindow <= 180
       ? configuredWindow
       : 30;
-    const startCutoff = new Date(Date.now() + tripStartWindowMinutes * 60 * 1000);
-    if (currentTrip.departureTime > startCutoff) {
+    const configuredGrace = settings?.intercity?.departureGraceMinutes;
+    const departureGraceMinutes = Number.isInteger(configuredGrace)
+      && configuredGrace >= 0
+      && configuredGrace <= 240
+      ? configuredGrace
+      : 30;
+    const now = new Date();
+    const departureTime = new Date(currentTrip.departureTime);
+    const earliestStart = new Date(departureTime.getTime() - tripStartWindowMinutes * 60 * 1000);
+    const latestStart = new Date(departureTime.getTime() + departureGraceMinutes * 60 * 1000);
+    if (now < earliestStart) {
       const timingMessage = tripStartWindowMinutes === 0
         ? 'at or after its scheduled departure'
         : `${tripStartWindowMinutes} minutes before its scheduled departure`;
       return { status: 409, error: `Trip can start ${timingMessage}` };
     }
+    if (now > latestStart) {
+      return {
+        status: 409,
+        error: `Trip cannot be started after the departure grace period (${departureGraceMinutes} minutes)`
+      };
+    }
     const updated = await VehicleTrip.findOneAndUpdate(
-      { _id: currentTrip._id, status: 'boarding', departureTime: { $lte: startCutoff } },
-      { $set: { status: 'in_progress', delayStatus: 'on_time' } },
+      {
+        _id: currentTrip._id,
+        status: 'boarding',
+        departureTime: {
+          $gte: new Date(now.getTime() - departureGraceMinutes * 60 * 1000),
+          $lte: new Date(now.getTime() + tripStartWindowMinutes * 60 * 1000)
+        }
+      },
+      { $set: { status: 'in_progress', delayStatus: now <= departureTime ? 'on_time' : 'delayed' } },
       { new: true }
     );
     if (!updated) {

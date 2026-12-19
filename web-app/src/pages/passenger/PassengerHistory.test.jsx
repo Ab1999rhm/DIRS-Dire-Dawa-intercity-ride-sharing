@@ -280,4 +280,43 @@ describe('PassengerHistory deduplication and stats', () => {
     act(() => root.unmount());
     container.remove();
   });
+
+  test('uses backend overdue status for an unfinished intercity trip', async () => {
+    ridesAPI.passengerTrips.mockResolvedValue({
+      data: {
+        trips: [],
+        intercityBookings: [{
+          _id: 'ic-backend-overdue',
+          bookingStatus: 'confirmed',
+          paymentStatus: 'paid',
+          estimatedFare: 300,
+          createdAt: new Date().toISOString(),
+          vehicleTrip: {
+            _id: 'vt-backend-overdue',
+            departureCity: 'Dire Dawa',
+            destinationCity: 'Harar',
+            departureTime: new Date(Date.now() - 60 * 60_000).toISOString(),
+            vehicleType: 'bus',
+            status: 'scheduled',
+            delayStatus: 'overdue'
+          }
+        }],
+        total: 1,
+        pages: 1
+      }
+    });
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<MemoryRouter><PassengerHistory /></MemoryRouter>);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.textContent).toContain('Scheduled departure passed');
+    act(() => root.unmount());
+    container.remove();
+  });
 });

@@ -40,20 +40,6 @@ const formatFare = (value) => {
 
 const ACTIVE_STATUSES = ['driver_arriving', 'driver_arrived', 'in_progress'];
 
-const getAddisAbabaDateKey = (date) => {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Africa/Addis_Ababa',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  }).formatToParts(date);
-  const values = parts.reduce((result, { type, value }) => {
-    result[type] = value;
-    return result;
-  }, {});
-  return `${values.year}-${values.month}-${values.day}`;
-};
-
 const getNextStep = (status) => {
   if (status === 'driver_arriving') return 'Next: Confirm arrival at pickup';
   if (status === 'driver_arrived') return 'Next: Start the trip';
@@ -84,6 +70,7 @@ const DriverTrips = () => {
 
   const [trips, setTrips] = useState([]);
   const [tripStartWindowMinutes, setTripStartWindowMinutes] = useState(30);
+  const [departureGraceMinutes, setDepartureGraceMinutes] = useState(30);
   const [currentLocation, setCurrentLocation] = useState(null);
   const [clockNow, setClockNow] = useState(Date.now());
   const [loading, setLoading] = useState(true);
@@ -135,6 +122,10 @@ const DriverTrips = () => {
       const configuredStartWindow = res.data?.tripStartWindowMinutes;
       if (Number.isInteger(configuredStartWindow) && configuredStartWindow >= 0 && configuredStartWindow <= 180) {
         setTripStartWindowMinutes(configuredStartWindow);
+      }
+      const configuredDepartureGrace = res.data?.departureGraceMinutes;
+      if (Number.isInteger(configuredDepartureGrace) && configuredDepartureGrace >= 0 && configuredDepartureGrace <= 240) {
+        setDepartureGraceMinutes(configuredDepartureGrace);
       }
       
       // Normalize VehicleTrips for display
@@ -456,13 +447,17 @@ const DriverTrips = () => {
           {pagedTrips.map(trip => {
             const departureTime = new Date(trip.vehicleTrip?.departureTime).getTime();
             const startWindowOpensAt = departureTime - tripStartWindowMinutes * 60 * 1000;
+            const departureGraceEndsAt = departureTime + departureGraceMinutes * 60 * 1000;
             const isIntercitySchedule = trip.isVehicleTrip && trip.rideType === 'intercity';
-            const isPastScheduledDay = isIntercitySchedule
+            const isPastDepartureGrace = isIntercitySchedule
               && Number.isFinite(departureTime)
-              && getAddisAbabaDateKey(new Date(departureTime)) < getAddisAbabaDateKey(new Date(clockNow));
+              && clockNow > departureGraceEndsAt;
+            const isBackendOverdue = isIntercitySchedule && trip.vehicleTrip?.delayStatus === 'overdue';
+            const isOverdue = isPastDepartureGrace || isBackendOverdue;
             const canStartTrip = Number.isFinite(departureTime)
               && clockNow >= startWindowOpensAt
-              && !isPastScheduledDay;
+              && clockNow <= departureGraceEndsAt
+              && !isBackendOverdue;
             const minutesUntilStart = Number.isFinite(departureTime)
               ? Math.max(0, Math.ceil((startWindowOpensAt - clockNow) / 60000))
               : null;
@@ -499,7 +494,7 @@ const DriverTrips = () => {
                 <span className={`status-badge ${trip.status}`}>
                   {formatTripStatus(trip.status)}
                 </span>
-                {isPastScheduledDay && ['scheduled', 'boarding'].includes(trip.status) && (
+                {isOverdue && ['scheduled', 'boarding'].includes(trip.status) && (
                   <span className="status-badge overdue">Overdue</span>
                 )}
                 <div className="driver-trip-actions">
@@ -532,9 +527,9 @@ const DriverTrips = () => {
                   </button>
                 </div>
               </div>
-              {isPastScheduledDay && ['scheduled', 'boarding'].includes(trip.status) ? (
+              {isOverdue && ['scheduled', 'boarding'].includes(trip.status) ? (
                 <p className="driver-intercity-trip-guidance driver-intercity-trip-guidance--overdue" role="status">
-                  The scheduled departure day has passed. This trip is overdue and cannot be started; await passenger refund requests and admin review.
+                  The departure grace period has passed. This trip is overdue and cannot be started; await passenger refund requests and admin review.
                 </p>
               ) : trip.isVehicleTrip && trip.rideType === 'intercity' && trip.status === 'scheduled' ? (
                 <p className="driver-intercity-trip-guidance">

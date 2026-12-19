@@ -85,12 +85,10 @@ const PassengerHistory = () => {
       const normalizedIntercityBookings = collapsedIntercity.map(({ booking, groupedCount }) => {
         const vehicleTrip = booking.vehicleTrip || {};
         const expiredUnpaid = isExpiredUnpaidIntercityBooking(booking);
-        const departureMs = vehicleTrip.departureTime ? new Date(vehicleTrip.departureTime).getTime() : null;
         const isPastUnfinished = !expiredUnpaid
-          && !['completed', 'cancelled'].includes(vehicleTrip.status)
+          && ['scheduled', 'boarding'].includes(vehicleTrip.status)
           && ['confirmed', 'checked_in', 'reserved'].includes(booking.bookingStatus)
-          && departureMs !== null
-          && departureMs + 120 * 60_000 < Date.now();
+          && vehicleTrip.delayStatus === 'overdue';
         const status = ['cancelled', 'expired', 'refunded'].includes(booking.bookingStatus)
           || vehicleTrip.status === 'cancelled'
           || expiredUnpaid
@@ -109,7 +107,7 @@ const PassengerHistory = () => {
           rideType: 'intercity',
           status,
           isExpiredUnpaid: expiredUnpaid,
-          isOverdueUnfinished: isPastUnfinished || vehicleTrip.delayStatus === 'overdue',
+          isOverdueUnfinished: isPastUnfinished,
           groupedAttemptsCount: Math.max(Number(booking.groupedAttemptsCount) || 1, groupedCount),
           pickupLocation: booking.pickupLocation || { address: vehicleTrip.departureCity || 'Dire Dawa' },
           dropoffLocation: booking.dropoffLocation || { address: vehicleTrip.destinationCity || 'Destination' },
