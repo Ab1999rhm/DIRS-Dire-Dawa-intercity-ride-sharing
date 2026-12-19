@@ -6969,6 +6969,46 @@ const normalizePricingRouteKey = (departureCity, destinationCity) => {
   return departure && destination ? `${departure}|${destination}` : null;
 };
 
+const normalizePricingCity = (value) => String(value || '')
+  .trim()
+  .toLowerCase()
+  .replace(/,\s*ethiopia\s*$/i, '')
+  .replace(/\s*\([^)]*\)\s*$/i, '')
+  .replace(/[^a-z0-9\s]/g, '')
+  .replace(/\s+/g, ' ')
+  .trim();
+
+const routePricingConfigIsUsed = async (config) => {
+  if (!config.departureCity || !config.destinationCity) return false;
+  const departure = normalizePricingCity(config.departureCity);
+  const destination = normalizePricingCity(config.destinationCity);
+  const trips = await VehicleTrip.find({
+    rideType: 'intercity',
+    vehicleType: config.vehicleType
+  }).select('_id departureCity destinationCity farePricing').lean();
+  const matchingTripIds = trips
+    .filter(trip => (
+      normalizePricingCity(trip.departureCity) === departure
+      && normalizePricingCity(trip.destinationCity) === destination
+    ))
+    .map(trip => trip._id);
+  if (matchingTripIds.length) return true;
+
+  const activeBookings = await RideRequest.find({
+    vehicleTrip: { $exists: true, $ne: null },
+    bookingStatus: { $nin: ['cancelled', 'expired', 'refunded'] }
+  })
+    .populate('vehicleTrip', 'rideType vehicleType departureCity destinationCity')
+    .lean();
+  return activeBookings.some(request => {
+    const trip = request.vehicleTrip;
+    return trip?.rideType === 'intercity'
+      && trip?.vehicleType === config.vehicleType
+      && normalizePricingCity(trip.departureCity) === departure
+      && normalizePricingCity(trip.destinationCity) === destination;
+  });
+};
+
 exports.createPricingConfig = asyncHandler(async (req, res) => {
   if (req.body.vehicleType !== 'all' && !(await getVehicleCategory(req.body.vehicleType))) {
     return res.status(400).json({ error: 'Select an active vehicle category for this tariff' });
@@ -7015,15 +7055,26 @@ exports.getPricingConfigs = asyncHandler(async (req, res) => {
     .sort({ updatedAt: -1, createdAt: -1 })
     .skip((page - 1) * limit)
     .limit(parseInt(limit));
+  const enrichedConfigs = [];
+  for (const config of configs) {
+    const serialized = config.toObject();
+    serialized.usedByTripsOrBookings = config.departureCity && config.destinationCity
+      ? await routePricingConfigIsUsed(config)
+      : false;
+    enrichedConfigs.push(serialized);
+  }
   
   const total = await PricingConfig.countDocuments(query);
-  res.json({ configs, total, page: parseInt(page), pages: Math.ceil(total / limit) });
+  res.json({ configs: enrichedConfigs, total, page: parseInt(page), pages: Math.ceil(total / limit) });
 });
 
 exports.updatePricingConfig = asyncHandler(async (req, res) => {
   const oldConfig = await PricingConfig.findById(req.params.id);
   if (!oldConfig) {
     return res.status(404).json({ error: 'Pricing config not found' });
+  }
+  if (oldConfig.departureCity && oldConfig.destinationCity && await routePricingConfigIsUsed(oldConfig)) {
+    return res.status(409).json({ error: 'Route tariff cannot be edited because it is used by scheduled trips or passenger bookings' });
   }
   if (
     req.body.vehicleType
@@ -7077,10 +7128,14 @@ exports.updatePricingConfig = asyncHandler(async (req, res) => {
 });
 
 exports.deletePricingConfig = asyncHandler(async (req, res) => {
-  const config = await PricingConfig.findByIdAndDelete(req.params.id);
+  const config = await PricingConfig.findById(req.params.id);
   if (!config) {
     return res.status(404).json({ error: 'Pricing config not found' });
   }
+  if (config.departureCity && config.destinationCity && await routePricingConfigIsUsed(config)) {
+    return res.status(409).json({ error: 'Route tariff cannot be deleted because it is used by scheduled trips or passenger bookings' });
+  }
+  await PricingConfig.findByIdAndDelete(req.params.id);
   await createAuditLog('pricing', config._id, 'delete', req.user._id, config, null);
   res.json({ message: 'Pricing config deleted' });
 });

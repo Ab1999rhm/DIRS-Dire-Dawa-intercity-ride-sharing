@@ -271,6 +271,10 @@ const AdminTariffs = () => {
   ));
 
   const handleEditRouteTariff = (config) => {
+    if (config.usedByTripsOrBookings) {
+      toast.error('This route tariff is in use by scheduled trips or passenger bookings');
+      return;
+    }
     setRouteConfigId(config._id);
     setRouteDraft({
       departureCity: config.departureCity || 'Dire Dawa',
@@ -285,6 +289,10 @@ const AdminTariffs = () => {
   };
 
   const handleDeleteRouteTariff = async (config) => {
+    if (config.usedByTripsOrBookings) {
+      toast.error('This route tariff is in use and cannot be deleted');
+      return;
+    }
     if (!window.confirm(`Delete the route tariff for ${config.departureCity} → ${config.destinationCity}?`)) return;
     try {
       await adminAPI.deletePricingConfig(config._id);
@@ -512,9 +520,35 @@ const AdminTariffs = () => {
                     {config.vehicleType} · Base {config.baseFare} · KM {config.perKmRate} · Minute {config.perMinuteRate} · Max {config.maximumFare == null ? 'No cap' : config.maximumFare}
                   </div>
                 </div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => handleEditRouteTariff(config)}><FaEdit /> Edit</button>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => handleDeleteRouteTariff(config)}><FaTrash /> Delete</button>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  {config.usedByTripsOrBookings && (
+                    <span style={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      padding: '3px 8px',
+                      borderRadius: 999,
+                      background: '#fef3c7',
+                      color: '#92400e'
+                    }}>
+                      Locked · In use
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={config.usedByTripsOrBookings}
+                    style={config.usedByTripsOrBookings ? { opacity: 0.45, cursor: 'not-allowed', pointerEvents: 'none' } : undefined}
+                    title={config.usedByTripsOrBookings ? 'Used by scheduled trips or passenger bookings' : 'Edit route tariff'}
+                    onClick={() => handleEditRouteTariff(config)}
+                  ><FaEdit /> Edit</button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={config.usedByTripsOrBookings}
+                    style={config.usedByTripsOrBookings ? { opacity: 0.45, cursor: 'not-allowed', pointerEvents: 'none' } : undefined}
+                    title={config.usedByTripsOrBookings ? 'Used by scheduled trips or passenger bookings' : 'Delete route tariff'}
+                    onClick={() => handleDeleteRouteTariff(config)}
+                  ><FaTrash /> Delete</button>
                 </div>
               </div>
             ))}
@@ -522,6 +556,10 @@ const AdminTariffs = () => {
         )}
       </section>
       )}
+
+      <p style={{ margin: '0 0 12px', color: 'var(--text-muted)', fontSize: 12 }}>
+        <strong>Category fallback tariffs:</strong> the cards below are generic intra-city or intercity tariffs. A matching route-specific tariff above takes priority; otherwise these values are used.
+      </p>
 
       {/* Surge Multiplier Toggle */}
       <div className="admin-animate-in-delay-1" style={{

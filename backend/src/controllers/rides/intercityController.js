@@ -142,7 +142,7 @@ exports.createScheduledTrip = asyncHandler(async (req, res) => {
     vehicle, driver, departureCity = 'Dire Dawa', destinationCity,
     departureTerminal, destinationTerminal, departureDate, departureTime,
     estimatedArrivalTime, farePerSeat, fareOverrideEnabled = false, farePricingSnapshot, baggagePolicy,
-    holdDurationMinutes = 60
+    holdDurationMinutes = 15
   } = req.body;
 
   if (!destinationCity) {
@@ -257,7 +257,7 @@ exports.createScheduledTrip = asyncHandler(async (req, res) => {
       farePerSeat: fare.farePerSeat,
       farePricing: fare.farePricing,
       baggagePolicy,
-      holdDurationMinutes: Math.min(120, Math.max(1, Number(holdDurationMinutes) || 60)),
+      holdDurationMinutes: Math.min(120, Math.max(1, Number(holdDurationMinutes) || 15)),
       capacity: vehicleDoc.capacity,
       seats: makeTripSeatLayout(vehicleDoc.capacity, vehicleDoc.seatLayout),
       status: 'scheduled'
@@ -584,7 +584,7 @@ exports.updateScheduledTrip = asyncHandler(async (req, res) => {
   if (!String(trip.departureCity || '').trim() || !String(trip.destinationCity || '').trim()) {
     return res.status(400).json({ error: 'Departure and destination cities are required' });
   }
-  trip.holdDurationMinutes = Math.min(120, Math.max(1, Number(trip.holdDurationMinutes) || 60));
+  trip.holdDurationMinutes = Math.min(120, Math.max(1, Number(trip.holdDurationMinutes) || 15));
   const updatedDeparture = new Date(trip.departureTime);
   if (Number.isNaN(updatedDeparture.getTime()) || updatedDeparture <= new Date()) {
     return res.status(400).json({ error: 'Departure time must be in the future' });
@@ -1602,15 +1602,22 @@ exports.completeTripAndPayout = asyncHandler(async (req, res) => {
         paymentStatus: 'completed'
       }).select('_id').session(session);
       const paidRequestIds = paidBookings.map(booking => booking._id);
-      const paidRequests = paidRequestIds.length
-        ? await Payment.find({ rideRequest: { $in: paidRequestIds }, status: 'completed' }).session(session)
-        : [];
+      const paidRequests = await Payment.find({
+        status: 'completed',
+        $or: [
+          ...(paidRequestIds.length ? [{ rideRequest: { $in: paidRequestIds } }] : []),
+          { vehicleTrip: trip._id }
+        ]
+      }).session(session);
       const commissionPercent = (await getPlatformCommissionRate(session)) * 100;
       let payoutBase = 0;
       let commissionAmount = 0;
       let driverAmount = 0;
       for (const payment of paidRequests) {
         const amount = Number(payment.amount || 0);
+        if (!(Number(payment.fareAmount) > 0)) {
+          payment.fareAmount = amount;
+        }
         const paymentCommission = Math.round(amount * commissionPercent) / 100;
         const paymentDriverAmount = Math.round((amount - paymentCommission) * 100) / 100;
         payment.driver = driver._id;

@@ -127,7 +127,7 @@ const vehicleTripSchema = new mongoose.Schema({
   },
   holdDurationMinutes: {
     type: Number,
-    default: 60,
+    default: 15,
     min: 1,
     max: 120
   },

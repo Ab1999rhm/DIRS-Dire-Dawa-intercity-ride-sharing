@@ -299,7 +299,13 @@ const DriverEarnings = () => {
           />
         ) : (
           <div className="history-list">
-            {history.map(payment => (
+            {history.map(payment => {
+              const isUnsettledIntercity = payment.type === 'trip_payment'
+                && Boolean(payment.vehicleTrip)
+                && Number(payment.driverEarnings || 0) === 0
+                && payment.vehicleTrip.payoutStatus !== 'paid'
+                && payment.vehicleTrip.status !== 'completed';
+              return (
               <Card key={payment._id} className="history-item earnings-history-item" padding="md">
                 <div className="earnings-history-main">
                   <div className={`earnings-history-icon ${payment.type === 'withdrawal' ? 'withdrawal' : 'trip'}`}>
@@ -324,7 +330,10 @@ const DriverEarnings = () => {
                     {payment.type === 'trip_payment' && (
                       <span className="earnings-history-breakdown">
                         Fare ETB {Number(payment.fareAmount || payment.amount || 0).toFixed(2)}
-                        {' · '}Platform commission ETB {Number(payment.platformCommission || 0).toFixed(2)}
+                        {' · '}
+                        {isUnsettledIntercity
+                          ? 'Commission calculated when trip completes'
+                          : `Platform commission ETB ${Number(payment.platformCommission || 0).toFixed(2)}`}
                       </span>
                     )}
                   </div>
@@ -333,17 +342,24 @@ const DriverEarnings = () => {
                   <div className="earnings-history-amount-copy">
                     <span className={payment.type === 'withdrawal' ? 'withdrawal-amount' : 'credited-amount'}>
                       {payment.type === 'withdrawal'
-                        ? `-${Number(payment.amount || 0).toFixed(2)}`
-                        : `+${Number(payment.driverEarnings ?? payment.amount ?? 0).toFixed(2)}`} ETB
+                        ? `-${Number(payment.amount || 0).toFixed(2)} ETB`
+                        : isUnsettledIntercity
+                          ? 'Pending'
+                          : `+${Number(payment.driverEarnings ?? payment.amount ?? 0).toFixed(2)} ETB`}
                     </span>
-                    {payment.type === 'trip_payment' && <small>Net payout</small>}
+                    {payment.type === 'trip_payment' && (
+                      <small>{isUnsettledIntercity ? 'Held until trip completes' : 'Net payout'}</small>
+                    )}
                   </div>
-                  <span className={`earnings-status ${payment.status}`}>
-                    {payment.type === 'trip_payment' && payment.status === 'completed' ? 'Credited' : payment.status}
+                  <span className={`earnings-status ${isUnsettledIntercity ? 'pending' : payment.status}`}>
+                    {payment.type === 'trip_payment' && payment.status === 'completed'
+                      ? (isUnsettledIntercity ? 'In escrow' : 'Credited')
+                      : payment.status}
                   </span>
                 </div>
               </Card>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

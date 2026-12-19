@@ -28,7 +28,7 @@ const createEmptyTrip = () => ({
   farePerSeat: '',
   fareOverrideEnabled: false,
   baggagePolicy: '',
-  holdDurationMinutes: 60
+  holdDurationMinutes: 15
 });
 
 const createEmptyDestination = () => ({
@@ -250,6 +250,7 @@ const AdminIntercity = () => {
     try {
       const tariffOnlyTrip = {
         ...trip,
+        holdDurationMinutes: Number(trip.holdDurationMinutes),
         fareOverrideEnabled: false,
         farePerSeat: fareQuote?.farePerSeat ?? trip.farePerSeat,
         farePricingSnapshot: fareQuote?.farePricing
@@ -323,7 +324,7 @@ const AdminIntercity = () => {
       farePerSeat: item.farePerSeat || '',
       fareOverrideEnabled: false,
       baggagePolicy: item.baggagePolicy || '',
-      holdDurationMinutes: item.holdDurationMinutes || 60
+      holdDurationMinutes: item.holdDurationMinutes || 15
     });
     setFareQuote(null);
     setFareQuoteError('');

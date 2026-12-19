@@ -635,7 +635,7 @@ exports.getDriverEarningsHistory = asyncHandler(async (req, res) => {
 
   const payments = await Payment.find(query)
     .populate('trip', 'pickupLocation dropoffLocation createdAt vehicleType')
-    .populate('vehicleTrip', 'departureCity destinationCity departureTime')
+    .populate('vehicleTrip', 'departureCity destinationCity departureTime status payoutStatus escrowStatus')
     .sort({ createdAt: -1 })
     .skip((page - 1) * limit)
     .limit(parseInt(limit));
