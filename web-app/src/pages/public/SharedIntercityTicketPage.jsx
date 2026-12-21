@@ -83,8 +83,8 @@ const SharedIntercityTicketPage = () => {
           <span>Status: {ticket.status || 'confirmed'}</span>
           {ticket.departureTerminal && <span>Departure terminal: {ticket.departureTerminal}</span>}
           {ticket.destinationTerminal && <span>Arrival terminal: {ticket.destinationTerminal}</span>}
-          {ticket.departureTime && <span>Departure: {new Date(ticket.departureTime).toLocaleString()}</span>}
-          {ticket.estimatedArrivalTime && <span>Estimated arrival: {new Date(ticket.estimatedArrivalTime).toLocaleString()}</span>}
+          {ticket.departureTime && <span>Departure: {new Date(ticket.departureTime).toLocaleString('en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })}</span>}
+          {ticket.estimatedArrivalTime && <span>Estimated arrival: {new Date(ticket.estimatedArrivalTime).toLocaleString('en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })}</span>}
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
             <button type="button" className="btn btn-primary" onClick={downloadQr}>Download QR</button>
             <button type="button" className="btn btn-ghost" onClick={shareTicket}>Share ticket link</button>

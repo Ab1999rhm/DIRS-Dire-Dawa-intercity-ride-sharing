@@ -35,6 +35,7 @@ import SeatPickerModal from '../../components/passenger/SeatPickerModal';
 import DigitalTicketModal from '../../components/passenger/DigitalTicketModal';
 import FareBreakdownModal from '../../components/passenger/FareBreakdownModal';
 import InAppChat from '../../components/passenger/InAppChat';
+import { formatDateTime12h } from '../../utils/dateTimeFormat';
 import './Passenger.css';
 
 const SOS_TYPES = [
@@ -2355,7 +2356,7 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
                   <div key={n._id || idx} className={`passenger-notif-item${n.isRead ? '' : ' unread'}`} onClick={() => handlePassengerNotifClick(n)}>
                     <div className="passenger-notif-item-title">{n.title || (n.type || 'Update').replace(/_/g, ' ')}</div>
                     <div className="passenger-notif-item-msg">{n.message || n.body || ''}</div>
-                    {n.createdAt && <div className="passenger-notif-item-time">{new Date(n.createdAt).toLocaleString()}</div>}
+                    {n.createdAt && <div className="passenger-notif-item-time">{formatDateTime12h(n.createdAt)}</div>}
                   </div>
                 ))}
               </div>
@@ -2733,7 +2734,7 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
               <span className="booking-step-number">5</span>
               <span className="booking-step-label">Schedule Ride</span>
               {scheduleEnabled && scheduledTime && (
-                <span className="booking-step-done">✓ {new Date(scheduledTime).toLocaleString()}</span>
+                <span className="booking-step-done">✓ {formatDateTime12h(scheduledTime)}</span>
               )}
             </div>
             <div className="schedule-ride-toggle">

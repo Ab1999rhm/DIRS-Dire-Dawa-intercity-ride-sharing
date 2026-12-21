@@ -7,6 +7,7 @@ import {
 import { jsPDF } from 'jspdf';
 import { ridesAPI } from '../../services/api';
 import { collapseExpiredUnpaidIntercityBookings } from '../../utils/intercityBookings';
+import { formatDateTime12h, formatTime12h } from '../../utils/dateTimeFormat';
 import Modal from '../../components/common/Modal';
 import { useAuth } from '../../context/AuthContext';
 import '../passenger/Passenger.css';
@@ -374,8 +375,8 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
       `Route: ${ticket.from} to ${ticket.to}`,
       ticket.departureTerminal && `Departure terminal: ${ticket.departureTerminal}`,
       ticket.destinationTerminal && `Destination terminal: ${ticket.destinationTerminal}`,
-      `Departure: ${new Date(ticket.departureTime).toLocaleString()}`,
-      ticket.estimatedArrivalTime && `Estimated arrival: ${new Date(ticket.estimatedArrivalTime).toLocaleString()}`,
+      `Departure: ${formatDateTime12h(ticket.departureTime)}`,
+      ticket.estimatedArrivalTime && `Estimated arrival: ${formatDateTime12h(ticket.estimatedArrivalTime)}`,
       `Seat(s): ${(ticket.seatNumbers || []).join(', ')}`,
       `Status: ${ticket.status || 'confirmed'}`
     ].filter(Boolean);
@@ -544,9 +545,9 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
                     <span>{trip.destinationCity}</span>
                   </div>
                   <div className="intercity-trip-schedule">
-                    <span><FaCalendarAlt aria-hidden="true" /> Departure: {new Date(trip.departureTime).toLocaleString()}</span>
+                    <span><FaCalendarAlt aria-hidden="true" /> Departure: {formatDateTime12h(trip.departureTime)}</span>
                     {trip.estimatedArrivalTime && (
-                      <span><FaCalendarAlt aria-hidden="true" /> Arrival: {new Date(trip.estimatedArrivalTime).toLocaleString()}</span>
+                      <span><FaCalendarAlt aria-hidden="true" /> Arrival: {formatDateTime12h(trip.estimatedArrivalTime)}</span>
                     )}
                     {trip.departureTerminal && <span>Departure terminal: {trip.departureTerminal}</span>}
                     {trip.destinationTerminal && <span>Arrival terminal: {trip.destinationTerminal}</span>}
@@ -684,13 +685,13 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
             <article className="intercity-booking-card" key={booking._id}>
               <strong className="intercity-booking-route">{booking.trip?.departureCity} → {booking.trip?.destinationCity}</strong>
               <div className="intercity-booking-details">
-                <span>{booking.trip?.departureTime ? new Date(booking.trip.departureTime).toLocaleString() : 'Trip details unavailable'}</span>
+                <span>{booking.trip?.departureTime ? formatDateTime12h(booking.trip.departureTime) : 'Trip details unavailable'}</span>
                 <span>Seats: {booking.selectedSeats?.join(', ')} · {booking.estimatedFare} ETB</span>
                 <span>Booking: {booking.bookingStatus} · Payment: {booking.paymentStatus}</span>
                 {booking.bookingStatus === 'reserved' && booking.holdExpiresAt && (
                   <span className={holdActive ? 'intercity-hold-active' : 'intercity-hold-expired'}>
                     {holdActive
-                      ? `Seat hold expires at ${new Date(booking.holdExpiresAt).toLocaleTimeString()}`
+                      ? `Seat hold expires at ${formatTime12h(booking.holdExpiresAt)}`
                       : 'Seat hold expired. Choose the seats again to book.'}
                   </span>
                 )}
@@ -977,7 +978,7 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
               <div className="intercity-hold-panel">
                 <strong className={new Date(reservation.holdExpiresAt).getTime() > currentTime ? 'intercity-hold-active' : 'intercity-hold-expired'}>
                   {new Date(reservation.holdExpiresAt).getTime() > currentTime
-                    ? `Seat held until ${new Date(reservation.holdExpiresAt).toLocaleTimeString()}`
+                    ? `Seat held until ${formatTime12h(reservation.holdExpiresAt)}`
                     : 'This seat hold has expired. Close this window and select seats again.'}
                 </strong>
                 <div>
@@ -1072,7 +1073,7 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
             <div className="digital-ticket-details">
               <div>
                 <span><FaCalendarAlt /> Departure</span>
-                <strong>{new Date(ticket.departureTime).toLocaleString()}</strong>
+                <strong>{formatDateTime12h(ticket.departureTime)}</strong>
               </div>
               <div>
                 <span><FaChair /> Seat(s)</span>

@@ -358,7 +358,7 @@ const PassengerHistory = () => {
               <div className="trip-item-header">
                 <div className="trip-item-date">
                   <FaClock size={12} />
-                  {new Date(trip.createdAt).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                  {new Date(trip.createdAt).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })}
                 </div>
                 <StatusBadge status={trip.isExpiredUnpaid ? 'expired' : trip.status} />
               </div>

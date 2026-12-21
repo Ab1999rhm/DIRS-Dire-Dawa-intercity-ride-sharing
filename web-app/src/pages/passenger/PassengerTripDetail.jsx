@@ -562,7 +562,14 @@ const PassengerTripDetail = () => {
     const driverRating = getDriverAverageRating(driver);
     const pickup = trip.pickupLocation?.address || 'N/A';
     const dropoff = trip.dropoffLocation?.address || 'N/A';
-    const date = new Date(trip.createdAt).toLocaleString();
+    const date = new Date(trip.createdAt).toLocaleString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true
+    });
 
     const receipt = `
 ========================================
@@ -686,7 +693,7 @@ Driver rating: ${driverRating ? `${driverRating.toFixed(1)}/5` : 'No ratings yet
           <div>
             <h1 className="passenger-greeting" style={{ fontSize: 18 }}>{t('passenger.tripDetails')}</h1>
             <p className="passenger-location" style={{ fontSize: 12 }}>
-              <FaClock /> {new Date(trip.createdAt).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+              <FaClock /> {new Date(trip.createdAt).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })}
             </p>
           </div>
         </div>

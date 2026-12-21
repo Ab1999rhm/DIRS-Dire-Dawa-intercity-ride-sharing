@@ -121,7 +121,7 @@ const SharedTripPage = () => {
               <span><FaRoute /> {Number(trip.actualDistance).toFixed(1)} km traveled</span>
             )}
             <span>
-              <FaClock /> {locationIsStale ? 'Waiting for a recent GPS update' : `Updated ${locationUpdatedAt.toLocaleTimeString()}`}
+              <FaClock /> {locationIsStale ? 'Waiting for a recent GPS update' : `Updated ${locationUpdatedAt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })}`}
             </span>
             {trip.driverLocation?.accuracy != null && Number.isFinite(Number(trip.driverLocation.accuracy)) && (
               <span>GPS accuracy about {Math.round(Number(trip.driverLocation.accuracy))} m</span>

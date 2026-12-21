@@ -25,7 +25,7 @@ const toViewItem = (m, viewerRole) => ({
   text: m.text,
   edited: Boolean(m.edited),
   deleted: Boolean(m.deleted),
-  time: m.timestamp ? new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Now'
+  time: m.timestamp ? new Date(m.timestamp).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }) : 'Now'
 });
 
 const mergeMessages = (prev, incoming) => {
