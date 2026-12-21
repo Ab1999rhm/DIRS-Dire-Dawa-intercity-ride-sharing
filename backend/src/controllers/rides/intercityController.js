@@ -137,6 +137,19 @@ const quoteIntercityTrip = async (req, res) => {
   });
 };
 
+const parseScheduledDateTime = (value) => {
+  if (!value) return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  const raw = String(value).trim();
+  if (!raw) return null;
+  // Treat naive datetime-local values (without timezone offset) as Africa/Addis_Ababa (+03:00)
+  const normalized = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?$/.test(raw)
+    ? `${raw}+03:00`
+    : raw;
+  const parsed = new Date(normalized);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
 exports.createScheduledTrip = asyncHandler(async (req, res) => {
   const {
     vehicle, driver, departureCity = 'Dire Dawa', destinationCity,
@@ -152,16 +165,16 @@ exports.createScheduledTrip = asyncHandler(async (req, res) => {
   if (!vehicleDoc.driver) {
     return res.status(400).json({ error: 'Assign this vehicle to an approved driver before scheduling a trip' });
   }
-  const departure = departureTime ? new Date(departureTime) : new Date(departureDate);
-  if (!departureDate && !departureTime || Number.isNaN(departure.getTime())) {
+  const departure = departureTime ? parseScheduledDateTime(departureTime) : parseScheduledDateTime(departureDate);
+  if ((!departureDate && !departureTime) || !departure) {
     return res.status(400).json({ error: 'Valid departure date/time is required' });
   }
   if (departure <= new Date()) {
     return res.status(400).json({ error: 'Departure date/time must be in the future' });
   }
+  const parsedArrival = estimatedArrivalTime ? parseScheduledDateTime(estimatedArrivalTime) : null;
   if (estimatedArrivalTime) {
-    const arrival = new Date(estimatedArrivalTime);
-    if (Number.isNaN(arrival.getTime()) || arrival <= departure) {
+    if (!parsedArrival || parsedArrival <= departure) {
       return res.status(400).json({ error: 'Estimated arrival must be after departure' });
     }
   }
@@ -212,7 +225,7 @@ exports.createScheduledTrip = asyncHandler(async (req, res) => {
   }
   const proposedEndTime = getProposedTripEndTime({
     departureTime: departure,
-    estimatedArrivalTime,
+    estimatedArrivalTime: parsedArrival,
     durationMinutes: fare.farePricing?.durationMinutes
   });
   if (!proposedEndTime) {
@@ -236,11 +249,23 @@ exports.createScheduledTrip = asyncHandler(async (req, res) => {
     }
     const scheduleConflict = await findIntercityScheduleConflict({
       driverUserId: tripDriver,
+      vehicleId: vehicleDoc._id,
       startTime: departure,
       endTime: proposedEndTime
     });
     if (scheduleConflict) {
-      return { status: 409, error: 'The selected driver is already assigned to an overlapping trip' };
+      const sameVehicle = String(scheduleConflict.vehicle) === String(vehicleDoc._id);
+      const sameDriver = String(scheduleConflict.driver) === String(tripDriver);
+      const message = scheduleConflict.status === 'in_progress'
+        ? (sameVehicle && !sameDriver
+          ? 'The selected vehicle is currently on an active trip'
+          : sameDriver && !sameVehicle
+            ? 'The selected driver is currently on an active trip'
+            : 'The selected driver and vehicle are currently on an active trip')
+        : (sameVehicle && !sameDriver
+          ? 'The selected vehicle is already assigned to an overlapping trip'
+          : 'The selected driver or vehicle is already assigned to an overlapping trip');
+      return { status: 409, error: message };
     }
     const trip = await VehicleTrip.create({
       vehicle: vehicleDoc._id,
@@ -253,7 +278,7 @@ exports.createScheduledTrip = asyncHandler(async (req, res) => {
       destinationTerminal,
       departureDate: departure,
       departureTime: departure,
-      estimatedArrivalTime: estimatedArrivalTime ? new Date(estimatedArrivalTime) : null,
+      estimatedArrivalTime: parsedArrival,
       farePerSeat: fare.farePerSeat,
       farePricing: fare.farePricing,
       baggagePolicy,
@@ -585,15 +610,18 @@ exports.updateScheduledTrip = asyncHandler(async (req, res) => {
     return res.status(400).json({ error: 'Departure and destination cities are required' });
   }
   trip.holdDurationMinutes = Math.min(120, Math.max(1, Number(trip.holdDurationMinutes) || 15));
-  const updatedDeparture = new Date(trip.departureTime);
-  if (Number.isNaN(updatedDeparture.getTime()) || updatedDeparture <= new Date()) {
+  const updatedDeparture = parseScheduledDateTime(trip.departureTime);
+  if (!updatedDeparture || updatedDeparture <= new Date()) {
     return res.status(400).json({ error: 'Departure time must be in the future' });
   }
+  trip.departureTime = updatedDeparture;
+  trip.departureDate = updatedDeparture;
   if (trip.estimatedArrivalTime) {
-    const updatedArrival = new Date(trip.estimatedArrivalTime);
-    if (Number.isNaN(updatedArrival.getTime()) || updatedArrival <= updatedDeparture) {
+    const updatedArrival = parseScheduledDateTime(trip.estimatedArrivalTime);
+    if (!updatedArrival || updatedArrival <= updatedDeparture) {
       return res.status(400).json({ error: 'Estimated arrival must be after departure' });
     }
+    trip.estimatedArrivalTime = updatedArrival;
   }
   const fareOverrideEnabled = Object.prototype.hasOwnProperty.call(req.body, 'fareOverrideEnabled')
     ? req.body.fareOverrideEnabled === true || req.body.fareOverrideEnabled === 'true'
@@ -650,12 +678,24 @@ exports.updateScheduledTrip = asyncHandler(async (req, res) => {
     }
     const scheduleConflict = await findIntercityScheduleConflict({
       driverUserId: tripDriver,
+      vehicleId: vehicleDoc._id,
       startTime: trip.departureTime,
       endTime: proposedEndTime,
       excludeTripId: trip._id
     });
     if (scheduleConflict) {
-      return { status: 409, error: 'The selected driver is already assigned to an overlapping trip' };
+      const sameVehicle = String(scheduleConflict.vehicle) === String(vehicleDoc._id);
+      const sameDriver = String(scheduleConflict.driver) === String(tripDriver);
+      const message = scheduleConflict.status === 'in_progress'
+        ? (sameVehicle && !sameDriver
+          ? 'The selected vehicle is currently on an active trip'
+          : sameDriver && !sameVehicle
+            ? 'The selected driver is currently on an active trip'
+            : 'The selected driver and vehicle are currently on an active trip')
+        : (sameVehicle && !sameDriver
+          ? 'The selected vehicle is already assigned to an overlapping trip'
+          : 'The selected driver or vehicle is already assigned to an overlapping trip');
+      return { status: 409, error: message };
     }
     if (!vehicleDoc.driver) {
       vehicleDoc.driver = currentDriver._id;

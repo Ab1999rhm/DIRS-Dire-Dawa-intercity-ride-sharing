@@ -243,13 +243,23 @@ const AdminIntercity = () => {
     trip.destinationCity
   );
 
+  const toIsoOrEmpty = (value) => {
+    if (!value) return '';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? value : date.toISOString();
+  };
+
   const saveTrip = async (event) => {
     event.preventDefault();
     setFormError('');
     setSavingForm(true);
     try {
+      const normalizedDeparture = toIsoOrEmpty(trip.departureTime);
       const tariffOnlyTrip = {
         ...trip,
+        departureDate: normalizedDeparture || toIsoOrEmpty(trip.departureDate),
+        departureTime: normalizedDeparture,
+        estimatedArrivalTime: toIsoOrEmpty(trip.estimatedArrivalTime),
         holdDurationMinutes: Number(trip.holdDurationMinutes),
         fareOverrideEnabled: false,
         farePerSeat: fareQuote?.farePerSeat ?? trip.farePerSeat,
@@ -1220,21 +1230,26 @@ const AdminIntercity = () => {
                   <textarea rows="3" value={trip.baggagePolicy} onChange={e => setTrip(current => ({ ...current, baggagePolicy: e.target.value }))} />
                 </label>
               </div>
-              {fareQuote?.farePricing?.fareBreakdown && (
+              {fareQuote?.farePricing?.fareBreakdown && (() => {
+                const breakdown = fareQuote.farePricing.fareBreakdown;
+                const rawSubtotal = Number(breakdown.baseFare || 0)
+                  + Number(breakdown.distanceFare || 0)
+                  + Number(breakdown.timeFare || 0);
+                const maxFare = breakdown.maximumFare == null ? null : Number(breakdown.maximumFare);
+                const isCapped = maxFare !== null && Number.isFinite(maxFare) && rawSubtotal > maxFare;
+                return (
                 <div className="intercity-wizard-summary">
                   <strong>Calculated fare: {fareQuote.farePerSeat} ETB / seat</strong>
                   <span>
                     Route: {fareQuote.farePricing.distanceKm} km · {fareQuote.farePricing.durationMinutes} min
                   </span>
                   <span>
-                    Base {fareQuote.farePricing.fareBreakdown.baseFare} ETB +
-                    distance {fareQuote.farePricing.fareBreakdown.distanceFare} ETB +
-                    time {fareQuote.farePricing.fareBreakdown.timeFare} ETB
+                    Base {breakdown.baseFare} ETB + distance {breakdown.distanceFare} ETB + time {breakdown.timeFare} ETB = {rawSubtotal.toFixed(2)} ETB
                   </span>
                   <span>
-                    Maximum fare cap: {fareQuote.farePricing.fareBreakdown.maximumFare == null
-                      ? 'No cap'
-                      : `${fareQuote.farePricing.fareBreakdown.maximumFare} ETB`}
+                    {isCapped
+                      ? `Maximum fare cap applied: ${maxFare} ETB (raw estimate ${rawSubtotal.toFixed(2)} ETB was capped)`
+                      : `Maximum fare cap: ${maxFare == null ? 'No cap' : `${maxFare} ETB`}`}
                   </span>
                   <small>
                     {fareQuote.pricingConfigured
@@ -1242,7 +1257,8 @@ const AdminIntercity = () => {
                       : 'No matching saved tariff found; using default intercity rates.'}
                   </small>
                 </div>
-              )}
+                );
+              })()}
             </section>
           )}
 

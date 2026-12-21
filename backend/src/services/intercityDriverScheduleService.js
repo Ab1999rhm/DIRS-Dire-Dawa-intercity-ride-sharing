@@ -72,20 +72,26 @@ const getTripEndTime = (trip) => {
 
 const findIntercityScheduleConflict = async ({
   driverUserId,
+  vehicleId,
   startTime,
   endTime,
   excludeTripId
 }) => {
+  const identityMatches = [];
+  if (driverUserId) identityMatches.push({ driver: driverUserId });
+  if (vehicleId) identityMatches.push({ vehicle: vehicleId });
+  if (!identityMatches.length) return null;
+
   const query = {
-    driver: driverUserId,
     rideType: 'intercity',
     status: { $in: ACTIVE_INTERCITY_STATUSES },
-    departureTime: { $lt: endTime }
+    departureTime: { $lt: endTime },
+    ...(identityMatches.length === 1 ? identityMatches[0] : { $or: identityMatches })
   };
   if (excludeTripId) query._id = { $ne: excludeTripId };
 
   const trips = await VehicleTrip.find(query)
-    .select('_id departureTime estimatedArrivalTime farePricing status');
+    .select('_id driver vehicle departureCity destinationCity departureTime estimatedArrivalTime farePricing status');
 
   return trips.find((trip) => {
     if (trip.status === 'in_progress') return true;

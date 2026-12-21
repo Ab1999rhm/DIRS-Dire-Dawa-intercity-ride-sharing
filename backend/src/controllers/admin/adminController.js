@@ -6984,7 +6984,8 @@ const routePricingConfigIsUsed = async (config) => {
   const destination = normalizePricingCity(config.destinationCity);
   const trips = await VehicleTrip.find({
     rideType: 'intercity',
-    vehicleType: config.vehicleType
+    vehicleType: config.vehicleType,
+    status: { $in: ['scheduled', 'boarding', 'in_progress'] }
   }).select('_id departureCity destinationCity farePricing').lean();
   const matchingTripIds = trips
     .filter(trip => (
@@ -6998,11 +6999,12 @@ const routePricingConfigIsUsed = async (config) => {
     vehicleTrip: { $exists: true, $ne: null },
     bookingStatus: { $nin: ['cancelled', 'expired', 'refunded'] }
   })
-    .populate('vehicleTrip', 'rideType vehicleType departureCity destinationCity')
+    .populate('vehicleTrip', 'rideType vehicleType status departureCity destinationCity')
     .lean();
   return activeBookings.some(request => {
     const trip = request.vehicleTrip;
     return trip?.rideType === 'intercity'
+      && ['scheduled', 'boarding', 'in_progress'].includes(trip?.status)
       && trip?.vehicleType === config.vehicleType
       && normalizePricingCity(trip.departureCity) === departure
       && normalizePricingCity(trip.destinationCity) === destination;
