@@ -74,12 +74,16 @@
 
 .pub-route-circle-burst {
   position: fixed;
-  width: 110vmax;
-  height: 110vmax;
+  width: 120vmax;
+  height: 120vmax;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(16, 185, 129, 0.94) 0%, rgba(37, 99, 235, 0.94) 48%, rgba(10, 15, 28, 0.98) 100%);
-  animation: pubCircleExpand 0.56s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.95) 0%, rgba(37, 99, 235, 0.95) 50%, rgba(10, 15, 28, 0.98) 100%);
+  animation: pubCircleExpand 0.68s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   pointer-events: none;
+}
+
+.pub-route-circle-burst.is-signup {
+  background: radial-gradient(circle, rgba(79, 70, 229, 0.96) 0%, rgba(20, 184, 166, 0.95) 50%, rgba(10, 15, 28, 0.98) 100%);
 }
 
 .pub-route-orbit-center {
@@ -206,15 +210,16 @@
   background: linear-gradient(135deg, #10b981 0%, #2563eb 100%);
 }
 
-/* Full-Bleed Photographic Hero */
+/* Full-Bleed Photographic Hero — Photo Clearly Visible */
 .public-page.pub-glass-theme .public-hero {
   position: relative;
   min-height: 92vh;
-  padding: 112px 24px 64px;
+  padding: 108px 24px 56px;
   display: flex;
   flex-direction: column;
   justify-content: center;
   overflow: hidden;
+  background: #0a1628;
 }
 
 .public-page.pub-glass-theme .public-hero-bg {
@@ -223,12 +228,23 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transform: scale(1.04);
+  opacity: 1 !important;
+  filter: brightness(0.95) contrast(1.06) saturate(1.1);
+  transform: scale(1.02);
   transition: transform 8s ease;
+  z-index: 0;
 }
 
 .public-page.pub-glass-theme .public-hero-overlay {
-  background: linear-gradient(115deg, rgba(7, 17, 34, 0.84) 0%, rgba(12, 31, 51, 0.62) 55%, rgba(6, 38, 36, 0.48) 100%);
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(96deg, rgba(7, 17, 34, 0.62) 0%, rgba(7, 17, 34, 0.34) 54%, rgba(7, 17, 34, 0.12) 100%) !important;
+}
+
+.public-page.pub-glass-theme .hero-blob,
+.public-page.pub-glass-theme .hero-cultural-pattern {
+  display: none !important;
 }
 
 .public-page.pub-glass-theme .public-hero-content {

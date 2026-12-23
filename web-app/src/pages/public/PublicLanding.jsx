@@ -115,16 +115,16 @@ const PublicLanding = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleAnimatedNavigate = (e, targetPath) => {
+  const handleAnimatedNavigate = (e, targetPath, mode = 'login') => {
     e.preventDefault();
     if (loginTransition) return;
     const rect = e.currentTarget?.getBoundingClientRect?.();
     const x = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
     const y = rect ? rect.top + rect.height / 2 : window.innerHeight / 2;
-    setLoginTransition({ x, y, targetPath });
+    setLoginTransition({ x, y, targetPath, mode });
     setTimeout(() => {
       navigate(targetPath);
-    }, 540);
+    }, 660);
   };
 
   const features = [
@@ -160,7 +160,7 @@ const PublicLanding = () => {
       {loginTransition && (
         <div className="pub-route-transition" aria-hidden="true">
           <div
-            className="pub-route-circle-burst"
+            className={`pub-route-circle-burst ${loginTransition.mode === 'signup' ? 'is-signup' : ''}`}
             style={{ left: `${loginTransition.x}px`, top: `${loginTransition.y}px` }}
           />
           <div className="pub-route-orbit-center">
@@ -169,7 +169,9 @@ const PublicLanding = () => {
               <div className="pub-orbit-ring-inner" />
               <div className="pub-orbit-core"><FaCar /></div>
             </div>
-            <span className="pub-orbit-label">Opening DIRS...</span>
+            <span className="pub-orbit-label">
+              {loginTransition.mode === 'signup' ? 'Opening Sign Up...' : 'Opening Login...'}
+            </span>
           </div>
         </div>
       )}
@@ -239,8 +241,8 @@ const PublicLanding = () => {
                 <FaDownload /> {t('landing.installApp')}
               </button>
             )}
-            <a href="/login" onClick={(e) => handleAnimatedNavigate(e, '/login')} className="public-btn-outline">{t('landing.login')}</a>
-            <Link to="/register" className="public-btn-primary">{t('landing.signUp')}</Link>
+            <a href="/login" onClick={(e) => handleAnimatedNavigate(e, '/login', 'login')} className="public-btn-outline">{t('landing.login')}</a>
+            <a href="/register" onClick={(e) => handleAnimatedNavigate(e, '/register', 'signup')} className="public-btn-primary">{t('landing.signUp')}</a>
           </div>
         </div>
       </nav>
@@ -271,10 +273,10 @@ const PublicLanding = () => {
             {t('landing.hero.desc')}
           </p>
           <div className="public-hero-btns">
-            <Link to="/register" className="public-btn-hero">
+            <a href="/register" onClick={(e) => handleAnimatedNavigate(e, '/register', 'signup')} className="public-btn-hero">
               {t('landing.hero.bookRide')} <FaArrowRight />
-            </Link>
-            <a href="/login" onClick={(e) => handleAnimatedNavigate(e, '/login')} className="public-btn-hero-outline">
+            </a>
+            <a href="/login" onClick={(e) => handleAnimatedNavigate(e, '/login', 'login')} className="public-btn-hero-outline">
               {t('landing.hero.learnMore')}
             </a>
           </div>
@@ -438,9 +440,9 @@ const PublicLanding = () => {
 
       {/* Sticky Bottom CTA (Mobile) */}
       <div className="public-sticky-cta">
-        <Link to="/register" className="public-btn-hero">
+        <a href="/register" onClick={(e) => handleAnimatedNavigate(e, '/register', 'signup')} className="public-btn-hero">
           {t('landing.hero.bookRide')} <FaArrowRight />
-        </Link>
+        </a>
       </div>
 
       {/* Scroll to Top */}

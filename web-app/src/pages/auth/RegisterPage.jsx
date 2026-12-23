@@ -1,13 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { FaPhone, FaLock, FaEye, FaEyeSlash, FaUser, FaCheckCircle, FaEnvelope, FaExternalLinkAlt, FaGift, FaIdCard, FaFileUpload, FaShieldAlt, FaCalendarAlt, FaCar, FaSun, FaMoon, FaHome } from 'react-icons/fa';
+import { FaPhone, FaLock, FaEye, FaEyeSlash, FaUser, FaCheckCircle, FaEnvelope, FaExternalLinkAlt, FaGift, FaIdCard, FaFileUpload, FaShieldAlt, FaCalendarAlt, FaCar } from 'react-icons/fa';
 import { useLanguage } from '../../context/LanguageContext';
-import { useTheme } from '../../context/ThemeContext';
 import safeErrorMessage from '../../utils/safeErrorMessage';
 import { useAuth } from '../../context/AuthContext';
 import { authAPI, documentsAPI, vehiclesAPI } from '../../services/api';
 import { uploadToCloudinary } from '../../services/cloudinary';
 import { DireDawaLogo } from '../../components/common/Backgrounds';
+import AuthTopBar from '../../components/common/AuthTopBar';
 import { useToast } from '../../components/common/Toast';
 import { isValidEthiopianPhoneNumber, sanitizeEthiopianPhoneInput } from '../../utils/ethiopianPhone';
 import './Auth.css';
@@ -21,7 +21,6 @@ const toDateInput = (value) => {
 
 const RegisterPage = () => {
   const { t } = useLanguage();
-  const { theme, toggleTheme } = useTheme();
   const { completeRegistration, user, driverProfile } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
@@ -477,14 +476,7 @@ const RegisterPage = () => {
       <div className="auth-glass-orb auth-glass-orb-1" aria-hidden="true" />
       <div className="auth-glass-orb auth-glass-orb-2" aria-hidden="true" />
 
-      <div className="auth-floating-controls">
-        <Link to="/" className="auth-theme-pill">
-          <FaHome /> Home
-        </Link>
-        <button type="button" className="auth-theme-pill" onClick={toggleTheme} aria-label="Toggle theme">
-          {theme === 'dark' ? <><FaSun /> Light</> : <><FaMoon /> Dark</>}
-        </button>
-      </div>
+      <AuthTopBar />
 
       <div className="auth-split-shell">
         <div className="auth-visual-panel">
