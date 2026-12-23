@@ -272,14 +272,6 @@ const PublicLanding = () => {
           <p className="public-hero-desc">
             {t('landing.hero.desc')}
           </p>
-          <div className="public-hero-btns">
-            <a href="/register" onClick={(e) => handleAnimatedNavigate(e, '/register', 'signup')} className="public-btn-hero">
-              {t('landing.hero.bookRide')} <FaArrowRight />
-            </a>
-            <a href="/login" onClick={(e) => handleAnimatedNavigate(e, '/login', 'login')} className="public-btn-hero-outline">
-              {t('landing.hero.learnMore')}
-            </a>
-          </div>
           <div className="pub-live-route-bar">
             <span className="pub-route-dot" />
             <span>Dire Dawa</span>
@@ -319,22 +311,26 @@ const PublicLanding = () => {
 
         {/* Real vehicle images */}
         <div className="hero-vehicles">
-          <div className="hero-vehicle">
-            <img src="/images/bajaj.jpg" alt="Bajaj" />
-            <div className="pub-hero-vehicle-cap"><span>Bajaj</span><span>25 ETB</span></div>
-          </div>
-          <div className="hero-vehicle">
-            <img src="/images/sedan.jpg" alt="Sedan" />
-            <div className="pub-hero-vehicle-cap"><span>Sedan</span><span>60 ETB</span></div>
-          </div>
-          <div className="hero-vehicle">
-            <img src="/images/minivan.jpg" alt="Minivan" />
-            <div className="pub-hero-vehicle-cap"><span>Minivan</span><span>50 ETB</span></div>
-          </div>
-          <div className="hero-vehicle">
-            <img src="/images/bus.jpg" alt="Bus" />
-            <div className="pub-hero-vehicle-cap"><span>Bus</span><span>40 ETB</span></div>
-          </div>
+          {[
+            { img: '/images/bajaj.jpg', name: 'Bajaj', price: '25 ETB' },
+            { img: '/images/sedan.jpg', name: 'Sedan', price: '60 ETB' },
+            { img: '/images/minivan.jpg', name: 'Minivan', price: '50 ETB' },
+            { img: '/images/bus.jpg', name: 'Bus', price: '40 ETB' },
+          ].map((item) => (
+            <div
+              key={item.name}
+              className="hero-vehicle"
+              role="button"
+              tabIndex={0}
+              onClick={(e) => handleAnimatedNavigate(e, '/login', 'login')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') handleAnimatedNavigate(e, '/login', 'login');
+              }}
+            >
+              <img src={item.img} alt={item.name} />
+              <div className="pub-hero-vehicle-cap"><span>{item.name}</span><span>{item.price}</span></div>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -392,7 +388,17 @@ const PublicLanding = () => {
         </div>
         <div className="public-vehicles-scroll">
           {vehicles.map((v, i) => (
-            <div className={`public-vehicle-card reveal reveal-delay-${i + 1}`} key={i} style={{ '--v-color': v.color }}>
+            <div
+              className={`public-vehicle-card reveal reveal-delay-${i + 1}`}
+              key={i}
+              role="button"
+              tabIndex={0}
+              style={{ '--v-color': v.color, cursor: 'pointer' }}
+              onClick={(e) => handleAnimatedNavigate(e, '/login', 'login')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') handleAnimatedNavigate(e, '/login', 'login');
+              }}
+            >
               <div className="public-vehicle-icon">{v.icon}</div>
               <h3>{v.name}</h3>
               <div className="public-vehicle-capacity">
