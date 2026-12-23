@@ -81,7 +81,7 @@ const Sidebar = ({ mobileOpen, onClose }) => {
   useEffect(() => {
     document.documentElement.style.setProperty(
       '--admin-sidebar-offset',
-      isCollapsed ? '88px' : '276px'
+      isCollapsed ? '88px' : '266px'
     );
     return () => {
       document.documentElement.style.removeProperty('--admin-sidebar-offset');

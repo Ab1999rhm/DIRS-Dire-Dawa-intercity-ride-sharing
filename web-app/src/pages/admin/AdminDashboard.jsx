@@ -5,16 +5,52 @@ import {
   FaBell, FaSync, FaSearch, FaUserCheck, FaArrowRight,
   FaMapMarkerAlt, FaRoute, FaHeadset, FaChartLine, FaMap,
   FaServer, FaDatabase, FaWifi, FaCheckCircle, FaTimesCircle,
-  FaUser, FaCarSide, FaMoneyBill, FaCheckDouble, FaSun, FaMoon,
+  FaUser, FaCarSide, FaMoneyBill, FaCheckDouble,
   FaBus, FaUsers
 } from 'react-icons/fa';
+import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
-import { useTheme } from '../../context/ThemeContext';
 import { adminAPI, sosAPI, notificationsAPI } from '../../services/api';
 import { useToast } from '../../components/common/Toast';
 import './Admin.css';
 import './AdminGlass.css';
+
+const DIRE_DAWA_CENTER = [9.6009, 41.8508];
+
+const extractLatLng = (loc) => {
+  if (!loc) return null;
+  const coords = Array.isArray(loc) ? loc : loc.coordinates;
+  if (!Array.isArray(coords) || coords.length < 2) return null;
+  const lng = Number(coords[0]);
+  const lat = Number(coords[1]);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return null;
+  return [lat, lng];
+};
+
+const makePulseIcon = (color, size = 16) => L.divIcon({
+  className: 'ag-leaflet-pin',
+  html: `<span style="display:block;width:${size}px;height:${size}px;border-radius:50%;background:${color};border:2px solid #fff;box-shadow:0 0 12px ${color},0 0 0 4px ${color}33;"></span>`,
+  iconSize: [size, size],
+  iconAnchor: [size / 2, size / 2],
+});
+
+const FitLiveBounds = ({ points }) => {
+  const map = useMap();
+  const key = points.map(p => `${p[0].toFixed(3)},${p[1].toFixed(3)}`).join('|');
+  useEffect(() => {
+    if (!points.length) return;
+    if (points.length === 1) {
+      map.setView(points[0], 13, { animate: true });
+      return;
+    }
+    const bounds = L.latLngBounds(points);
+    map.fitBounds(bounds, { padding: [36, 36], maxZoom: 14, animate: true });
+  }, [key, map]);
+  return null;
+};
 
 const Sparkline = ({ points = [12, 18, 15, 24, 21, 32, 28, 38], color = '#10b981', id = 'sp' }) => {
   const w = 68;
@@ -90,7 +126,6 @@ const AdminDashboard = () => {
     setUnreadCount: setAuthUnreadCount,
     loadNotifications: refreshAuthNotifications
   } = useAuth();
-  const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const toast = useToast();
 
@@ -326,6 +361,25 @@ const AdminDashboard = () => {
     return { w, h, cityPts, interPts, cityLine, interLine, cityArea, interArea };
   }, [trendSeries]);
 
+  const liveMapPoints = useMemo(() => {
+    const pts = [];
+    onlineDrivers.forEach(d => {
+      const p = extractLatLng(d.currentLocation);
+      if (p) pts.push(p);
+    });
+    activeTrips.forEach(tr => {
+      const pickup = extractLatLng(tr.pickupLocation);
+      const dropoff = extractLatLng(tr.dropoffLocation);
+      if (pickup) pts.push(pickup);
+      if (dropoff) pts.push(dropoff);
+    });
+    recentSOS.forEach(s => {
+      const p = extractLatLng(s.location);
+      if (p) pts.push(p);
+    });
+    return pts;
+  }, [onlineDrivers, activeTrips, recentSOS]);
+
   const initials = `${user?.firstName?.[0] || 'A'}${user?.lastName?.[0] || ''}`.toUpperCase();
   const activeSosCount = stats?.sosAlerts || 0;
 
@@ -403,15 +457,6 @@ const AdminDashboard = () => {
             onClick={() => navigate('/admin/sos')}
           >
             SOS {activeSosCount}
-          </button>
-          <button
-            type="button"
-            className="ag-icon-btn"
-            onClick={toggleTheme}
-            title={theme === 'dark' ? 'Switch to Light Glass (Option 2)' : 'Switch to Dark Glass (Option 1)'}
-            aria-label="Toggle theme"
-          >
-            {theme === 'dark' ? <FaSun /> : <FaMoon />}
           </button>
           <button
             type="button"
@@ -522,84 +567,79 @@ const AdminDashboard = () => {
       <section className="ag-kpi-strip" aria-label="Live KPIs">
         <div
           className="ag-glass ag-glass-interactive ag-kpi-card"
-          style={{ '--kpi-accent': '#10b981' }}
+          style={{ '--kpi-accent': '#34d399' }}
           onClick={() => navigate('/admin/trip-management')}
         >
           <div className="ag-kpi-head">
             <span className="ag-kpi-label">Active Trips</span>
-            <span className="ag-kpi-icon"><FaRoute /></span>
           </div>
           <div className="ag-kpi-body">
             <div>
               <div className="ag-kpi-value">{(stats?.activeTrips || 0).toLocaleString()}</div>
               <div className="ag-kpi-sub">{stats?.completedToday || 0} completed today</div>
             </div>
-            <Sparkline id="trips" color="#10b981" points={[8, 12, 10, 17, 15, 22, 19]} />
+            <Sparkline id="trips" color="#34d399" points={[8, 12, 10, 17, 15, 22, 19]} />
           </div>
         </div>
 
         <div
           className="ag-glass ag-glass-interactive ag-kpi-card"
-          style={{ '--kpi-accent': '#0ea5e9' }}
+          style={{ '--kpi-accent': '#34d399' }}
           onClick={() => navigate('/admin/driver-management')}
         >
           <div className="ag-kpi-head">
             <span className="ag-kpi-label">Online Drivers</span>
-            <span className="ag-kpi-icon"><FaCar /></span>
           </div>
           <div className="ag-kpi-body">
             <div>
               <div className="ag-kpi-value">{(stats?.onlineDrivers || 0).toLocaleString()}</div>
               <div className="ag-kpi-sub">{stats?.onTripDrivers || 0} on trip now</div>
             </div>
-            <Sparkline id="drivers" color="#0ea5e9" points={[16, 20, 18, 25, 28, 26, 34]} />
+            <Sparkline id="drivers" color="#34d399" points={[16, 20, 18, 25, 28, 26, 34]} />
           </div>
         </div>
 
         <div
           className="ag-glass ag-glass-interactive ag-kpi-card featured"
-          style={{ '--kpi-accent': '#2563eb' }}
+          style={{ '--kpi-accent': '#d4af6a' }}
           onClick={() => navigate('/admin/analytics')}
         >
           <div className="ag-kpi-head">
-            <span className="ag-kpi-label">Today&apos;s Revenue</span>
-            <span className="ag-kpi-icon"><FaMoneyBillWave /></span>
+            <span className="ag-kpi-label">Revenue Today</span>
           </div>
           <div className="ag-kpi-body">
             <div>
               <div className="ag-kpi-value">ETB {(stats?.todayRevenue || 0).toLocaleString()}</div>
               <div className="ag-kpi-sub">Comm: ETB {(stats?.commissionToday || 0).toLocaleString()}</div>
             </div>
-            <Sparkline id="rev" color="#2563eb" points={[10, 15, 20, 18, 26, 30, 36]} />
+            <Sparkline id="rev" color="#e0bf7e" points={[10, 15, 20, 18, 26, 30, 36]} />
           </div>
         </div>
 
         <div
           className="ag-glass ag-glass-interactive ag-kpi-card"
-          style={{ '--kpi-accent': '#14b8a6' }}
+          style={{ '--kpi-accent': '#c4a265' }}
           onClick={() => navigate('/admin/intercity')}
         >
           <div className="ag-kpi-head">
             <span className="ag-kpi-label">Completion Rate</span>
-            <span className="ag-kpi-icon"><FaCheckCircle /></span>
           </div>
           <div className="ag-kpi-body">
             <div>
               <div className="ag-kpi-value">{completionRate}%</div>
               <div className="ag-kpi-sub">{stats?.pendingApprovals || 0} pending approvals</div>
             </div>
-            <RingGauge percent={completionRate} color="#14b8a6" />
+            <RingGauge percent={completionRate} color="#c4a265" />
           </div>
         </div>
 
         <div
           className="ag-glass ag-glass-interactive ag-kpi-card"
-          style={{ '--kpi-accent': activeSosCount > 0 ? '#ef4444' : '#10b981' }}
+          style={{ '--kpi-accent': activeSosCount > 0 ? '#f87171' : '#34d399' }}
           onClick={() => navigate('/admin/sos')}
         >
           <div className="ag-kpi-head">
             <span className="ag-kpi-label">Active SOS</span>
-            <span className="ag-kpi-icon"><FaShieldAlt /></span>
           </div>
           <div className="ag-kpi-body">
             <div>
@@ -615,7 +655,7 @@ const AdminDashboard = () => {
 
       {/* ===== CENTER SPLIT GRID ===== */}
       <section className="ag-main-grid">
-        {/* Left: Live Transit Corridor Map */}
+        {/* Left: REAL Live Transit Map (Leaflet) */}
         <div className="ag-glass ag-panel">
           <div className="ag-panel-header">
             <div className="ag-panel-title">
@@ -627,90 +667,108 @@ const AdminDashboard = () => {
               className="ag-panel-action"
               onClick={() => navigate('/admin/monitoring')}
             >
-              Open Live Map <FaArrowRight size={10} />
+              Full Live Map <FaArrowRight size={10} />
             </button>
           </div>
           <div className="ag-map-canvas">
-            <div className="ag-map-grid-bg" />
-            <svg className="ag-corridor-svg" viewBox="0 0 600 320" preserveAspectRatio="xMidYMid meet">
-              <defs>
-                <linearGradient id="arcEmerald" x1="0" y1="0" x2="1" y2="0">
-                  <stop offset="0%" stopColor="#2563eb" />
-                  <stop offset="55%" stopColor="#14b8a6" />
-                  <stop offset="100%" stopColor="#10b981" />
-                </linearGradient>
-                <filter id="glowNode" x="-50%" y="-50%" width="200%" height="200%">
-                  <feGaussianBlur stdDeviation="4" result="blur" />
-                  <feMerge>
-                    <feMergeNode in="blur" />
-                    <feMergeNode in="SourceGraphic" />
-                  </feMerge>
-                </filter>
-              </defs>
+            <MapContainer
+              center={DIRE_DAWA_CENTER}
+              zoom={12}
+              scrollWheelZoom={true}
+              zoomControl={false}
+              style={{ height: '100%', width: '100%' }}
+            >
+              <TileLayer
+                attribution='&copy; OpenStreetMap &copy; CARTO'
+                url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+              />
+              <FitLiveBounds points={liveMapPoints} />
 
-              {/* Ambient topographic arcs */}
-              <path d="M 40 260 Q 220 110 560 155" fill="none" stroke="rgba(16,185,129,0.14)" strokeWidth="28" strokeLinecap="round" />
-
-              {/* Route Arcs */}
-              <path d="M 92 182 Q 250 75 435 152" fill="none" stroke="rgba(37,99,235,0.28)" strokeWidth="3.5" strokeLinecap="round" />
-              <path className="ag-route-arc-animated" d="M 92 182 Q 250 75 435 152" fill="none" stroke="url(#arcEmerald)" strokeWidth="2.5" strokeLinecap="round" />
-
-              <path d="M 142 222 Q 290 198 435 152" fill="none" stroke="rgba(16,185,129,0.24)" strokeWidth="3" strokeLinecap="round" />
-              <path className="ag-route-arc-animated" d="M 142 222 Q 290 198 435 152" fill="none" stroke="#10b981" strokeWidth="2" strokeLinecap="round" />
-
-              <path d="M 435 152 Q 465 182 478 198" fill="none" stroke="rgba(56,189,248,0.45)" strokeWidth="2.5" />
-              <path className="ag-route-arc-animated" d="M 435 152 Q 505 170 538 192" fill="none" stroke="#38bdf8" strokeWidth="2.2" strokeLinecap="round" />
-
-              {/* Corridor Hubs */}
-              {[
-                { x: 92, y: 182, label: 'Addis Ababa', color: '#2563eb', r: 7 },
-                { x: 142, y: 222, label: 'Adama', color: '#38bdf8', r: 5.5 },
-                { x: 292, y: 182, label: 'Chiro', color: '#14b8a6', r: 5.5 },
-                { x: 435, y: 152, label: 'Dire Dawa', color: '#10b981', r: 10, hub: true },
-                { x: 478, y: 198, label: 'Harar', color: '#10b981', r: 6 },
-                { x: 538, y: 192, label: 'Jijiga', color: '#2563eb', r: 6 },
-              ].map((hub) => (
-                <g key={hub.label}>
-                  {hub.hub && (
-                    <circle cx={hub.x} cy={hub.y} r="22" fill="none" stroke={hub.color} strokeOpacity="0.4" strokeWidth="2">
-                      <animate attributeName="r" from="12" to="28" dur="2.2s" repeatCount="indefinite" />
-                      <animate attributeName="opacity" from="0.85" to="0" dur="2.2s" repeatCount="indefinite" />
-                    </circle>
-                  )}
-                  <circle cx={hub.x} cy={hub.y} r={hub.r} fill={hub.color} filter="url(#glowNode)" stroke="#fff" strokeWidth="2" />
-                  <text
-                    x={hub.x}
-                    y={hub.hub ? hub.y - 18 : hub.y + 19}
-                    textAnchor="middle"
-                    fontSize={hub.hub ? '13' : '11'}
-                    fontWeight={hub.hub ? '800' : '700'}
-                    fill="var(--ag-text)"
+              {onlineDrivers.map((driver, idx) => {
+                const pos = extractLatLng(driver.currentLocation);
+                if (!pos) return null;
+                const color = driver.isOnTrip ? '#e0bf7e' : '#34d399';
+                return (
+                  <Marker
+                    key={driver._id || `drv-${idx}`}
+                    position={pos}
+                    icon={makePulseIcon(color, 14)}
                   >
-                    {hub.label}
-                  </text>
-                </g>
-              ))}
+                    <Popup>
+                      <div style={{ fontSize: 12 }}>
+                        <strong>
+                          {driver.user?.firstName
+                            ? `${driver.user.firstName} ${driver.user.lastName || ''}`.trim()
+                            : 'Driver'}
+                        </strong><br />
+                        <span>{driver.isOnTrip ? 'On Trip' : 'Online'}</span>
+                        {driver.vehicle?.type ? <><br /><span>{driver.vehicle.type}</span></> : null}
+                      </div>
+                    </Popup>
+                  </Marker>
+                );
+              })}
 
-              {/* Active Fleet Pill Markers */}
-              <g transform="translate(245, 118)">
-                <circle r="5" fill="#10b981" stroke="#fff" strokeWidth="1.5" />
-                <circle r="10" fill="#10b981" opacity="0.22" />
-              </g>
-              <g transform="translate(362, 168)">
-                <circle r="5" fill="#0ea5e9" stroke="#fff" strokeWidth="1.5" />
-                <circle r="10" fill="#0ea5e9" opacity="0.22" />
-              </g>
-            </svg>
+              {activeTrips.map((trip, idx) => {
+                const pickup = extractLatLng(trip.pickupLocation);
+                const dropoff = extractLatLng(trip.dropoffLocation);
+                return (
+                  <React.Fragment key={trip._id || `trip-${idx}`}>
+                    {pickup && dropoff && (
+                      <Polyline
+                        positions={[pickup, dropoff]}
+                        pathOptions={{ color: '#d4af6a', weight: 2.5, opacity: 0.85, dashArray: '6 6' }}
+                      />
+                    )}
+                    {pickup && (
+                      <Marker position={pickup} icon={makePulseIcon('#38bdf8', 11)}>
+                        <Popup>
+                          <div style={{ fontSize: 12 }}>
+                            <strong>Active Trip</strong><br />
+                            Status: {trip.status}
+                          </div>
+                        </Popup>
+                      </Marker>
+                    )}
+                  </React.Fragment>
+                );
+              })}
 
-            <div className="ag-map-legend">
+              {recentSOS.map((sos, idx) => {
+                const pos = extractLatLng(sos.location);
+                if (!pos) return null;
+                return (
+                  <Marker
+                    key={sos._id || `sos-${idx}`}
+                    position={pos}
+                    icon={makePulseIcon('#ef4444', 18)}
+                  >
+                    <Popup>
+                      <div style={{ fontSize: 12, color: '#dc2626' }}>
+                        <strong>SOS Alert</strong><br />
+                        {sos.status}
+                      </div>
+                    </Popup>
+                  </Marker>
+                );
+              })}
+            </MapContainer>
+
+            <div className="ag-map-overlay-legend">
               <span className="ag-map-badge">
-                <FaBus style={{ color: '#10b981' }} />
-                {activeTrips.length} Active Trips Tracked
+                <i className="ag-legend-dot" style={{ background: '#34d399' }} />
+                {onlineDrivers.length} Live Drivers
               </span>
               <span className="ag-map-badge">
-                <FaCar style={{ color: '#2563eb' }} />
-                {onlineDrivers.length} Drivers Online
+                <i className="ag-legend-dot" style={{ background: '#d4af6a' }} />
+                {activeTrips.length} Active Trips
               </span>
+              {activeSosCount > 0 && (
+                <span className="ag-map-badge" style={{ borderColor: 'rgba(239,68,68,0.5)' }}>
+                  <i className="ag-legend-dot" style={{ background: '#ef4444' }} />
+                  {activeSosCount} SOS
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -724,8 +782,8 @@ const AdminDashboard = () => {
                 Live Dispatch &amp; Earnings Trend
               </div>
               <div className="ag-chart-legend">
-                <span><i className="ag-legend-dot" style={{ background: '#10b981' }} />City</span>
-                <span><i className="ag-legend-dot" style={{ background: '#2563eb' }} />Intercity</span>
+                <span><i className="ag-legend-dot" style={{ background: '#c4a265' }} />Intercity (Gold)</span>
+                <span><i className="ag-legend-dot" style={{ background: '#34d399' }} />City (Emerald)</span>
               </div>
             </div>
 
@@ -736,12 +794,12 @@ const AdminDashboard = () => {
               <svg className="ag-chart-svg" viewBox={`0 0 ${chartSvgData.w} ${chartSvgData.h}`} preserveAspectRatio="none">
                 <defs>
                   <linearGradient id="agCityFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#10b981" stopOpacity="0.32" />
-                    <stop offset="100%" stopColor="#10b981" stopOpacity="0" />
+                    <stop offset="0%" stopColor="#34d399" stopOpacity="0.34" />
+                    <stop offset="100%" stopColor="#34d399" stopOpacity="0" />
                   </linearGradient>
                   <linearGradient id="agInterFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#2563eb" stopOpacity="0.28" />
-                    <stop offset="100%" stopColor="#2563eb" stopOpacity="0" />
+                    <stop offset="0%" stopColor="#c4a265" stopOpacity="0.32" />
+                    <stop offset="100%" stopColor="#c4a265" stopOpacity="0" />
                   </linearGradient>
                 </defs>
                 {[0.25, 0.5, 0.75].map((r) => (
@@ -757,8 +815,8 @@ const AdminDashboard = () => {
                 ))}
                 <path d={chartSvgData.cityArea} fill="url(#agCityFill)" />
                 <path d={chartSvgData.interArea} fill="url(#agInterFill)" />
-                <path d={chartSvgData.cityLine} fill="none" stroke="#10b981" strokeWidth="2.5" strokeLinecap="round" />
-                <path d={chartSvgData.interLine} fill="none" stroke="#2563eb" strokeWidth="2.2" strokeLinecap="round" />
+                <path d={chartSvgData.cityLine} fill="none" stroke="#34d399" strokeWidth="2.4" strokeLinecap="round" />
+                <path d={chartSvgData.interLine} fill="none" stroke="#d4af6a" strokeWidth="2.2" strokeLinecap="round" />
                 {chartSvgData.cityPts.map(([x, y], i) => (
                   <g
                     key={trendSeries.labels[i]}
@@ -767,15 +825,15 @@ const AdminDashboard = () => {
                   >
                     <rect x={x - 24} y="0" width="48" height={chartSvgData.h} fill="transparent" />
                     {hoveredIdx === i && (
-                      <line x1={x} y1="8" x2={x} y2={chartSvgData.h - 4} stroke="rgba(16,185,129,0.4)" strokeDasharray="3 3" />
+                      <line x1={x} y1="8" x2={x} y2={chartSvgData.h - 4} stroke="rgba(212,175,106,0.45)" strokeDasharray="3 3" />
                     )}
                     <circle
                       cx={x}
                       cy={y}
                       r={hoveredIdx === i ? 5 : 3}
-                      fill="#10b981"
-                      stroke="#fff"
-                      strokeWidth="1.8"
+                      fill="#34d399"
+                      stroke="#0c1713"
+                      strokeWidth="1.6"
                     />
                   </g>
                 ))}

@@ -12,7 +12,21 @@ jest.mock('../../context/LanguageContext', () => ({
 }));
 
 jest.mock('../../context/ThemeContext', () => ({
-  useTheme: () => ({ theme: 'light', toggleTheme: jest.fn(), setTheme: jest.fn() })
+  useTheme: () => ({ theme: 'dark', toggleTheme: jest.fn(), setTheme: jest.fn() })
+}));
+
+jest.mock('react-leaflet', () => ({
+  MapContainer: ({ children }) => <div data-testid="live-map">{children}</div>,
+  TileLayer: () => null,
+  Marker: ({ children }) => <div>{children}</div>,
+  Popup: ({ children }) => <div>{children}</div>,
+  Polyline: () => null,
+  useMap: () => ({ setView: jest.fn(), fitBounds: jest.fn() })
+}));
+
+jest.mock('leaflet', () => ({
+  divIcon: jest.fn(() => ({})),
+  latLngBounds: jest.fn(() => ({}))
 }));
 
 jest.mock('../../context/AuthContext', () => {
