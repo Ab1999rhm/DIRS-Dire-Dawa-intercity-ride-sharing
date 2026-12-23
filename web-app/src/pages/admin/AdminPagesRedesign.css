@@ -1014,3 +1014,85 @@
     transition: none !important;
   }
 }
+
+/* ==========================================================================
+   DARK MODE: MIDNIGHT EMERALD GLASS FOR ALL 6 REDESIGNED ADMIN PAGES
+   ========================================================================== */
+[data-theme="dark"] .admin-shell-layout .driver-management .admin-management-hero,
+[data-theme="dark"] .admin-shell-layout .intercity-management-hero {
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.82) 0%, rgba(16, 185, 129, 0.16) 55%, rgba(37, 99, 235, 0.18) 100%) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  box-shadow: 0 20px 46px -14px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+
+[data-theme="dark"] .admin-shell-layout .admin-stats-grid .admin-stat-card,
+[data-theme="dark"] .admin-shell-layout .user-card,
+[data-theme="dark"] .admin-shell-layout .intercity-section,
+[data-theme="dark"] .admin-shell-layout .content-card,
+[data-theme="dark"] .admin-shell-layout .config-card,
+[data-theme="dark"] .admin-shell-layout .dm-approval-card,
+[data-theme="dark"] .admin-shell-layout .dm-driver-group {
+  background: rgba(15, 23, 42, 0.64) !important;
+  border-color: rgba(255, 255, 255, 0.13) !important;
+  box-shadow: 0 16px 38px -14px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.07) !important;
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .admin-shell-layout .dm-vehicle-card {
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(148, 163, 184, 0.18);
+  color: #f1f5f9;
+}
+
+[data-theme="dark"] .admin-shell-layout .dm-vehicle-card.is-pending {
+  background: rgba(245, 158, 11, 0.09);
+  border-color: rgba(245, 158, 11, 0.42);
+}
+
+[data-theme="dark"] .admin-shell-layout .dm-approval-name,
+[data-theme="dark"] .admin-shell-layout .dm-driver-group-name,
+[data-theme="dark"] .admin-shell-layout .intercity-section-heading h2,
+[data-theme="dark"] .admin-shell-layout .content-card-title,
+[data-theme="dark"] .admin-shell-layout .config-card-title {
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .admin-shell-layout .dm-approval-phone,
+[data-theme="dark"] .admin-shell-layout .dm-driver-group-sub,
+[data-theme="dark"] .admin-shell-layout .user-card-phone,
+[data-theme="dark"] .admin-shell-layout .content-card-subtitle,
+[data-theme="dark"] .admin-shell-layout .config-card-subtitle {
+  color: #94a3b8 !important;
+}
+
+[data-theme="dark"] .admin-shell-layout .content-tab-row {
+  background: rgba(15, 23, 42, 0.66) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+[data-theme="dark"] .admin-shell-layout .content-page-banner {
+  background: linear-gradient(125deg, #065f46 0%, #0f766e 48%, #1d4ed8 100%) !important;
+  border-color: rgba(52, 211, 153, 0.30) !important;
+}
+
+[data-theme="dark"] .admin-shell-layout .dm-doc-uploaded {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(52, 211, 153, 0.45);
+}
+[data-theme="dark"] .admin-shell-layout .dm-doc-uploaded .dm-doc-label {
+  color: #6ee7b7;
+}
+[data-theme="dark"] .admin-shell-layout .dm-doc-missing {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(148, 163, 184, 0.30);
+}
+[data-theme="dark"] .admin-shell-layout .dm-approvals-empty {
+  background: rgba(15, 23, 42, 0.60);
+  border-color: rgba(52, 211, 153, 0.32);
+  color: #94a3b8;
+}
+[data-theme="dark"] .admin-shell-layout .btn-ghost {
+  background: rgba(15, 23, 42, 0.72) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: #cbd5e1 !important;
+}

@@ -1258,3 +1258,134 @@
   .ag-glass,
   .ag-cockpit { transition: none !important; animation: none !important; }
 }
+
+/* ==========================================================================
+   OPTION 1 — MIDNIGHT EMERALD GLASS (DARK COMMAND COCKPIT)
+   Activated when [data-theme="dark"] is toggled via the header theme icon
+   ========================================================================== */
+[data-theme="dark"] .admin-shell-layout {
+  --ag-bg: #0a0f1c;
+  --ag-bg-grad:
+    radial-gradient(circle at 12% 14%, rgba(16, 185, 129, 0.24), transparent 44%),
+    radial-gradient(circle at 86% 16%, rgba(37, 99, 235, 0.24), transparent 42%),
+    radial-gradient(circle at 68% 86%, rgba(245, 158, 11, 0.12), transparent 40%),
+    radial-gradient(circle at 22% 84%, rgba(20, 184, 166, 0.16), transparent 38%);
+  --ag-surface: rgba(15, 23, 42, 0.62);
+  --ag-surface-strong: rgba(15, 23, 42, 0.88);
+  --ag-surface-hover: rgba(30, 41, 59, 0.72);
+  --ag-border: rgba(255, 255, 255, 0.14);
+  --ag-border-subtle: rgba(148, 163, 184, 0.18);
+  --ag-text: #f1f5f9;
+  --ag-text-secondary: #cbd5e1;
+  --ag-text-muted: #94a3b8;
+  --ag-blue: #38bdf8;
+  --ag-teal: #2dd4bf;
+  --ag-emerald: #34d399;
+  --ag-grad-primary: linear-gradient(135deg, #10b981 0%, #2563eb 100%);
+  --ag-shadow: 0 18px 42px -14px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --ag-shadow-hover: 0 22px 48px -14px rgba(16, 185, 129, 0.26), 0 0 0 1px rgba(52, 211, 153, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --ag-chip-bg: rgba(255, 255, 255, 0.06);
+  --ag-input-bg: rgba(15, 23, 42, 0.72);
+
+  --bg: #0a0f1c;
+  --bg-secondary: rgba(30, 41, 59, 0.72);
+  --card: rgba(15, 23, 42, 0.72);
+  --text: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --border: rgba(255, 255, 255, 0.14);
+  --border-light: rgba(148, 163, 184, 0.16);
+  --primary: #34d399;
+  --primary-dark: #10b981;
+}
+
+[data-theme="dark"] .admin-aurora-orb-1 {
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.50), transparent 70%);
+}
+[data-theme="dark"] .admin-aurora-orb-2 {
+  background: radial-gradient(circle, rgba(37, 99, 235, 0.48), transparent 70%);
+}
+[data-theme="dark"] .admin-aurora-orb-3 {
+  background: radial-gradient(circle, rgba(245, 158, 11, 0.24), transparent 70%);
+}
+
+[data-theme="dark"] .ag-kpi-card.featured {
+  background: linear-gradient(145deg, rgba(16, 185, 129, 0.18), rgba(37, 99, 235, 0.18)), rgba(15, 23, 42, 0.68);
+  border-color: rgba(52, 211, 153, 0.42);
+  box-shadow: 0 18px 42px -14px rgba(16, 185, 129, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+[data-theme="dark"] .ag-glass-interactive::after {
+  background: linear-gradient(120deg, transparent 25%, rgba(255, 255, 255, 0.08) 50%, transparent 75%);
+}
+
+[data-theme="dark"] .ag-glass-interactive:hover {
+  border-color: rgba(52, 211, 153, 0.42);
+}
+
+[data-theme="dark"] .ag-monitor-row {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(148, 163, 184, 0.16);
+}
+[data-theme="dark"] .ag-monitor-row:hover {
+  background: rgba(30, 41, 59, 0.80);
+  border-color: rgba(52, 211, 153, 0.36);
+}
+
+[data-theme="dark"] .ag-chart-tooltip {
+  background: rgba(15, 23, 42, 0.92);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #f1f5f9;
+}
+
+[data-theme="dark"] .ag-map-canvas {
+  background: #0b1222;
+}
+[data-theme="dark"] .ag-map-canvas .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(190deg) brightness(0.88) contrast(0.95) saturate(0.75);
+}
+[data-theme="dark"] .ag-map-badge {
+  background: rgba(15, 23, 42, 0.86);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #f1f5f9;
+}
+
+[data-theme="dark"] .ag-status-pill.live {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  border-color: rgba(52, 211, 153, 0.32);
+}
+[data-theme="dark"] .ag-status-pill.sos-clear {
+  background: rgba(16, 185, 129, 0.12);
+  color: #34d399;
+  border-color: rgba(52, 211, 153, 0.28);
+}
+
+[data-theme="dark"] .admin-shell-layout .admin-modal {
+  background: rgba(15, 23, 42, 0.92) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: #f1f5f9;
+}
+
+[data-theme="dark"] .admin-shell-layout .table-header,
+[data-theme="dark"] .admin-shell-layout .admin-page thead th {
+  background: rgba(15, 23, 42, 0.78) !important;
+  color: #cbd5e1 !important;
+}
+
+[data-theme="dark"] .admin-shell-layout .intercity-table-row {
+  background: rgba(15, 23, 42, 0.62) !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+  color: #f1f5f9;
+}
+[data-theme="dark"] .admin-shell-layout .intercity-table-row:hover {
+  background: rgba(30, 41, 59, 0.82) !important;
+  border-color: rgba(52, 211, 153, 0.36) !important;
+}
+
+[data-theme="dark"] .admin-shell-layout .admin-management-hero-button,
+[data-theme="dark"] .admin-shell-layout .admin-btn {
+  background: rgba(15, 23, 42, 0.72) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: #f1f5f9 !important;
+}

@@ -5,7 +5,7 @@ import {
   FaBell, FaSync, FaSearch, FaUserCheck, FaArrowRight,
   FaMapMarkerAlt, FaRoute, FaHeadset, FaChartLine, FaMap,
   FaServer, FaDatabase, FaWifi, FaCheckCircle, FaTimesCircle,
-  FaUser, FaCarSide, FaMoneyBill, FaCheckDouble,
+  FaUser, FaCarSide, FaMoneyBill, FaCheckDouble, FaSun, FaMoon,
   FaBus, FaUsers
 } from 'react-icons/fa';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
@@ -13,6 +13,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
+import { useTheme } from '../../context/ThemeContext';
 import { adminAPI, sosAPI, notificationsAPI } from '../../services/api';
 import { useToast } from '../../components/common/Toast';
 import './Admin.css';
@@ -126,6 +127,7 @@ const AdminDashboard = () => {
     setUnreadCount: setAuthUnreadCount,
     loadNotifications: refreshAuthNotifications
   } = useAuth();
+  const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const toast = useToast();
 
@@ -497,6 +499,15 @@ const AdminDashboard = () => {
             onClick={() => navigate('/admin/sos')}
           >
             SOS {activeSosCount}
+          </button>
+          <button
+            type="button"
+            className="ag-icon-btn"
+            onClick={toggleTheme}
+            title={theme === 'dark' ? 'Switch to Daylight Frosted Pearl' : 'Switch to Midnight Emerald Glass'}
+            aria-label="Toggle theme"
+          >
+            {theme === 'dark' ? <FaSun /> : <FaMoon />}
           </button>
           <button
             type="button"
