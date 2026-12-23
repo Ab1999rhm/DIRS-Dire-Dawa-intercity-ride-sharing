@@ -1301,18 +1301,91 @@ const DriverManagement = () => {
 
       {activeTab === 'approvals' && (
         <>
-          <div className="admin-section-title"><FaCarSide /> Vehicle Approvals and Driver Assignments ({pendingApprovalVehicles.length + pendingAssignmentReviews.length} pending review)</div>
+          <div className="admin-section-title dm-approvals-heading" style={{ marginTop: 22 }}>
+            <FaCarSide /> Vehicle Approvals &amp; Driver Assignments
+            <span className="dm-approvals-count-pill">
+              {pendingApprovalVehicles.length + pendingAssignmentReviews.length} pending review
+            </span>
+          </div>
           {driverVehicles.length === 0 ? (
-            <div style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
+            <div className="dm-approvals-empty">
               No driver vehicles registered yet.
             </div>
-          ) : (
-            <div className="admin-activity-list">
-              {driverVehicles
-                .slice()
-                .sort((a, b) => Number(a.isActive && a.status !== 'inactive') - Number(b.isActive && b.status !== 'inactive'))
-                .map((vehicle) => {
-                  const assignedDriverUser = vehicle.driver?.user;
+          ) : (() => {
+            const groupedMap = new Map();
+            driverVehicles.forEach((vehicle) => {
+              const drvId = vehicle.driver?._id || 'unassigned';
+              const drvUser = vehicle.driver?.user;
+              const drvName = drvUser
+                ? `${drvUser.firstName || ''} ${drvUser.lastName || ''}`.trim() || 'Unnamed Driver'
+                : 'Unassigned Vehicles';
+              const drvPhone = drvUser?.phoneNumber || '';
+              const drvStatus = vehicle.driver?.verificationStatus || '';
+              const isThirdParty = vehicle.ownershipType === 'third_party_owned';
+              const ownerVerified = !isThirdParty || vehicle.ownerVerificationStatus === 'verified';
+              const isOpActive = vehicle.isActive && vehicle.status === 'active';
+              const needsReview = !(isOpActive && ownerVerified && !getVehicleExpiryIssue(vehicle));
+
+              if (!groupedMap.has(drvId)) {
+                groupedMap.set(drvId, {
+                  id: drvId,
+                  name: drvName,
+                  phone: drvPhone,
+                  verificationStatus: drvStatus,
+                  pendingCount: 0,
+                  vehicles: []
+                });
+              }
+              const group = groupedMap.get(drvId);
+              if (needsReview) group.pendingCount += 1;
+              group.vehicles.push(vehicle);
+            });
+
+            const driverGroups = Array.from(groupedMap.values()).sort((a, b) => {
+              if (b.pendingCount !== a.pendingCount) return b.pendingCount - a.pendingCount;
+              return a.name.localeCompare(b.name);
+            });
+
+            return (
+              <div className="dm-vehicle-groups">
+                {driverGroups.map((group, gIdx) => (
+                  <div
+                    key={group.id}
+                    className={`dm-driver-group ${group.pendingCount > 0 ? 'has-pending' : ''}`}
+                    style={{ animationDelay: `${Math.min(gIdx * 0.06, 0.36)}s` }}
+                  >
+                    <div className="dm-driver-group-header">
+                      <div className="dm-driver-group-avatar">
+                        <FaUserCheck />
+                      </div>
+                      <div className="dm-driver-group-meta">
+                        <div className="dm-driver-group-name">{group.name}</div>
+                        <div className="dm-driver-group-sub">
+                          {group.phone || 'No phone'}
+                          {group.verificationStatus ? ` · Driver: ${group.verificationStatus}` : ''}
+                        </div>
+                      </div>
+                      <div className="dm-driver-group-pills">
+                        <span className="dm-group-pill">
+                          {group.vehicles.length} {group.vehicles.length === 1 ? 'vehicle' : 'vehicles'}
+                        </span>
+                        {group.pendingCount > 0 ? (
+                          <span className="dm-group-pill is-pending">
+                            {group.pendingCount} pending review
+                          </span>
+                        ) : (
+                          <span className="dm-group-pill is-approved">
+                            All Approved
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="dm-driver-vehicles-list">
+                      {group.vehicles
+                        .slice()
+                        .sort((a, b) => Number(a.isActive && a.status !== 'inactive') - Number(b.isActive && b.status !== 'inactive'))
+                        .map((vehicle) => {
                   const isThirdParty = vehicle.ownershipType === 'third_party_owned';
                   const ownerVerified = !isThirdParty || vehicle.ownerVerificationStatus === 'verified';
                   const isOperationallyActive = vehicle.isActive && vehicle.status === 'active';
@@ -1341,11 +1414,11 @@ const DriverManagement = () => {
                     { label: 'Insurance', url: vehicle.insurancePhoto }
                   ];
                   return (
-                    <div key={vehicle._id} style={{ padding: 16, marginBottom: 12, border: `1px solid ${isApproved ? 'var(--border-light)' : '#f59e0b'}`, borderRadius: 14, background: isApproved ? 'var(--card)' : '#fffbeb' }}>
+                    <div key={vehicle._id} className={`dm-vehicle-card ${isApproved ? 'is-approved' : 'is-pending'}`}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                         <div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                            <span style={{ fontWeight: 700, fontSize: 15 }}>
+                            <span style={{ fontWeight: 700, fontSize: 15, color: '#0f172a' }}>
                               {vehicle.make} {vehicle.model} {vehicle.year ? `(${vehicle.year})` : ''} · {vehicle.plateNumber}
                             </span>
                             <span style={{
@@ -1361,8 +1434,6 @@ const DriverManagement = () => {
                           </div>
                           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
                             {vehicle.color || 'Color not provided'} · {vehicle.vehicleType} · {(vehicle.serviceType || 'both').replace('_', '-')} · {vehicle.capacity} seats
-                            {assignedDriverUser ? ` · Driver: ${assignedDriverUser.firstName || ''} ${assignedDriverUser.lastName || ''} (${assignedDriverUser.phoneNumber || 'no phone'})` : ' · No driver assigned'}
-                            {vehicle.driver?.verificationStatus ? ` · Driver verification: ${vehicle.driver.verificationStatus}` : ''}
                           </div>
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -1523,9 +1594,13 @@ const DriverManagement = () => {
                       )}
                     </div>
                   );
-                })}
-            </div>
-          )}
+                        })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
 
           <div className="admin-section-title" style={{ marginTop: 28 }}>
             <FaExchangeAlt /> Driver-to-Vehicle Assignment Requests
