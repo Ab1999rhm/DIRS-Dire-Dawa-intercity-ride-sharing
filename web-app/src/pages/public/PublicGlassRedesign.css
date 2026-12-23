@@ -462,3 +462,168 @@
     gap: 10px;
   }
 }
+
+/* ==========================================================================
+   EXACT ADMIN DUAL THEMES + FULL MOBILE RESPONSIVENESS FOR PUBLIC LANDING
+   ========================================================================== */
+.public-page.pub-glass-theme {
+  --pub-bg: #eef4fb;
+  --pub-bg-grad:
+    radial-gradient(circle at 10% 14%, rgba(96, 165, 250, 0.28), transparent 44%),
+    radial-gradient(circle at 88% 12%, rgba(45, 212, 191, 0.26), transparent 42%),
+    radial-gradient(circle at 72% 88%, rgba(167, 139, 250, 0.20), transparent 44%);
+  --pub-surface: rgba(255, 255, 255, 0.76);
+  --pub-border: rgba(255, 255, 255, 0.92);
+  --pub-text: #0f172a;
+  --pub-text-muted: #64748b;
+  --pub-accent: #2563eb;
+  --pub-grad: linear-gradient(135deg, #2563eb 0%, #14b8a6 100%);
+  background-color: var(--pub-bg) !important;
+  background-image: var(--pub-bg-grad) !important;
+  color: var(--pub-text) !important;
+}
+
+[data-theme="dark"] .public-page.pub-glass-theme {
+  --pub-bg: #0a0f1c;
+  --pub-bg-grad:
+    radial-gradient(circle at 12% 14%, rgba(16, 185, 129, 0.24), transparent 44%),
+    radial-gradient(circle at 86% 16%, rgba(37, 99, 235, 0.24), transparent 42%),
+    radial-gradient(circle at 68% 86%, rgba(245, 158, 11, 0.12), transparent 40%),
+    radial-gradient(circle at 22% 84%, rgba(20, 184, 166, 0.16), transparent 38%);
+  --pub-surface: rgba(15, 23, 42, 0.66);
+  --pub-border: rgba(255, 255, 255, 0.14);
+  --pub-text: #f1f5f9;
+  --pub-text-muted: #94a3b8;
+  --pub-accent: #34d399;
+  --pub-grad: linear-gradient(135deg, #10b981 0%, #2563eb 100%);
+}
+
+[data-theme="dark"] .public-page.pub-glass-theme .public-section-header h2,
+[data-theme="dark"] .public-page.pub-glass-theme .public-feature-card h3,
+[data-theme="dark"] .public-page.pub-glass-theme .public-step-body h3,
+[data-theme="dark"] .public-page.pub-glass-theme .public-vehicle-card h3,
+[data-theme="dark"] .public-page.pub-glass-theme .public-footer {
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .public-page.pub-glass-theme .public-section-header p,
+[data-theme="dark"] .public-page.pub-glass-theme .public-feature-card p,
+[data-theme="dark"] .public-page.pub-glass-theme .public-step-body p,
+[data-theme="dark"] .public-page.pub-glass-theme .public-footer p {
+  color: #94a3b8 !important;
+}
+
+[data-theme="dark"] .public-page.pub-glass-theme .public-footer {
+  background: rgba(10, 15, 28, 0.85) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+[data-theme="dark"] .public-page.pub-glass-theme .public-nav-icon,
+[data-theme="dark"] .public-page.pub-glass-theme .public-btn-outline {
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #f1f5f9;
+}
+
+[data-theme="dark"] .public-page.pub-glass-theme .public-section-tag {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  border: 1px solid rgba(52, 211, 153, 0.32);
+}
+
+/* Mobile Responsive Polish (<= 767px) */
+@media (max-width: 767px) {
+  .public-page.pub-glass-theme .public-nav-container {
+    padding: 0 10px !important;
+    height: 52px !important;
+    gap: 6px;
+  }
+  .public-page.pub-glass-theme .public-nav-logo span {
+    font-size: 16px;
+  }
+  .public-page.pub-glass-theme .public-nav-actions {
+    gap: 5px;
+  }
+  .public-page.pub-glass-theme .public-nav-icon {
+    width: auto;
+    min-width: 34px;
+    height: 34px;
+    padding: 0 8px;
+  }
+  .public-page.pub-glass-theme .public-btn-outline,
+  .public-page.pub-glass-theme .public-btn-primary {
+    padding: 7px 10px !important;
+    font-size: 11.5px !important;
+    white-space: nowrap;
+  }
+  .public-page.pub-glass-theme .public-hero {
+    min-height: auto;
+    padding: 84px 14px 36px !important;
+  }
+  .public-page.pub-glass-theme .public-hero h1 {
+    font-size: clamp(24px, 7vw, 34px) !important;
+    line-height: 1.18 !important;
+  }
+  .public-page.pub-glass-theme .public-hero-desc {
+    font-size: 14px !important;
+  }
+  .public-page.pub-glass-theme .public-hero-btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    width: 100%;
+  }
+  .public-page.pub-glass-theme .public-hero-btns a {
+    flex: 1 1 140px;
+    justify-content: center;
+  }
+  .public-page.pub-glass-theme .pub-live-route-bar {
+    width: 100%;
+    box-sizing: border-box;
+    justify-content: center;
+    font-size: 12px;
+    gap: 8px;
+    padding: 9px 12px;
+  }
+  .public-page.pub-glass-theme .pub-route-track {
+    width: 36px;
+  }
+  .public-page.pub-glass-theme .hero-stats-row {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 14px !important;
+  }
+  .public-page.pub-glass-theme .public-hero-stats {
+    width: 100%;
+    box-sizing: border-box;
+    justify-content: space-between;
+    padding: 12px 14px;
+  }
+  .public-page.pub-glass-theme .hero-qr-card {
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .public-page.pub-glass-theme .hero-vehicles {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+    margin-top: 20px !important;
+  }
+  .public-page.pub-glass-theme .hero-vehicle img {
+    height: 112px;
+    width: 100%;
+    object-fit: cover;
+  }
+  .public-page.pub-glass-theme .public-features-scroll,
+  .public-page.pub-glass-theme .public-vehicles-scroll {
+    padding: 8px 14px 16px;
+  }
+}
+
+@media (max-width: 420px) {
+  .public-page.pub-glass-theme .lang-dropdown-trigger span {
+    display: none;
+  }
+  .public-page.pub-glass-theme .hero-vehicles {
+    grid-template-columns: 1fr !important;
+  }
+}

@@ -454,3 +454,73 @@
     padding: 20px 16px;
   }
 }
+
+/* ==========================================================================
+   FULL MOBILE RESPONSIVENESS FOR LOGIN & REGISTER (<= 767px)
+   ========================================================================== */
+@media (max-width: 767px) {
+  .auth-glass-page {
+    padding: 10px 10px 24px !important;
+    gap: 12px !important;
+  }
+  .auth-topbar {
+    padding: 8px 12px !important;
+    border-radius: 14px !important;
+  }
+  .auth-topbar-brand span:last-child {
+    font-size: 15px;
+  }
+  .auth-topbar-pill {
+    padding: 6px 10px !important;
+    font-size: 11.5px !important;
+  }
+  .auth-split-shell {
+    margin-top: 0 !important;
+    padding: 10px !important;
+    border-radius: 20px !important;
+    gap: 12px !important;
+  }
+  .auth-visual-panel {
+    min-height: 190px !important;
+    padding: 16px !important;
+    border-radius: 16px !important;
+  }
+  .auth-visual-title {
+    font-size: 20px !important;
+    margin: 10px 0 4px !important;
+  }
+  .auth-visual-sub {
+    font-size: 12px !important;
+  }
+  .auth-visual-pills {
+    gap: 6px;
+  }
+  .auth-visual-pill {
+    font-size: 11px !important;
+    padding: 5px 9px !important;
+  }
+  .auth-glass-page .auth-right {
+    padding: 0 !important;
+  }
+  .auth-glass-page .auth-card {
+    padding: 18px 14px !important;
+    border-radius: 16px !important;
+  }
+  .auth-glass-page .input-row {
+    grid-template-columns: 1fr !important;
+    gap: 10px !important;
+  }
+  .auth-glass-page .auth-options {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
+
+@media (max-width: 420px) {
+  .auth-topbar-pill span {
+    display: none;
+  }
+  .auth-topbar-pill {
+    padding: 7px 9px !important;
+  }
+}
