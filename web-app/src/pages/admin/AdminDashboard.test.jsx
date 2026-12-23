@@ -11,6 +11,10 @@ jest.mock('../../context/LanguageContext', () => ({
   useLanguage: () => ({ t: key => key })
 }));
 
+jest.mock('../../context/ThemeContext', () => ({
+  useTheme: () => ({ theme: 'light', toggleTheme: jest.fn(), setTheme: jest.fn() })
+}));
+
 jest.mock('../../context/AuthContext', () => {
   const React = require('react');
   return {

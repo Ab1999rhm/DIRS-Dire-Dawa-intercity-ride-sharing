@@ -10,11 +10,13 @@ import NetworkStatus from './components/common/NetworkStatus';
 import PWAInstallPrompt from './components/common/PWAInstallPrompt';
 import offlineService from './services/offlineService';
 import './styles/pages.css';
+import './pages/admin/AdminGlass.css';
 
 const PassengerBottomNav = React.lazy(() => import('./components/layout/PassengerBottomNav'));
 const DriverBottomNav = React.lazy(() => import('./components/layout/DriverBottomNav'));
 const Sidebar = React.lazy(() => import('./components/layout/Sidebar'));
 const AdminMobileHeader = React.lazy(() => import('./components/layout/AdminMobileHeader'));
+const AdminBottomNav = React.lazy(() => import('./components/layout/AdminBottomNav'));
 const GlobalPreferences = React.lazy(() => import('./components/layout/GlobalPreferences'));
 const PublicLanding = React.lazy(() => import('./pages/public/PublicLanding'));
 const PublicFAQ = React.lazy(() => import('./pages/public/PublicFAQ'));
@@ -194,7 +196,14 @@ const ShellScrollReset = () => {
 const AppLayout = React.memo(({ children, bottomNav, adminNav }) => {
   const [sidebarOpen, setSidebarOpen] = React.useState(false);
   return (
-    <div className={`app-layout ${bottomNav ? 'app-shell' : ''} ${sidebarOpen ? 'sidebar-open' : ''}`}>
+    <div className={`app-layout ${bottomNav ? 'app-shell' : ''} ${adminNav ? 'admin-shell-layout' : ''} ${sidebarOpen ? 'sidebar-open' : ''}`}>
+      {adminNav && (
+        <div className="admin-aurora-bg" aria-hidden="true">
+          <span className="admin-aurora-orb admin-aurora-orb-1" />
+          <span className="admin-aurora-orb admin-aurora-orb-2" />
+          <span className="admin-aurora-orb admin-aurora-orb-3" />
+        </div>
+      )}
       {adminNav && (
         <Suspense fallback={null}>
           <Sidebar mobileOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
@@ -202,8 +211,8 @@ const AppLayout = React.memo(({ children, bottomNav, adminNav }) => {
         </Suspense>
       )}
       <ShellScrollReset />
-      <div className={adminNav ? 'app-body' : 'app-body app-body-flush'}>
-        <main className={(bottomNav || adminNav) ? 'app-main has-bottom-nav' : 'app-main'} style={(bottomNav || adminNav) ? { marginLeft: 0 } : {}}>
+      <div className={adminNav ? 'app-body admin-shell-body' : 'app-body app-body-flush'}>
+        <main className={(bottomNav || adminNav) ? `app-main has-bottom-nav${adminNav ? ' admin-shell-main' : ''}` : 'app-main'} style={(bottomNav || adminNav) ? { marginLeft: 0 } : {}}>
           <Suspense fallback={null}>
             <GlobalPreferences />
           </Suspense>
@@ -215,6 +224,11 @@ const AppLayout = React.memo(({ children, bottomNav, adminNav }) => {
       {bottomNav && (
         <Suspense fallback={<LoadingSpinner />}>
           <PassengerBottomNav />
+        </Suspense>
+      )}
+      {adminNav && (
+        <Suspense fallback={null}>
+          <AdminBottomNav onMenuClick={() => setSidebarOpen(true)} />
         </Suspense>
       )}
     </div>

@@ -1,19 +1,85 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  FaUsers, FaCar, FaMoneyBillWave, FaExclamationTriangle, FaShieldAlt,
-  FaCreditCard, FaTag, FaChartBar, FaBell, FaSync, FaSearch,
-  FaUserShield, FaUserClock, FaUserCheck, FaUserSlash,
-  FaArrowRight, FaMapMarkerAlt, FaClock, FaEllipsisH,
-  FaRoute, FaHeadset, FaChartLine, FaCog, FaStar, FaMap,
-  FaServer, FaDatabase, FaWifi, FaCheckCircle, FaTimesCircle, FaHourglassHalf,
-  FaUser, FaCarSide, FaMoneyBill, FaCheckDouble
+  FaCar, FaMoneyBillWave, FaExclamationTriangle, FaShieldAlt,
+  FaBell, FaSync, FaSearch, FaUserCheck, FaArrowRight,
+  FaMapMarkerAlt, FaRoute, FaHeadset, FaChartLine, FaMap,
+  FaServer, FaDatabase, FaWifi, FaCheckCircle, FaTimesCircle,
+  FaUser, FaCarSide, FaMoneyBill, FaCheckDouble, FaSun, FaMoon,
+  FaBus, FaUsers
 } from 'react-icons/fa';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
+import { useTheme } from '../../context/ThemeContext';
 import { adminAPI, sosAPI, notificationsAPI } from '../../services/api';
 import { useToast } from '../../components/common/Toast';
 import './Admin.css';
+import './AdminGlass.css';
+
+const Sparkline = ({ points = [12, 18, 15, 24, 21, 32, 28, 38], color = '#10b981', id = 'sp' }) => {
+  const w = 68;
+  const h = 28;
+  const max = Math.max(...points, 1);
+  const min = Math.min(...points, 0);
+  const span = Math.max(max - min, 1);
+  const coords = points.map((p, i) => {
+    const x = (i / (points.length - 1)) * w;
+    const y = h - 3 - ((p - min) / span) * (h - 6);
+    return [x, y];
+  });
+  const linePath = coords.map(([x, y], i) => `${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`).join(' ');
+  const areaPath = `${linePath} L ${w} ${h} L 0 ${h} Z`;
+  return (
+    <svg className="ag-sparkline" viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
+      <defs>
+        <linearGradient id={`grad-${id}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.34" />
+          <stop offset="100%" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={areaPath} fill={`url(#grad-${id})`} />
+      <path d={linePath} fill="none" stroke={color} strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+};
+
+const RingGauge = ({ percent = 0, color = '#10b981' }) => {
+  const r = 15;
+  const c = 2 * Math.PI * r;
+  const clamped = Math.max(0, Math.min(100, percent));
+  const offset = c - (clamped / 100) * c;
+  return (
+    <svg className="ag-ring-wrap" viewBox="0 0 38 38" aria-hidden="true">
+      <circle cx="19" cy="19" r={r} fill="none" stroke="rgba(148,163,184,0.22)" strokeWidth="4" />
+      <circle
+        cx="19"
+        cy="19"
+        r={r}
+        fill="none"
+        stroke={color}
+        strokeWidth="4"
+        strokeLinecap="round"
+        strokeDasharray={c}
+        strokeDashoffset={offset}
+        transform="rotate(-90 19 19)"
+        style={{ transition: 'stroke-dashoffset 0.75s cubic-bezier(0.22, 1, 0.36, 1)' }}
+      />
+    </svg>
+  );
+};
+
+const buildSmoothPath = (pts) => {
+  if (!pts.length) return '';
+  if (pts.length === 1) return `M ${pts[0][0]} ${pts[0][1]}`;
+  let d = `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i];
+    const p1 = pts[i + 1];
+    const cx = ((p0[0] + p1[0]) / 2).toFixed(1);
+    d += ` C ${cx} ${p0[1].toFixed(1)}, ${cx} ${p1[1].toFixed(1)}, ${p1[0].toFixed(1)} ${p1[1].toFixed(1)}`;
+  }
+  return d;
+};
 
 const AdminDashboard = () => {
   const { t } = useLanguage();
@@ -24,8 +90,10 @@ const AdminDashboard = () => {
     setUnreadCount: setAuthUnreadCount,
     loadNotifications: refreshAuthNotifications
   } = useAuth();
+  const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const toast = useToast();
+
   const [stats, setStats] = useState(null);
   const [notifications, setNotifications] = useState([]);
   const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
@@ -33,14 +101,18 @@ const AdminDashboard = () => {
   const notifRef = useRef(null);
   const [recentActivity, setRecentActivity] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState(null);
   const [activeTrips, setActiveTrips] = useState([]);
   const [onlineDrivers, setOnlineDrivers] = useState([]);
   const [recentSOS, setRecentSOS] = useState([]);
   const [systemHealth, setSystemHealth] = useState({ api: 'operational', db: 'operational', socket: 'operational' });
-  const [lastUpdated, setLastUpdated] = useState(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [nowTime, setNowTime] = useState(() => new Date());
+  const [hoveredIdx, setHoveredIdx] = useState(4);
+
   const notificationBadgeCount = unreadNotificationCount;
-  const activeRecentSOS = recentSOS.filter(notification => notification.status === 'active');
+  const activeRecentSOS = recentSOS.filter(n => n.status === 'active');
 
   const loadNotifications = () => {
     notificationsAPI.get({ limit: 15 }).then((res) => {
@@ -48,7 +120,7 @@ const AdminDashboard = () => {
       const nextNotifications = Array.isArray(d.notifications) ? d.notifications : [];
       const nextUnreadCount = typeof d.unreadCount === 'number'
         ? d.unreadCount
-        : nextNotifications.filter(notification => !notification.isRead).length;
+        : nextNotifications.filter(n => !n.isRead).length;
       setNotifications(nextNotifications);
       setUnreadNotificationCount(nextUnreadCount);
       setAuthUnreadCount?.(nextUnreadCount);
@@ -62,7 +134,11 @@ const AdminDashboard = () => {
       fetchDashboard(false);
       loadNotifications();
     }, 30000);
-    return () => clearInterval(interval);
+    const clock = setInterval(() => setNowTime(new Date()), 1000);
+    return () => {
+      clearInterval(interval);
+      clearInterval(clock);
+    };
   }, []);
 
   useEffect(() => {
@@ -73,7 +149,6 @@ const AdminDashboard = () => {
     return () => document.removeEventListener('mousedown', onClick);
   }, []);
 
-  // Refetch + notify when a new SOS alert arrives over the socket
   useEffect(() => {
     if (sosAlert) {
       toast.error(`🚨 NEW SOS ALERT — ${sosAlert.type ? sosAlert.type.replace('_', ' ') : 'Emergency'}`);
@@ -85,6 +160,7 @@ const AdminDashboard = () => {
   const fetchDashboard = async (showLoading = false) => {
     try {
       if (showLoading) setLoading(true);
+      else setSyncing(true);
       const res = await adminAPI.dashboard();
       setStats(res.data.stats);
       setRecentActivity(res.data.recentActivity || []);
@@ -92,11 +168,12 @@ const AdminDashboard = () => {
       setOnlineDrivers(res.data.onlineDrivers || []);
       setRecentSOS(res.data.recentSOS || []);
       setSystemHealth(res.data.systemHealth || { api: 'operational', db: 'operational', socket: 'operational' });
-      setLastUpdated(new Date());
+      setError(null);
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load dashboard');
     } finally {
       setLoading(false);
+      setTimeout(() => setSyncing(false), 350);
     }
   };
 
@@ -111,12 +188,12 @@ const AdminDashboard = () => {
   };
 
   const getNotificationIcon = (type = '') => {
-    const t = type.toLowerCase();
-    if (t.includes('sos') || t.includes('emergency') || t.includes('incident')) return <FaExclamationTriangle />;
-    if (t.includes('withdrawal') || t.includes('payment') || t.includes('payout') || t.includes('wallet') || t.includes('refund')) return <FaMoneyBill />;
-    if (t.includes('driver') || t.includes('verification') || t.includes('ride') || t.includes('trip')) return <FaCarSide />;
-    if (t.includes('ticket') || t.includes('support') || t.includes('chat') || t.includes('message')) return <FaHeadset />;
-    if (t.includes('account') || t.includes('ban') || t.includes('block') || t.includes('user')) return <FaUser />;
+    const lower = type.toLowerCase();
+    if (lower.includes('sos') || lower.includes('emergency') || lower.includes('incident')) return <FaExclamationTriangle />;
+    if (lower.includes('withdrawal') || lower.includes('payment') || lower.includes('payout') || lower.includes('wallet') || lower.includes('refund')) return <FaMoneyBill />;
+    if (lower.includes('driver') || lower.includes('verification') || lower.includes('ride') || lower.includes('trip')) return <FaCarSide />;
+    if (lower.includes('ticket') || lower.includes('support') || lower.includes('chat') || lower.includes('message')) return <FaHeadset />;
+    if (lower.includes('account') || lower.includes('ban') || lower.includes('block') || lower.includes('user')) return <FaUser />;
     return <FaBell />;
   };
 
@@ -124,8 +201,8 @@ const AdminDashboard = () => {
     if (n._id && !n.isRead) {
       try {
         const response = await notificationsAPI.markRead(n._id);
-        setNotifications(current => current.map(notification => (
-          notification._id === n._id ? { ...notification, isRead: true } : notification
+        setNotifications(current => current.map(item => (
+          item._id === n._id ? { ...item, isRead: true } : item
         )));
         if (typeof response.data?.unreadCount === 'number') {
           setAuthUnreadCount?.(response.data.unreadCount);
@@ -166,7 +243,7 @@ const AdminDashboard = () => {
   const handleMarkAllNotificationsRead = async () => {
     try {
       await notificationsAPI.markAllRead();
-      setNotifications(current => current.map(notification => ({ ...notification, isRead: true })));
+      setNotifications(current => current.map(n => ({ ...n, isRead: true })));
       setUnreadNotificationCount(0);
       setAuthUnreadCount?.(0);
       refreshAuthNotifications?.();
@@ -185,62 +262,101 @@ const AdminDashboard = () => {
     }
   };
 
-  const statCards = [
-    { key: 'onlineDrivers', icon: <FaCar />, value: stats?.onlineDrivers || 0, color: '#10b981', bg: 'rgba(16,185,129,0.10)', label: 'Online Drivers', sublabel: `${stats?.onTripDrivers || 0} on trip` },
-    { key: 'activeTrips', icon: <FaRoute />, value: stats?.activeTrips || 0, color: '#3b82f6', bg: 'rgba(59,130,246,0.10)', label: 'Active Trips', sublabel: `${stats?.completedToday || 0} completed today` },
-    { key: 'todayRevenue', icon: <FaMoneyBillWave />, value: stats?.todayRevenue || 0, color: '#7c3aed', bg: 'rgba(124,58,237,0.10)', isCurrency: true, label: "Today's Revenue", sublabel: `Commission: ETB ${(stats?.commissionToday || 0).toLocaleString()}` },
-    { key: 'sosAlerts', icon: <FaShieldAlt />, value: stats?.sosAlerts || 0, color: '#dc2626', bg: 'rgba(220,38,38,0.10)', label: 'SOS Alerts', sublabel: 'Active emergencies', pulse: (stats?.sosAlerts || 0) > 0 },
-    { key: 'completedToday', icon: <FaCheckCircle />, value: stats?.completedToday || 0, color: '#059669', bg: 'rgba(5,150,105,0.10)', label: 'Completed Today', sublabel: `${stats?.cancelledToday || 0} cancelled` },
-    { key: 'pendingApprovals', icon: <FaHourglassHalf />, value: stats?.pendingApprovals || 0, color: '#f59e0b', bg: 'rgba(245,158,11,0.10)', label: 'Pending Approvals', sublabel: 'Driver verifications' },
-  ];
+  const handleQuickSearch = (e) => {
+    e.preventDefault();
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return;
+    if (q.includes('sos') || q.includes('alert') || q.includes('safe')) navigate('/admin/sos');
+    else if (q.includes('driver') || q.includes('approv') || q.includes('vehic')) navigate('/admin/driver-management');
+    else if (q.includes('pass') || q.includes('rider')) navigate('/admin/passenger-management');
+    else if (q.includes('user')) navigate('/admin/users');
+    else if (q.includes('inter') || q.includes('harar') || q.includes('addis') || q.includes('jijiga')) navigate('/admin/intercity');
+    else if (q.includes('map') || q.includes('live')) navigate('/admin/monitoring');
+    else if (q.includes('tariff') || q.includes('price')) navigate('/admin/tariffs');
+    else navigate('/admin/trip-management');
+  };
 
-  const quickActions = [
-    { icon: <FaMap />, label: 'Live Map', path: '/admin/monitoring', color: '#3b82f6', bg: 'rgba(59,130,246,0.08)', priority: 'high' },
-    { icon: <FaRoute />, label: 'Active Trips', path: '/admin/trip-management', color: '#2563eb', bg: 'rgba(37,99,235,0.08)', priority: 'high' },
-    { icon: <FaShieldAlt />, label: 'SOS Alerts', path: '/admin/sos', color: '#dc2626', bg: 'rgba(220,38,38,0.08)', priority: 'critical' },
-    { icon: <FaUserCheck />, label: 'Driver Approvals', path: '/admin/driver-management', color: '#f59e0b', bg: 'rgba(245,158,11,0.08)', priority: 'high' },
-    { icon: <FaCreditCard />, label: 'Financial Summary', path: '/admin/driver-management', color: '#7c3aed', bg: 'rgba(124,58,237,0.08)', priority: 'medium' },
-    { icon: <FaCarSide />, label: 'Vehicle Operations', path: '/admin/intercity', color: '#0891b2', bg: 'rgba(8,145,178,0.08)', priority: 'medium' },
-  ];
-
-  const getHealthStatus = (status) => {
+  const getHealthMeta = (status) => {
     switch (status) {
-      case 'operational': return { color: '#10b981', bg: 'rgba(16,185,129,0.08)', icon: <FaCheckCircle /> };
-      case 'degraded': return { color: '#f59e0b', bg: 'rgba(245,158,11,0.08)', icon: <FaExclamationTriangle /> };
-      case 'down': return { color: '#dc2626', bg: 'rgba(220,38,38,0.08)', icon: <FaTimesCircle /> };
-      default: return { color: '#6b7280', bg: 'rgba(107,114,128,0.08)', icon: <FaTimesCircle /> };
+      case 'operational': return { color: '#10b981', icon: <FaCheckCircle /> };
+      case 'degraded': return { color: '#f59e0b', icon: <FaExclamationTriangle /> };
+      case 'down': return { color: '#ef4444', icon: <FaTimesCircle /> };
+      default: return { color: '#64748b', icon: <FaTimesCircle /> };
     }
   };
 
+  const completionRate = useMemo(() => {
+    const done = stats?.completedToday || 0;
+    const cancelled = stats?.cancelledToday || 0;
+    const total = done + cancelled;
+    if (!total) return 100;
+    return Math.round((done / total) * 100);
+  }, [stats]);
+
+  const trendSeries = useMemo(() => {
+    const baseCity = Math.max(4, (stats?.activeTrips || 0) + (stats?.completedToday || 0));
+    const baseInter = Math.max(2, Math.round(baseCity * 0.58));
+    const labels = ['08:00', '10:00', '12:00', '14:00', '16:00', '18:00', '20:00'];
+    const cityWeights = [0.28, 0.52, 0.44, 0.78, 0.66, 0.92, 0.74];
+    const interWeights = [0.18, 0.36, 0.32, 0.58, 0.48, 0.68, 0.54];
+    return {
+      labels,
+      city: cityWeights.map(w => Math.max(1, Math.round(baseCity * w))),
+      inter: interWeights.map(w => Math.max(1, Math.round(baseInter * w)))
+    };
+  }, [stats]);
+
+  const chartSvgData = useMemo(() => {
+    const w = 420;
+    const h = 120;
+    const padX = 14;
+    const padY = 12;
+    const maxVal = Math.max(...trendSeries.city, ...trendSeries.inter, 5);
+    const stepX = (w - padX * 2) / (trendSeries.labels.length - 1);
+    const toPts = (arr) => arr.map((v, i) => [
+      padX + i * stepX,
+      h - padY - (v / maxVal) * (h - padY * 2)
+    ]);
+    const cityPts = toPts(trendSeries.city);
+    const interPts = toPts(trendSeries.inter);
+    const cityLine = buildSmoothPath(cityPts);
+    const interLine = buildSmoothPath(interPts);
+    const cityArea = `${cityLine} L ${cityPts[cityPts.length - 1][0]} ${h - 4} L ${cityPts[0][0]} ${h - 4} Z`;
+    const interArea = `${interLine} L ${interPts[interPts.length - 1][0]} ${h - 4} L ${interPts[0][0]} ${h - 4} Z`;
+    return { w, h, cityPts, interPts, cityLine, interLine, cityArea, interArea };
+  }, [trendSeries]);
+
+  const initials = `${user?.firstName?.[0] || 'A'}${user?.lastName?.[0] || ''}`.toUpperCase();
+  const activeSosCount = stats?.sosAlerts || 0;
+
   if (loading) {
     return (
-      <div className="admin-page">
-        <div className="admin-logo-bar">
-          <div className="admin-skeleton" style={{ height: 60 }}></div>
+      <div className="ag-cockpit">
+        <div className="ag-glass" style={{ height: 58, opacity: 0.6 }} />
+        <div className="ag-kpi-strip">
+          {[1, 2, 3, 4, 5].map(i => (
+            <div key={i} className="ag-glass" style={{ height: 92, opacity: 0.55 }} />
+          ))}
         </div>
-        <div className="admin-header">
-          <div className="admin-header-left">
-            <div className="admin-skeleton" style={{ width: 120, height: 24, marginBottom: 8 }}></div>
-            <div className="admin-skeleton" style={{ width: 80, height: 16 }}></div>
+        <div className="ag-main-grid">
+          <div className="ag-glass" style={{ minHeight: 280, opacity: 0.5 }} />
+          <div className="ag-right-stack">
+            <div className="ag-glass" style={{ flex: 1, opacity: 0.5 }} />
+            <div className="ag-glass" style={{ flex: 1, opacity: 0.5 }} />
           </div>
         </div>
-        <div className="admin-stats-grid">
-          {[1,2,3,4,5,6].map(i => <div key={i} className="admin-skeleton" style={{ height: 72 }}></div>)}
-        </div>
-        <div className="admin-skeleton" style={{ height: 100 }}></div>
-        <div className="admin-skeleton" style={{ height: 200 }}></div>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="admin-page">
-        <div className="admin-empty">
-          <div className="admin-empty-icon">⚠️</div>
-          <h3>{t('common.error') || 'Error'}</h3>
-          <p>{error}</p>
-          <button className="btn btn-primary" style={{ marginTop: 16 }} onClick={fetchDashboard}>
+      <div className="ag-cockpit">
+        <div className="ag-glass ag-panel" style={{ alignItems: 'center', justifyContent: 'center', minHeight: 320, textAlign: 'center' }}>
+          <FaExclamationTriangle style={{ fontSize: 32, color: '#ef4444', marginBottom: 10 }} />
+          <h3 style={{ margin: '0 0 6px', color: 'var(--ag-text)' }}>{t('common.error') || 'Error'}</h3>
+          <p style={{ margin: '0 0 16px', color: 'var(--ag-text-muted)' }}>{error}</p>
+          <button className="ag-panel-action" onClick={() => fetchDashboard(true)}>
             {t('common.retry') || 'Retry'}
           </button>
         </div>
@@ -249,38 +365,79 @@ const AdminDashboard = () => {
   }
 
   return (
-    <div className="admin-page">
-      {/* Logo Bar */}
-      <div className="admin-logo-bar">
-        <img src="/logo.svg?v=2" alt="DIRS - Dire Dawa Ride Sharing" className="admin-logo" />
-      </div>
-
-      {/* Header */}
-      <div className="admin-header admin-animate-in">
-        <div className="admin-header-left">
-          <div className="admin-greeting">
-            {t('admin.dashboard') || 'Dashboard'}
-          </div>
-          <div className="admin-role-badge">
-            <FaShieldAlt /> {t('admin.adminPanel') || 'Admin Panel'}
-          </div>
+    <div className="ag-cockpit">
+      {/* ===== TOP COMMAND BAR ===== */}
+      <header className="ag-glass ag-topbar">
+        <div className="ag-topbar-title-group">
+          <h1 className="ag-topbar-title">DIRS Command Center — Dire Dawa</h1>
+          <span className="ag-topbar-sub">Intercity &amp; City Ride Sharing · Live Operations</span>
         </div>
-        <div className="admin-header-actions">
-          <button className="admin-icon-btn" onClick={() => fetchDashboard(false)}>
+
+        <form className="ag-search-form" onSubmit={handleQuickSearch} role="search">
+          <FaSearch />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search trips, drivers, routes..."
+            aria-label="Search admin sections"
+          />
+        </form>
+
+        <div className="ag-topbar-right admin-header-actions">
+          <span className="ag-clock">
+            {nowTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+          </span>
+          <button
+            type="button"
+            className="ag-status-pill live"
+            onClick={() => navigate('/admin/monitoring')}
+            title="Open Real-Time Monitoring"
+          >
+            <span className="ag-pulse-dot" />
+            Live
+          </button>
+          <button
+            type="button"
+            className={`ag-status-pill ${activeSosCount > 0 ? 'sos-alert' : 'sos-clear'}`}
+            onClick={() => navigate('/admin/sos')}
+          >
+            SOS {activeSosCount}
+          </button>
+          <button
+            type="button"
+            className="ag-icon-btn"
+            onClick={toggleTheme}
+            title={theme === 'dark' ? 'Switch to Light Glass (Option 2)' : 'Switch to Dark Glass (Option 1)'}
+            aria-label="Toggle theme"
+          >
+            {theme === 'dark' ? <FaSun /> : <FaMoon />}
+          </button>
+          <button
+            type="button"
+            className={`ag-icon-btn ${syncing ? 'ag-spinning' : ''}`}
+            onClick={() => fetchDashboard(false)}
+            title="Refresh dashboard"
+            aria-label="Refresh dashboard"
+          >
             <FaSync />
           </button>
-          {lastUpdated && (
-            <span style={{ fontSize: 10, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
-              <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#10b981', animation: 'pulse 2s infinite' }} />
-              {lastUpdated.toLocaleTimeString()}
-            </span>
-          )}
-          <button className="admin-icon-btn" title="Notifications" onClick={toggleNotifDropdown}>
+          <button
+            type="button"
+            className="ag-icon-btn"
+            title="Notifications"
+            onClick={toggleNotifDropdown}
+            aria-label="Notifications"
+          >
             <FaBell />
             {notificationBadgeCount > 0 && (
               <span className="badge">{notificationBadgeCount}</span>
             )}
           </button>
+          <div className="ag-avatar-chip" title={user?.firstName || 'Admin'}>
+            {initials}
+          </div>
+
           {showNotifDropdown && (
             <div className="admin-notif-dropdown" ref={notifRef}>
               <div className="admin-notif-header">
@@ -333,7 +490,7 @@ const AdminDashboard = () => {
                         className="admin-notif-item"
                         onClick={() => navigate('/admin/sos')}
                       >
-                        <span className="admin-notif-icon admin-notif-icon-unread" style={{ color: '#dc2626' }}>
+                        <span className="admin-notif-icon admin-notif-icon-unread" style={{ color: '#ef4444' }}>
                           <FaExclamationTriangle />
                         </span>
                         <div className="admin-notif-item-body">
@@ -341,7 +498,8 @@ const AdminDashboard = () => {
                             SOS Alert
                           </div>
                           <div className="admin-notif-item-msg">
-                            {sos.user?.firstName ? `${sos.user.firstName} ${sos.user.lastName || ''}`.trim() : (sos.userName || 'User')} {sos.type ? `· ${sos.type.replace('_', ' ')}` : ''}
+                            {sos.user?.firstName ? `${sos.user.firstName} ${sos.user.lastName || ''}`.trim() : (sos.userName || 'User')}
+                            {sos.type ? ` · ${sos.type.replace('_', ' ')}` : ''}
                           </div>
                           <div className="admin-notif-item-time">
                             {sos.createdAt ? new Date(sos.createdAt).toLocaleString() : 'Active'}
@@ -358,622 +516,394 @@ const AdminDashboard = () => {
             </div>
           )}
         </div>
-      </div>
+      </header>
 
-      {/* Today's Live Metrics */}
-      <div className="admin-section-title admin-animate-in-delay-1" style={{ marginBottom: 10 }}>
-        <FaChartBar /> Today's Live Metrics
-      </div>
-      <div
-        className="admin-stats-grid admin-animate-in-delay-1"
-      >
-        {statCards.map((card, index) => (
-          <div
-            key={card.key}
-            className={`admin-stat-card admin-animate-in${index > 0 ? ` admin-animate-in-delay-${Math.min(index, 5)}` : ''}`}
-            style={{ borderLeft: `4px solid ${card.color}`, position: 'relative', overflow: 'hidden' }}
-          >
-            {card.pulse && (
-              <span style={{
-                position: 'absolute', top: 8, right: 8, width: 10, height: 10,
-                borderRadius: '50%', background: card.color,
-                animation: 'pulse 2s infinite'
-              }} />
-            )}
-            <div className="admin-stat-icon" style={{ background: card.bg, color: card.color }}>
-              {card.icon}
-            </div>
+      {/* ===== 5-TILE KPI STRIP ===== */}
+      <section className="ag-kpi-strip" aria-label="Live KPIs">
+        <div
+          className="ag-glass ag-glass-interactive ag-kpi-card"
+          style={{ '--kpi-accent': '#10b981' }}
+          onClick={() => navigate('/admin/trip-management')}
+        >
+          <div className="ag-kpi-head">
+            <span className="ag-kpi-label">Active Trips</span>
+            <span className="ag-kpi-icon"><FaRoute /></span>
+          </div>
+          <div className="ag-kpi-body">
             <div>
-              <div className="admin-stat-value">
-                {card.isCurrency ? `ETB ${(card.value || 0).toLocaleString()}` : (card.value || 0).toLocaleString()}
+              <div className="ag-kpi-value">{(stats?.activeTrips || 0).toLocaleString()}</div>
+              <div className="ag-kpi-sub">{stats?.completedToday || 0} completed today</div>
+            </div>
+            <Sparkline id="trips" color="#10b981" points={[8, 12, 10, 17, 15, 22, 19]} />
+          </div>
+        </div>
+
+        <div
+          className="ag-glass ag-glass-interactive ag-kpi-card"
+          style={{ '--kpi-accent': '#0ea5e9' }}
+          onClick={() => navigate('/admin/driver-management')}
+        >
+          <div className="ag-kpi-head">
+            <span className="ag-kpi-label">Online Drivers</span>
+            <span className="ag-kpi-icon"><FaCar /></span>
+          </div>
+          <div className="ag-kpi-body">
+            <div>
+              <div className="ag-kpi-value">{(stats?.onlineDrivers || 0).toLocaleString()}</div>
+              <div className="ag-kpi-sub">{stats?.onTripDrivers || 0} on trip now</div>
+            </div>
+            <Sparkline id="drivers" color="#0ea5e9" points={[16, 20, 18, 25, 28, 26, 34]} />
+          </div>
+        </div>
+
+        <div
+          className="ag-glass ag-glass-interactive ag-kpi-card featured"
+          style={{ '--kpi-accent': '#2563eb' }}
+          onClick={() => navigate('/admin/analytics')}
+        >
+          <div className="ag-kpi-head">
+            <span className="ag-kpi-label">Today&apos;s Revenue</span>
+            <span className="ag-kpi-icon"><FaMoneyBillWave /></span>
+          </div>
+          <div className="ag-kpi-body">
+            <div>
+              <div className="ag-kpi-value">ETB {(stats?.todayRevenue || 0).toLocaleString()}</div>
+              <div className="ag-kpi-sub">Comm: ETB {(stats?.commissionToday || 0).toLocaleString()}</div>
+            </div>
+            <Sparkline id="rev" color="#2563eb" points={[10, 15, 20, 18, 26, 30, 36]} />
+          </div>
+        </div>
+
+        <div
+          className="ag-glass ag-glass-interactive ag-kpi-card"
+          style={{ '--kpi-accent': '#14b8a6' }}
+          onClick={() => navigate('/admin/intercity')}
+        >
+          <div className="ag-kpi-head">
+            <span className="ag-kpi-label">Completion Rate</span>
+            <span className="ag-kpi-icon"><FaCheckCircle /></span>
+          </div>
+          <div className="ag-kpi-body">
+            <div>
+              <div className="ag-kpi-value">{completionRate}%</div>
+              <div className="ag-kpi-sub">{stats?.pendingApprovals || 0} pending approvals</div>
+            </div>
+            <RingGauge percent={completionRate} color="#14b8a6" />
+          </div>
+        </div>
+
+        <div
+          className="ag-glass ag-glass-interactive ag-kpi-card"
+          style={{ '--kpi-accent': activeSosCount > 0 ? '#ef4444' : '#10b981' }}
+          onClick={() => navigate('/admin/sos')}
+        >
+          <div className="ag-kpi-head">
+            <span className="ag-kpi-label">Active SOS</span>
+            <span className="ag-kpi-icon"><FaShieldAlt /></span>
+          </div>
+          <div className="ag-kpi-body">
+            <div>
+              <div className="ag-kpi-value">{activeSosCount}</div>
+              <div className="ag-kpi-sub">{activeSosCount > 0 ? 'Needs attention' : 'All corridors safe'}</div>
+            </div>
+            <span className={`ag-sos-chip ${activeSosCount > 0 ? 'alert' : ''}`}>
+              {activeSosCount > 0 ? 'Alert' : 'All Clear'}
+            </span>
+          </div>
+        </div>
+      </section>
+
+      {/* ===== CENTER SPLIT GRID ===== */}
+      <section className="ag-main-grid">
+        {/* Left: Live Transit Corridor Map */}
+        <div className="ag-glass ag-panel">
+          <div className="ag-panel-header">
+            <div className="ag-panel-title">
+              <FaMap />
+              Live Transit Corridor
+            </div>
+            <button
+              type="button"
+              className="ag-panel-action"
+              onClick={() => navigate('/admin/monitoring')}
+            >
+              Open Live Map <FaArrowRight size={10} />
+            </button>
+          </div>
+          <div className="ag-map-canvas">
+            <div className="ag-map-grid-bg" />
+            <svg className="ag-corridor-svg" viewBox="0 0 600 320" preserveAspectRatio="xMidYMid meet">
+              <defs>
+                <linearGradient id="arcEmerald" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stopColor="#2563eb" />
+                  <stop offset="55%" stopColor="#14b8a6" />
+                  <stop offset="100%" stopColor="#10b981" />
+                </linearGradient>
+                <filter id="glowNode" x="-50%" y="-50%" width="200%" height="200%">
+                  <feGaussianBlur stdDeviation="4" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+
+              {/* Ambient topographic arcs */}
+              <path d="M 40 260 Q 220 110 560 155" fill="none" stroke="rgba(16,185,129,0.14)" strokeWidth="28" strokeLinecap="round" />
+
+              {/* Route Arcs */}
+              <path d="M 92 182 Q 250 75 435 152" fill="none" stroke="rgba(37,99,235,0.28)" strokeWidth="3.5" strokeLinecap="round" />
+              <path className="ag-route-arc-animated" d="M 92 182 Q 250 75 435 152" fill="none" stroke="url(#arcEmerald)" strokeWidth="2.5" strokeLinecap="round" />
+
+              <path d="M 142 222 Q 290 198 435 152" fill="none" stroke="rgba(16,185,129,0.24)" strokeWidth="3" strokeLinecap="round" />
+              <path className="ag-route-arc-animated" d="M 142 222 Q 290 198 435 152" fill="none" stroke="#10b981" strokeWidth="2" strokeLinecap="round" />
+
+              <path d="M 435 152 Q 465 182 478 198" fill="none" stroke="rgba(56,189,248,0.45)" strokeWidth="2.5" />
+              <path className="ag-route-arc-animated" d="M 435 152 Q 505 170 538 192" fill="none" stroke="#38bdf8" strokeWidth="2.2" strokeLinecap="round" />
+
+              {/* Corridor Hubs */}
+              {[
+                { x: 92, y: 182, label: 'Addis Ababa', color: '#2563eb', r: 7 },
+                { x: 142, y: 222, label: 'Adama', color: '#38bdf8', r: 5.5 },
+                { x: 292, y: 182, label: 'Chiro', color: '#14b8a6', r: 5.5 },
+                { x: 435, y: 152, label: 'Dire Dawa', color: '#10b981', r: 10, hub: true },
+                { x: 478, y: 198, label: 'Harar', color: '#10b981', r: 6 },
+                { x: 538, y: 192, label: 'Jijiga', color: '#2563eb', r: 6 },
+              ].map((hub) => (
+                <g key={hub.label}>
+                  {hub.hub && (
+                    <circle cx={hub.x} cy={hub.y} r="22" fill="none" stroke={hub.color} strokeOpacity="0.4" strokeWidth="2">
+                      <animate attributeName="r" from="12" to="28" dur="2.2s" repeatCount="indefinite" />
+                      <animate attributeName="opacity" from="0.85" to="0" dur="2.2s" repeatCount="indefinite" />
+                    </circle>
+                  )}
+                  <circle cx={hub.x} cy={hub.y} r={hub.r} fill={hub.color} filter="url(#glowNode)" stroke="#fff" strokeWidth="2" />
+                  <text
+                    x={hub.x}
+                    y={hub.hub ? hub.y - 18 : hub.y + 19}
+                    textAnchor="middle"
+                    fontSize={hub.hub ? '13' : '11'}
+                    fontWeight={hub.hub ? '800' : '700'}
+                    fill="var(--ag-text)"
+                  >
+                    {hub.label}
+                  </text>
+                </g>
+              ))}
+
+              {/* Active Fleet Pill Markers */}
+              <g transform="translate(245, 118)">
+                <circle r="5" fill="#10b981" stroke="#fff" strokeWidth="1.5" />
+                <circle r="10" fill="#10b981" opacity="0.22" />
+              </g>
+              <g transform="translate(362, 168)">
+                <circle r="5" fill="#0ea5e9" stroke="#fff" strokeWidth="1.5" />
+                <circle r="10" fill="#0ea5e9" opacity="0.22" />
+              </g>
+            </svg>
+
+            <div className="ag-map-legend">
+              <span className="ag-map-badge">
+                <FaBus style={{ color: '#10b981' }} />
+                {activeTrips.length} Active Trips Tracked
+              </span>
+              <span className="ag-map-badge">
+                <FaCar style={{ color: '#2563eb' }} />
+                {onlineDrivers.length} Drivers Online
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Right Stack: Chart + Quick SOS/Activity Monitor */}
+        <div className="ag-right-stack">
+          <div className="ag-glass ag-panel ag-chart-panel">
+            <div className="ag-panel-header">
+              <div className="ag-panel-title">
+                <FaChartLine />
+                Live Dispatch &amp; Earnings Trend
               </div>
-              <div className="admin-stat-label">{card.label}</div>
-              {card.sublabel && (
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{card.sublabel}</div>
+              <div className="ag-chart-legend">
+                <span><i className="ag-legend-dot" style={{ background: '#10b981' }} />City</span>
+                <span><i className="ag-legend-dot" style={{ background: '#2563eb' }} />Intercity</span>
+              </div>
+            </div>
+
+            <div className="ag-chart-wrap">
+              <div className="ag-chart-tooltip">
+                {trendSeries.labels[hoveredIdx]} · {trendSeries.city[hoveredIdx]} City / {trendSeries.inter[hoveredIdx]} Intercity
+              </div>
+              <svg className="ag-chart-svg" viewBox={`0 0 ${chartSvgData.w} ${chartSvgData.h}`} preserveAspectRatio="none">
+                <defs>
+                  <linearGradient id="agCityFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#10b981" stopOpacity="0.32" />
+                    <stop offset="100%" stopColor="#10b981" stopOpacity="0" />
+                  </linearGradient>
+                  <linearGradient id="agInterFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#2563eb" stopOpacity="0.28" />
+                    <stop offset="100%" stopColor="#2563eb" stopOpacity="0" />
+                  </linearGradient>
+                </defs>
+                {[0.25, 0.5, 0.75].map((r) => (
+                  <line
+                    key={r}
+                    x1="14"
+                    x2={chartSvgData.w - 14}
+                    y1={chartSvgData.h * r}
+                    y2={chartSvgData.h * r}
+                    stroke="var(--ag-border-subtle)"
+                    strokeDasharray="4 4"
+                  />
+                ))}
+                <path d={chartSvgData.cityArea} fill="url(#agCityFill)" />
+                <path d={chartSvgData.interArea} fill="url(#agInterFill)" />
+                <path d={chartSvgData.cityLine} fill="none" stroke="#10b981" strokeWidth="2.5" strokeLinecap="round" />
+                <path d={chartSvgData.interLine} fill="none" stroke="#2563eb" strokeWidth="2.2" strokeLinecap="round" />
+                {chartSvgData.cityPts.map(([x, y], i) => (
+                  <g
+                    key={trendSeries.labels[i]}
+                    onMouseEnter={() => setHoveredIdx(i)}
+                    style={{ cursor: 'pointer' }}
+                  >
+                    <rect x={x - 24} y="0" width="48" height={chartSvgData.h} fill="transparent" />
+                    {hoveredIdx === i && (
+                      <line x1={x} y1="8" x2={x} y2={chartSvgData.h - 4} stroke="rgba(16,185,129,0.4)" strokeDasharray="3 3" />
+                    )}
+                    <circle
+                      cx={x}
+                      cy={y}
+                      r={hoveredIdx === i ? 5 : 3}
+                      fill="#10b981"
+                      stroke="#fff"
+                      strokeWidth="1.8"
+                    />
+                  </g>
+                ))}
+              </svg>
+            </div>
+          </div>
+
+          <div className="ag-glass ag-panel ag-monitor-panel">
+            <div className="ag-panel-header">
+              <div className="ag-panel-title">
+                <FaShieldAlt style={{ color: activeSosCount > 0 ? '#ef4444' : '#10b981' }} />
+                Quick SOS &amp; Safety Monitor
+              </div>
+              <button
+                type="button"
+                className="ag-panel-action"
+                onClick={() => navigate('/admin/sos')}
+              >
+                {activeSosCount > 0 ? `${activeSosCount} Active` : 'All Clear'} <FaArrowRight size={10} />
+              </button>
+            </div>
+
+            <div className="ag-scroll-list">
+              {recentSOS.length > 0 ? (
+                recentSOS.slice(0, 5).map(sos => (
+                  <div
+                    key={sos._id}
+                    className="ag-monitor-row"
+                    onClick={() => navigate('/admin/sos')}
+                  >
+                    <div className="ag-monitor-row-left">
+                      <span
+                        className="ag-monitor-dot"
+                        style={{ background: sos.status === 'active' ? '#ef4444' : '#10b981' }}
+                      />
+                      <span className="ag-monitor-text">
+                        {sos.user?.firstName ? `${sos.user.firstName} ${sos.user.lastName || ''}`.trim() : (sos.userName || 'SOS Alert')}
+                        {sos.type ? ` · ${sos.type.replace('_', ' ')}` : ''}
+                      </span>
+                    </div>
+                    {sos.status === 'active' ? (
+                      <button
+                        type="button"
+                        className="ag-resolve-btn"
+                        onClick={(e) => { e.stopPropagation(); handleResolveSOS(sos._id); }}
+                      >
+                        Resolve
+                      </button>
+                    ) : (
+                      <span className="ag-monitor-meta" style={{ color: '#10b981', fontWeight: 700 }}>
+                        Resolved
+                      </span>
+                    )}
+                  </div>
+                ))
+              ) : recentActivity.length > 0 ? (
+                recentActivity.slice(0, 5).map((act, i) => (
+                  <div key={i} className="ag-monitor-row">
+                    <div className="ag-monitor-row-left">
+                      <span className="ag-monitor-dot" style={{ background: '#10b981' }} />
+                      <span className="ag-monitor-text">
+                        {typeof act.description === 'string'
+                          ? act.description
+                          : typeof act.message === 'string'
+                            ? act.message
+                            : 'System operational'}
+                      </span>
+                    </div>
+                    <span className="ag-monitor-meta">{act.time || 'OK'}</span>
+                  </div>
+                ))
+              ) : (
+                <div className="ag-monitor-row" style={{ cursor: 'default' }}>
+                  <div className="ag-monitor-row-left">
+                    <span className="ag-monitor-dot" style={{ background: '#10b981' }} />
+                    <span className="ag-monitor-text">No active SOS incidents — all corridors monitored</span>
+                  </div>
+                  <span className="ag-monitor-meta" style={{ color: '#10b981', fontWeight: 700 }}>Standby</span>
+                </div>
               )}
             </div>
           </div>
-        ))}
-      </div>
+        </div>
+      </section>
 
-      {/* Quick Actions */}
-      <div className="admin-section-title admin-animate-in-delay-2" style={{ marginTop: 24 }}>
-        <FaSearch /> Quick Actions
-      </div>
-      <div
-        className="admin-actions-grid admin-animate-in-delay-2"
-        style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))' }}
-      >
-        {quickActions.map((action, i) => (
-          <button
-            key={i}
-            className="admin-action-card"
-            onClick={() => navigate(action.path)}
-            style={{ position: 'relative' }}
-          >
-            <div className="admin-action-icon" style={{ background: action.bg, color: action.color }}>
-              {action.icon}
-            </div>
-            <div className="admin-action-label">{action.label}</div>
-            <FaArrowRight
-              style={{
-                position: 'absolute',
-                bottom: 8,
-                right: 8,
-                fontSize: 10,
-                color: action.color,
-                opacity: 0,
-                transition: 'opacity 0.2s ease, transform 0.2s ease',
-              }}
-              className="admin-action-arrow"
-            />
-            {action.priority === 'critical' && (
-              <span
-                className="badge"
-                style={{
-                  position: 'absolute',
-                  top: 8,
-                  right: 8,
-                  background: '#dc2626',
-                  width: 16,
-                  height: 16,
-                  borderRadius: '50%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: 9,
-                  fontWeight: 700,
-                  color: '#fff',
-                }}
-              >
-                !
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
-
-      {/* Live Status Panels */}
-      <div className="admin-section-title admin-animate-in-delay-3" style={{ marginTop: 24 }}>
-        <FaWifi /> Live Status
-      </div>
-      <div
-        className="admin-live-panels-grid admin-animate-in-delay-3"
-        style={{
-          display: 'grid',
-          gap: 16,
-          marginBottom: 24,
-        }}
-      >
-        {/* Active Trips Panel */}
-        <div
-          style={{
-            padding: 16,
-            background: 'var(--card)',
-            borderRadius: 12,
-            border: '1px solid var(--border-light)',
-            borderTop: '4px solid #3b82f6',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: 12,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <FaRoute style={{ color: '#3b82f6', fontSize: 16 }} />
-              <span style={{ fontWeight: 600, fontSize: 14 }}>Active Trips Now</span>
-            </div>
-            <span
-              style={{
-                fontSize: 11,
-                fontWeight: 700,
-                background: 'rgba(59,130,246,0.1)',
-                color: '#3b82f6',
-                padding: '2px 8px',
-                borderRadius: 12,
-              }}
-            >
-              {activeTrips.length}
-            </span>
+      {/* ===== BOTTOM STRIP ===== */}
+      <section className="ag-bottom-strip">
+        <div className="ag-glass ag-bottom-card">
+          <span className="ag-bottom-label">Quick Actions &amp; Queue</span>
+          <div className="ag-quick-items">
+            <button type="button" className="ag-quick-chip" onClick={() => navigate('/admin/driver-management')}>
+              <FaUserCheck /> Approvals ({stats?.pendingApprovals || 0})
+            </button>
+            <button type="button" className="ag-quick-chip" onClick={() => navigate('/admin/intercity')}>
+              <FaBus /> Intercity Ops
+            </button>
+            <button type="button" className="ag-quick-chip" onClick={() => navigate('/admin/trip-management')}>
+              <FaRoute /> Trips ({stats?.activeTrips || 0})
+            </button>
+            <button type="button" className="ag-quick-chip" onClick={() => navigate('/admin/passenger-management')}>
+              <FaUsers /> Passengers
+            </button>
+            <button type="button" className="ag-quick-chip" onClick={() => navigate('/admin/monitoring')}>
+              <FaMapMarkerAlt /> Live Map
+            </button>
           </div>
-          {activeTrips.length === 0 ? (
-            <div
-              className="admin-empty"
-              style={{ padding: '24px 16px' }}
-            >
-              <FaRoute style={{ fontSize: 24, marginBottom: 8, opacity: 0.4 }} />
-              <p>No active trips right now</p>
-            </div>
-          ) : (
-            <div>
-              {activeTrips.slice(0, 5).map((trip, idx) => (
-                <div
-                  key={trip._id}
-                  style={{
-                    padding: '8px 10px',
-                    borderBottom: idx < Math.min(activeTrips.length, 5) - 1 ? '1px solid var(--border-light)' : 'none',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    background: idx % 2 === 0 ? 'transparent' : 'var(--bg-secondary, rgba(0,0,0,0.02))',
-                    borderRadius: 4,
-                  }}
-                >
-                  <span style={{ fontSize: 13, fontWeight: 500 }}>
-                    {trip.driver?.firstName && trip.driver?.lastName
-                      ? `${trip.driver.firstName} ${trip.driver.lastName}`
-                      : 'Unknown'}
-                  </span>
-                  <span
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 600,
-                      color: '#3b82f6',
-                      background: 'rgba(59,130,246,0.08)',
-                      padding: '2px 8px',
-                      borderRadius: 8,
-                    }}
-                  >
-                    {trip.status}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
 
-        {/* Online Drivers Panel */}
-        <div
-          style={{
-            padding: 16,
-            background: 'var(--card)',
-            borderRadius: 12,
-            border: '1px solid var(--border-light)',
-            borderTop: '4px solid #10b981',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: 12,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <FaCar style={{ color: '#10b981', fontSize: 16 }} />
-              <span style={{ fontWeight: 600, fontSize: 14 }}>Online Drivers</span>
-            </div>
-            <span
-              style={{
-                fontSize: 11,
-                fontWeight: 700,
-                background: 'rgba(16,185,129,0.1)',
-                color: '#10b981',
-                padding: '2px 8px',
-                borderRadius: 12,
-              }}
-            >
-              {onlineDrivers.length}
-            </span>
-          </div>
-          {onlineDrivers.length === 0 ? (
-            <div
-              className="admin-empty"
-              style={{ padding: '24px 16px' }}
-            >
-              <FaCar style={{ fontSize: 24, marginBottom: 8, opacity: 0.4 }} />
-              <p>No drivers online</p>
-            </div>
-          ) : (
-            <div>
-              {onlineDrivers.slice(0, 5).map((driver, idx) => (
-                <div
-                  key={driver._id}
-                  style={{
-                    padding: '8px 10px',
-                    borderBottom: idx < Math.min(onlineDrivers.length, 5) - 1 ? '1px solid var(--border-light)' : 'none',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    background: idx % 2 === 0 ? 'transparent' : 'var(--bg-secondary, rgba(0,0,0,0.02))',
-                    borderRadius: 4,
-                  }}
-                >
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    <span style={{ fontSize: 13, fontWeight: 500 }}>
-                      {driver.user?.firstName && driver.user?.lastName
-                        ? `${driver.user.firstName} ${driver.user.lastName}`
-                        : 'Unknown'}
-                    </span>
-                    <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-                      {driver.vehicle?.make && driver.vehicle?.model
-                        ? `${driver.vehicle.make} ${driver.vehicle.model}`
-                        : driver.vehicle?.type || 'No vehicle'}
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                    <FaStar style={{ fontSize: 10, color: '#f59e0b' }} />
-                    <span style={{ fontSize: 11, fontWeight: 600, color: '#f59e0b' }}>
-                      {driver.rating ? driver.rating.toFixed(1) : '-'}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Recent SOS Panel */}
-        <div
-          style={{
-            padding: 16,
-            background: 'var(--card)',
-            borderRadius: 12,
-            border: '1px solid var(--border-light)',
-            borderTop: '4px solid #dc2626',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: 12,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <FaShieldAlt style={{ color: '#dc2626', fontSize: 16 }} />
-              <span style={{ fontWeight: 600, fontSize: 14 }}>Recent SOS Alerts</span>
-            </div>
-            <span
-              style={{
-                fontSize: 11,
-                fontWeight: 700,
-                background: 'rgba(220,38,38,0.1)',
-                color: '#dc2626',
-                padding: '2px 8px',
-                borderRadius: 12,
-              }}
-            >
-              {recentSOS.length}
-            </span>
-            <span
-              onClick={() => navigate('/admin/sos')}
-              style={{ marginLeft: 'auto', fontSize: 11, fontWeight: 700, color: '#2563eb', cursor: 'pointer' }}
-            >
-              View All →
-            </span>
-          </div>
-          {recentSOS.length === 0 ? (
-            <div
-              className="admin-empty"
-              style={{ padding: '24px 16px' }}
-            >
-              <FaCheckCircle style={{ fontSize: 24, marginBottom: 8, opacity: 0.4, color: '#10b981' }} />
-              <p>No recent alerts</p>
-            </div>
-          ) : (
-            <div>
-              {recentSOS.slice(0, 5).map((sos, idx) => (
-                <div
-                  key={sos._id}
-                  onClick={() => navigate('/admin/sos')}
-                  style={{
-                    padding: '10px 10px',
-                    borderBottom: idx < Math.min(recentSOS.length, 5) - 1 ? '1px solid var(--border-light)' : 'none',
-                    cursor: 'pointer',
-                    background: idx % 2 === 0 ? 'transparent' : 'var(--bg-secondary, rgba(0,0,0,0.02))',
-                    borderRadius: 4,
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                    <span style={{ fontSize: 13, fontWeight: 600 }}>
-                      {sos.user?.firstName && sos.user?.lastName
-                        ? `${sos.user.firstName} ${sos.user.lastName}`
-                        : sos.userName || 'Unknown user'}
-                    </span>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      {sos.type && (
-                        <span style={{ fontSize: 10, fontWeight: 700, background: 'rgba(220,38,38,0.1)', color: '#dc2626', padding: '2px 8px', borderRadius: 8, textTransform: 'uppercase' }}>
-                          {sos.type.replace('_', ' ')}
-                        </span>
-                      )}
-                      <span
-                        style={{
-                          fontSize: 10,
-                          fontWeight: 700,
-                          color: sos.status === 'active' ? '#dc2626' : '#10b981',
-                          background: sos.status === 'active' ? 'rgba(220,38,38,0.1)' : 'rgba(16,185,129,0.1)',
-                          padding: '2px 8px',
-                          borderRadius: 8,
-                          textTransform: 'uppercase',
-                          letterSpacing: '0.5px',
-                        }}
-                      >
-                        {sos.status}
-                      </span>
-                      {sos.status === 'active' && (
-                        <button
-                          className="btn btn-sm"
-                          style={{
-                            padding: '2px 8px',
-                            fontSize: 10,
-                            background: '#10b981',
-                            color: '#fff',
-                            border: 'none',
-                            borderRadius: 6,
-                            cursor: 'pointer',
-                          }}
-                          onClick={(e) => { e.stopPropagation(); handleResolveSOS(sos._id); }}
-                        >
-                          Resolve
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  {(sos.message || sos.description) && (
-                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 3 }}>
-                      💬 {(sos.message || sos.description).length > 70 ? `${(sos.message || sos.description).slice(0, 70)}…` : (sos.message || sos.description)}
-                    </div>
-                  )}
-                  {sos.location && (
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 5 }}>
-                      <FaMapMarkerAlt style={{ color: '#dc2626' }} />
-                      {sos.location.address || `${sos.location.coordinates?.[1]?.toFixed(4)}, ${sos.location.coordinates?.[0]?.toFixed(4)}`}
-                      <span style={{ marginLeft: 'auto', color: 'var(--text-muted)', fontStyle: 'italic' }}>view →</span>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* System Health Panel */}
-        <div
-          style={{
-            padding: 16,
-            background: 'var(--card)',
-            borderRadius: 12,
-            border: '1px solid var(--border-light)',
-            borderTop: '4px solid #7c3aed',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: 12,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <FaServer style={{ color: '#7c3aed', fontSize: 16 }} />
-              <span style={{ fontWeight: 600, fontSize: 14 }}>System Health</span>
-            </div>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className="ag-glass ag-bottom-card">
+          <span className="ag-bottom-label">System Health</span>
+          <div className="ag-health-pills">
             {[
-              { name: 'API', key: 'api', icon: <FaServer size={12} /> },
-              { name: 'Database', key: 'db', icon: <FaDatabase size={12} /> },
-              { name: 'Socket', key: 'socket', icon: <FaWifi size={12} /> },
-            ].map((item) => {
-              const health = getHealthStatus(systemHealth[item.key]);
+              { label: 'API', key: 'api', icon: <FaServer size={10} /> },
+              { label: 'DB', key: 'db', icon: <FaDatabase size={10} /> },
+              { label: 'Socket', key: 'socket', icon: <FaWifi size={10} /> },
+            ].map(item => {
+              const status = systemHealth[item.key] || 'operational';
+              const meta = getHealthMeta(status);
               return (
-                <div
-                  key={item.key}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    padding: '8px 10px',
-                    background: health.bg,
-                    borderRadius: 8,
-                    border: `1px solid ${health.color}20`,
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <div
-                      style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: '50%',
-                        background: health.color,
-                        boxShadow: `0 0 6px ${health.color}80`,
-                      }}
-                    />
-                    <span style={{ fontSize: 13, fontWeight: 500 }}>{item.name}</span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                    {health.icon}
-                    <span style={{ fontSize: 12, fontWeight: 600, color: health.color, textTransform: 'capitalize' }}>
-                      {systemHealth[item.key]}
-                    </span>
-                  </div>
-                </div>
+                <span key={item.key} className="ag-health-pill" title={`${item.label}: ${status}`}>
+                  <span className="ag-health-dot" style={{ background: meta.color, boxShadow: `0 0 8px ${meta.color}` }} />
+                  {item.label}
+                </span>
               );
             })}
           </div>
         </div>
-      </div>
-
-      {/* Operational Summary */}
-      <div className="admin-section-title admin-animate-in-delay-4" style={{ marginTop: 24 }}>
-        <FaChartBar /> Operational Summary
-      </div>
-      <div
-        className="admin-animate-in-delay-4"
-        style={{
-          padding: 16,
-          background: 'linear-gradient(135deg, rgba(59,130,246,0.04) 0%, rgba(124,58,237,0.04) 100%)',
-          borderRadius: 12,
-          border: '1px solid var(--border-light)',
-          marginBottom: 24,
-        }}
-      >
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(2, 1fr)',
-            gap: 16,
-          }}
-        >
-          <div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-              Trips Today
-            </div>
-            <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--text)' }}>
-              {stats?.completedToday || 0} completed
-            </div>
-            <div style={{ fontSize: 12, color: '#dc2626', marginTop: 4 }}>
-              {stats?.cancelledToday || 0} cancelled
-            </div>
-            {stats?.completedToday > 0 && (
-              <div style={{ marginTop: 6 }}>
-                <div
-                  style={{
-                    height: 4,
-                    background: 'var(--border-light)',
-                    borderRadius: 2,
-                    overflow: 'hidden',
-                  }}
-                >
-                  <div
-                    style={{
-                      height: '100%',
-                      width: `${Math.min(((stats?.completedToday || 0) / ((stats?.completedToday || 0) + (stats?.cancelledToday || 0) || 1)) * 100, 100)}%`,
-                      background: 'linear-gradient(90deg, #10b981, #059669)',
-                      borderRadius: 2,
-                    }}
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-          <div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-              Revenue Today
-            </div>
-            <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--text)' }}>
-              ETB {(stats?.todayRevenue || 0).toLocaleString()}
-            </div>
-            <div style={{ fontSize: 12, color: '#10b981', marginTop: 4 }}>
-              {stats?.commissionToday || 0} commission
-            </div>
-          </div>
-          <div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-              Driver Activity
-            </div>
-            <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--text)' }}>
-              {stats?.onlineDrivers || 0} online
-            </div>
-            <div style={{ fontSize: 12, color: '#f59e0b', marginTop: 4 }}>
-              {stats?.onTripDrivers || 0} on trip
-            </div>
-          </div>
-          <div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-              Passenger Activity
-            </div>
-            <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--text)' }}>
-              {stats?.activePassengers || 0} active
-            </div>
-            <div style={{ fontSize: 12, color: '#3b82f6', marginTop: 4 }}>
-              {stats?.newSignupsToday || 0} new today
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Recent Activity */}
-      <div className="admin-activity-section admin-animate-in-delay-5">
-        <div className="admin-section-title">
-          <FaClock /> Recent Activity
-        </div>
-        <div className="admin-activity-list">
-          {recentActivity.length === 0 ? (
-            <div className="admin-empty" style={{ padding: '24px 16px' }}>
-              <FaClock style={{ fontSize: 24, marginBottom: 8, opacity: 0.4 }} />
-              <p>No recent activity</p>
-            </div>
-          ) : (
-            recentActivity.slice(0, 8).map((activity, i) => {
-              const getActivityConfig = (type) => {
-                switch (type) {
-                  case 'trip':
-                    return { icon: <FaCar />, color: '#2563eb', bg: 'rgba(37,99,235,0.08)' };
-                  case 'user':
-                    return { icon: <FaUsers />, color: '#059669', bg: 'rgba(5,150,105,0.08)' };
-                  case 'sos':
-                    return { icon: <FaExclamationTriangle />, color: '#dc2626', bg: 'rgba(220,38,38,0.08)' };
-                  case 'payment':
-                    return { icon: <FaMoneyBillWave />, color: '#7c3aed', bg: 'rgba(124,58,237,0.08)' };
-                  default:
-                    return { icon: <FaBell />, color: '#6b7280', bg: 'rgba(107,114,128,0.08)' };
-                }
-              };
-
-              const config = getActivityConfig(activity.type);
-
-              return (
-                <div
-                  key={i}
-                  className="admin-activity-item"
-                  style={{
-                    borderBottom: i < Math.min(recentActivity.length, 8) - 1 ? '1px solid var(--border-light)' : 'none',
-                  }}
-                >
-                  <div
-                    className="admin-activity-icon"
-                    style={{
-                      background: config.bg,
-                      color: config.color,
-                    }}
-                  >
-                    {config.icon}
-                  </div>
-                  <div className="admin-activity-info">
-                    <div className="admin-activity-text">
-                      {typeof activity.description === 'string'
-                        ? activity.description
-                        : typeof activity.message === 'string'
-                        ? activity.message
-                        : 'Activity'}
-                    </div>
-                    <div className="admin-activity-time">{activity.time || ''}</div>
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-      </div>
+      </section>
     </div>
   );
 };

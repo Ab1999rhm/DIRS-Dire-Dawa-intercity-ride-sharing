@@ -78,6 +78,16 @@ const Sidebar = ({ mobileOpen, onClose }) => {
     }
     return () => document.body.classList.remove('sidebar-open');
   }, [mobileOpen]);
+  useEffect(() => {
+    document.documentElement.style.setProperty(
+      '--admin-sidebar-offset',
+      isCollapsed ? '88px' : '276px'
+    );
+    return () => {
+      document.documentElement.style.removeProperty('--admin-sidebar-offset');
+    };
+  }, [isCollapsed]);
+
   const [activeGroup, setActiveGroup] = useState(null);
 
   const navGroups = [
