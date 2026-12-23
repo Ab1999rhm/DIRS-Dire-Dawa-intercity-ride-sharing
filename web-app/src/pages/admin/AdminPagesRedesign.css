@@ -1,0 +1,609 @@
+/* ==========================================================================
+   DIRS ADMIN — HIGH-QUALITY REDESIGN & MOTION FOR 6 CORE PAGES
+   1. Driver Management      (.admin-management.driver-management)
+   2. All Users              (.user-cards-list, .user-card)
+   3. Intercity Operations   (.admin-intercity-page)
+   4. Content & Notifications (.content-page-banner, .content-card-grid)
+   5. Tariff & Pricing       (.admin-page.admin-tariffs-page / .admin-header)
+   6. System Configuration   (.config-card-grid, .config-card)
+   Theme: Option 2 Daylight Frosted Pearl + Gold Sidebar Accent Harmony
+   ========================================================================== */
+
+/* ===== SHARED MOTION KEYFRAMES ===== */
+@keyframes apgRiseIn {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.978);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes apgSlideRight {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes apgBannerGlow {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+@keyframes apgSheen {
+  from { transform: translateX(-130%) skewX(-18deg); }
+  to { transform: translateX(220%) skewX(-18deg); }
+}
+
+/* Staggered card entrance utility */
+.admin-shell-layout .admin-management-record,
+.admin-shell-layout .user-card,
+.admin-shell-layout .intercity-section,
+.admin-shell-layout .content-card,
+.admin-shell-layout .config-card,
+.admin-shell-layout .admin-stats-grid .admin-stat-card {
+  animation: apgRiseIn 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.admin-shell-layout .admin-management-record:nth-child(2),
+.admin-shell-layout .user-card:nth-child(2),
+.admin-shell-layout .content-card:nth-child(2),
+.admin-shell-layout .config-card:nth-child(2),
+.admin-shell-layout .admin-stats-grid .admin-stat-card:nth-child(2) { animation-delay: 0.05s; }
+
+.admin-shell-layout .admin-management-record:nth-child(3),
+.admin-shell-layout .user-card:nth-child(3),
+.admin-shell-layout .content-card:nth-child(3),
+.admin-shell-layout .config-card:nth-child(3),
+.admin-shell-layout .admin-stats-grid .admin-stat-card:nth-child(3) { animation-delay: 0.10s; }
+
+.admin-shell-layout .admin-management-record:nth-child(4),
+.admin-shell-layout .user-card:nth-child(4),
+.admin-shell-layout .content-card:nth-child(4),
+.admin-shell-layout .config-card:nth-child(4),
+.admin-shell-layout .admin-stats-grid .admin-stat-card:nth-child(4) { animation-delay: 0.15s; }
+
+.admin-shell-layout .admin-management-record:nth-child(5),
+.admin-shell-layout .user-card:nth-child(5),
+.admin-shell-layout .content-card:nth-child(5),
+.admin-shell-layout .config-card:nth-child(5) { animation-delay: 0.20s; }
+
+.admin-shell-layout .admin-management-record:nth-child(6),
+.admin-shell-layout .user-card:nth-child(6),
+.admin-shell-layout .content-card:nth-child(6),
+.admin-shell-layout .config-card:nth-child(6) { animation-delay: 0.25s; }
+
+/* ==========================================================================
+   1. DRIVER MANAGEMENT
+   ========================================================================== */
+.admin-shell-layout .driver-management .admin-management-hero {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.88) 0%, rgba(239, 246, 255, 0.86) 55%, rgba(240, 253, 250, 0.86) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.95) !important;
+  border-radius: 22px !important;
+  padding: 20px 24px !important;
+  box-shadow: 0 18px 40px -18px rgba(37, 99, 235, 0.22), inset 0 1px 0 #ffffff !important;
+  animation: apgSlideRight 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.admin-shell-layout .driver-management .admin-management-hero::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 40%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  animation: apgSheen 7s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.admin-shell-layout .admin-stats-grid.admin-management-kpis {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)) !important;
+  gap: 14px !important;
+  margin-bottom: 18px !important;
+}
+
+.admin-shell-layout .admin-stats-grid .admin-stat-card {
+  position: relative;
+  overflow: hidden;
+  padding: 16px 18px !important;
+  border-radius: 18px !important;
+  background: rgba(255, 255, 255, 0.80) !important;
+  border: 1px solid rgba(255, 255, 255, 0.94) !important;
+  box-shadow: 0 12px 28px -14px rgba(15, 23, 42, 0.12), inset 0 1px 0 #ffffff !important;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.28s ease,
+              border-color 0.28s ease !important;
+}
+
+.admin-shell-layout .admin-stats-grid .admin-stat-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  height: 2.5px;
+  border-radius: 0 0 99px 99px;
+  background: linear-gradient(90deg, #2563eb, #14b8a6);
+  opacity: 0.72;
+}
+
+.admin-shell-layout .admin-stats-grid .admin-stat-card:hover {
+  transform: translateY(-4px) scale(1.015);
+  box-shadow: 0 22px 42px -16px rgba(37, 99, 235, 0.24), inset 0 1px 0 #ffffff !important;
+  border-color: rgba(37, 99, 235, 0.30) !important;
+}
+
+.admin-shell-layout .admin-management-hero-button-light {
+  background: linear-gradient(135deg, #2563eb 0%, #14b8a6 100%) !important;
+  color: #ffffff !important;
+  border: none !important;
+  box-shadow: 0 8px 20px -6px rgba(37, 99, 235, 0.42) !important;
+}
+
+.admin-shell-layout .admin-management-hero-button-light:hover {
+  transform: translateY(-2px) scale(1.02);
+  box-shadow: 0 12px 26px -6px rgba(37, 99, 235, 0.50) !important;
+}
+
+.admin-shell-layout .admin-management-total {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: rgba(37, 99, 235, 0.10);
+  color: #1d4ed8;
+  border: 1px solid rgba(37, 99, 235, 0.18);
+}
+
+/* ==========================================================================
+   2. ALL USERS
+   ========================================================================== */
+.admin-shell-layout .user-cards-list {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)) !important;
+  gap: 14px !important;
+}
+
+.admin-shell-layout .user-card {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px !important;
+  border-radius: 20px !important;
+  background: rgba(255, 255, 255, 0.80) !important;
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.94) !important;
+  box-shadow: 0 12px 30px -14px rgba(15, 23, 42, 0.12), inset 0 1px 0 #ffffff !important;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.28s ease,
+              border-color 0.28s ease,
+              background 0.25s ease !important;
+}
+
+.admin-shell-layout .user-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(120deg, transparent 30%, rgba(255, 255, 255, 0.55) 50%, transparent 70%);
+  transform: translateX(-125%);
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.admin-shell-layout .user-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 22px 44px -16px rgba(37, 99, 235, 0.22), inset 0 1px 0 #ffffff !important;
+  border-color: rgba(37, 99, 235, 0.30) !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+}
+
+.admin-shell-layout .user-card:hover::after {
+  transform: translateX(125%);
+}
+
+.admin-shell-layout .user-card-avatar {
+  width: 46px !important;
+  height: 46px !important;
+  border-radius: 14px !important;
+  background: linear-gradient(135deg, #2563eb 0%, #14b8a6 100%) !important;
+  color: #ffffff !important;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 18px -6px rgba(37, 99, 235, 0.40);
+  flex-shrink: 0;
+  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.admin-shell-layout .user-card:hover .user-card-avatar {
+  transform: scale(1.08) rotate(-3deg);
+}
+
+.admin-shell-layout .user-card-info {
+  min-width: 0;
+}
+
+.admin-shell-layout .user-card-phone {
+  color: #64748b !important;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.admin-shell-layout .user-card-row.user-card-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-shell-layout .user-card-row.user-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+/* ==========================================================================
+   3. INTERCITY OPERATIONS
+   ========================================================================== */
+.admin-shell-layout .admin-intercity-page {
+  width: 100% !important;
+  max-width: 1560px !important;
+  padding: 14px 20px 36px 10px !important;
+}
+
+.admin-shell-layout .intercity-management-hero {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.90) 0%, rgba(236, 253, 245, 0.86) 50%, rgba(239, 246, 255, 0.88) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.95) !important;
+  border-radius: 22px !important;
+  padding: 20px 24px !important;
+  box-shadow: 0 18px 40px -18px rgba(16, 185, 129, 0.22), inset 0 1px 0 #ffffff !important;
+  animation: apgSlideRight 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.admin-shell-layout .intercity-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.admin-shell-layout .intercity-page-actions .btn {
+  border-radius: 12px !important;
+  font-weight: 700 !important;
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease !important;
+}
+
+.admin-shell-layout .intercity-page-actions .btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 22px -8px rgba(37, 99, 235, 0.32);
+}
+
+.admin-shell-layout .intercity-section {
+  padding: 20px 22px !important;
+  border-radius: 20px !important;
+  margin-bottom: 18px !important;
+  background: rgba(255, 255, 255, 0.78) !important;
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.94) !important;
+  box-shadow: 0 14px 34px -16px rgba(15, 23, 42, 0.12), inset 0 1px 0 #ffffff !important;
+}
+
+.admin-shell-layout .intercity-section-heading h2 {
+  font-size: 18px !important;
+  font-weight: 800 !important;
+  color: #0f172a !important;
+}
+
+.admin-shell-layout .intercity-section-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #0d9488;
+  background: rgba(20, 184, 166, 0.12);
+  border: 1px solid rgba(20, 184, 166, 0.22);
+}
+
+.admin-shell-layout .intercity-table-row {
+  background: rgba(255, 255, 255, 0.82) !important;
+  border: 1px solid rgba(148, 163, 184, 0.20) !important;
+  border-radius: 14px !important;
+  padding: 13px 16px !important;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.22s ease,
+              border-color 0.22s ease,
+              background 0.22s ease !important;
+}
+
+.admin-shell-layout .intercity-table-row:hover {
+  transform: translateX(4px);
+  background: #ffffff !important;
+  border-color: rgba(37, 99, 235, 0.28) !important;
+  box-shadow: 0 12px 26px -12px rgba(37, 99, 235, 0.18) !important;
+}
+
+/* ==========================================================================
+   4. CONTENT & NOTIFICATIONS  +  6. SYSTEM CONFIGURATION
+   (Both share .content-page-banner, .content-tab-row, and card grids)
+   ========================================================================== */
+.admin-shell-layout .content-page-banner {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 20px 24px !important;
+  margin-bottom: 18px !important;
+  border-radius: 22px !important;
+  background: linear-gradient(125deg, #2563eb 0%, #0ea5e9 50%, #14b8a6 100%) !important;
+  background-size: 200% 200% !important;
+  animation: apgBannerGlow 9s ease-in-out infinite, apgSlideRight 0.42s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.35) !important;
+  box-shadow: 0 18px 40px -14px rgba(37, 99, 235, 0.42) !important;
+}
+
+.admin-shell-layout .content-page-banner-icon {
+  width: 48px !important;
+  height: 48px !important;
+  border-radius: 14px !important;
+  background: rgba(255, 255, 255, 0.20) !important;
+  backdrop-filter: blur(10px);
+  color: #ffffff !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+}
+
+.admin-shell-layout .content-page-banner-title {
+  color: #ffffff !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.02em;
+}
+
+.admin-shell-layout .content-banner-btn {
+  background: rgba(255, 255, 255, 0.94) !important;
+  color: #1d4ed8 !important;
+  border: none !important;
+  border-radius: 12px !important;
+  font-weight: 700 !important;
+  padding: 9px 16px !important;
+  box-shadow: 0 8px 18px -6px rgba(15, 23, 42, 0.18);
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease !important;
+}
+
+.admin-shell-layout .content-banner-btn:hover {
+  transform: translateY(-2px) scale(1.03);
+  box-shadow: 0 12px 24px -6px rgba(15, 23, 42, 0.24);
+}
+
+.admin-shell-layout .content-tab-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px !important;
+  margin-bottom: 18px !important;
+  border-radius: 16px !important;
+  background: rgba(255, 255, 255, 0.78) !important;
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.94) !important;
+  box-shadow: 0 10px 26px -14px rgba(15, 23, 42, 0.12);
+}
+
+.admin-shell-layout .content-card-grid,
+.admin-shell-layout .config-card-grid {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)) !important;
+  gap: 15px !important;
+}
+
+.admin-shell-layout .content-card,
+.admin-shell-layout .config-card {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px !important;
+  border-radius: 20px !important;
+  background: rgba(255, 255, 255, 0.80) !important;
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.94) !important;
+  box-shadow: 0 12px 30px -14px rgba(15, 23, 42, 0.12), inset 0 1px 0 #ffffff !important;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.28s ease,
+              border-color 0.28s ease,
+              background 0.25s ease !important;
+}
+
+.admin-shell-layout .content-card::after,
+.admin-shell-layout .config-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(120deg, transparent 30%, rgba(255, 255, 255, 0.52) 50%, transparent 70%);
+  transform: translateX(-125%);
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.admin-shell-layout .content-card:hover,
+.admin-shell-layout .config-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 22px 44px -16px rgba(37, 99, 235, 0.24), inset 0 1px 0 #ffffff !important;
+  border-color: rgba(37, 99, 235, 0.30) !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+}
+
+.admin-shell-layout .content-card:hover::after,
+.admin-shell-layout .config-card:hover::after {
+  transform: translateX(125%);
+}
+
+.admin-shell-layout .content-card-icon,
+.admin-shell-layout .config-card-icon {
+  width: 42px !important;
+  height: 42px !important;
+  border-radius: 13px !important;
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.14), rgba(20, 184, 166, 0.14)) !important;
+  color: #2563eb !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.25s ease, color 0.25s ease;
+}
+
+.admin-shell-layout .content-card:hover .content-card-icon,
+.admin-shell-layout .config-card:hover .config-card-icon {
+  transform: scale(1.1) rotate(-4deg);
+  background: linear-gradient(135deg, #2563eb, #14b8a6) !important;
+  color: #ffffff !important;
+}
+
+.admin-shell-layout .content-card-title,
+.admin-shell-layout .config-card-title {
+  color: #0f172a !important;
+  font-weight: 800 !important;
+}
+
+.admin-shell-layout .content-card-subtitle,
+.admin-shell-layout .config-card-subtitle {
+  color: #64748b !important;
+}
+
+.admin-shell-layout .content-action-btn,
+.admin-shell-layout .config-btn {
+  border-radius: 10px !important;
+  font-weight: 700 !important;
+  padding: 6px 12px !important;
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease !important;
+}
+
+.admin-shell-layout .content-action-btn:hover,
+.admin-shell-layout .config-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 16px -6px rgba(15, 23, 42, 0.16);
+}
+
+.admin-shell-layout .content-action-view,
+.admin-shell-layout .config-btn-view {
+  background: rgba(37, 99, 235, 0.10) !important;
+  color: #1d4ed8 !important;
+  border: 1px solid rgba(37, 99, 235, 0.20) !important;
+}
+
+.admin-shell-layout .content-action-edit,
+.admin-shell-layout .config-btn-edit {
+  background: rgba(20, 184, 166, 0.12) !important;
+  color: #0f766e !important;
+  border: 1px solid rgba(20, 184, 166, 0.24) !important;
+}
+
+.admin-shell-layout .content-action-delete,
+.admin-shell-layout .config-btn-delete {
+  background: rgba(239, 68, 68, 0.10) !important;
+  color: #dc2626 !important;
+  border: 1px solid rgba(239, 68, 68, 0.22) !important;
+}
+
+/* ==========================================================================
+   5. TARIFF & DYNAMIC PRICING MANAGER + GENERAL POLISHED BUTTONS
+   ========================================================================== */
+.admin-shell-layout .btn-primary {
+  background: linear-gradient(135deg, #2563eb 0%, #14b8a6 100%) !important;
+  color: #ffffff !important;
+  border: none !important;
+  border-radius: 12px !important;
+  font-weight: 700 !important;
+  box-shadow: 0 8px 18px -6px rgba(37, 99, 235, 0.40);
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease !important;
+}
+
+.admin-shell-layout .btn-primary:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 26px -6px rgba(37, 99, 235, 0.48);
+}
+
+.admin-shell-layout .btn-ghost {
+  background: rgba(255, 255, 255, 0.78) !important;
+  border: 1px solid rgba(148, 163, 184, 0.26) !important;
+  border-radius: 12px !important;
+  color: #334155 !important;
+  font-weight: 700 !important;
+  transition: transform 0.2s ease, border-color 0.2s ease, color 0.2s ease !important;
+}
+
+.admin-shell-layout .btn-ghost:hover {
+  transform: translateY(-1px);
+  border-color: rgba(37, 99, 235, 0.35) !important;
+  color: #2563eb !important;
+}
+
+.admin-shell-layout .btn-danger {
+  border-radius: 12px !important;
+  font-weight: 700 !important;
+  transition: transform 0.2s ease, box-shadow 0.2s ease !important;
+}
+
+.admin-shell-layout .btn-danger:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px -6px rgba(220, 38, 38, 0.35);
+}
+
+/* Mobile Responsive Refinements */
+@media (max-width: 767px) {
+  .admin-shell-layout .admin-intercity-page {
+    padding: 72px 12px 28px !important;
+  }
+  .admin-shell-layout .user-cards-list,
+  .admin-shell-layout .content-card-grid,
+  .admin-shell-layout .config-card-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .admin-shell-layout .content-page-banner,
+  .admin-shell-layout .driver-management .admin-management-hero,
+  .admin-shell-layout .intercity-management-hero {
+    padding: 16px !important;
+    border-radius: 18px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-shell-layout .admin-management-record,
+  .admin-shell-layout .user-card,
+  .admin-shell-layout .intercity-section,
+  .admin-shell-layout .content-card,
+  .admin-shell-layout .config-card,
+  .admin-shell-layout .content-page-banner,
+  .admin-shell-layout .driver-management .admin-management-hero::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -11,6 +11,7 @@ import PWAInstallPrompt from './components/common/PWAInstallPrompt';
 import offlineService from './services/offlineService';
 import './styles/pages.css';
 import './pages/admin/AdminGlass.css';
+import './pages/admin/AdminPagesRedesign.css';
 
 const PassengerBottomNav = React.lazy(() => import('./components/layout/PassengerBottomNav'));
 const DriverBottomNav = React.lazy(() => import('./components/layout/DriverBottomNav'));
