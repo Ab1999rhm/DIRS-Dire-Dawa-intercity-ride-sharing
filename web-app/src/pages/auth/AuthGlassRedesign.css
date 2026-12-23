@@ -1,0 +1,354 @@
+/* ==========================================================================
+   DIRS AUTH (LOGIN & REGISTER) — DUAL GLASS THEME + LEFT IMAGE PANEL + MOTION
+   - Supports Daylight Frosted Pearl (light) & Midnight Emerald Glass (dark)
+   - Customized Register accents (indigo-cyan-emerald) & movable animations
+   ========================================================================== */
+
+@keyframes authFloatOrb {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(28px, -22px) scale(1.08); }
+}
+
+@keyframes authCardEnter {
+  from { opacity: 0; transform: translateY(18px) scale(0.975); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes authRouteFlow {
+  from { stroke-dashoffset: 40; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes authPillFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+.auth-glass-page {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 18px;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  background: #eef4fb;
+  background-image:
+    radial-gradient(circle at 12% 14%, rgba(96, 165, 250, 0.28), transparent 44%),
+    radial-gradient(circle at 86% 18%, rgba(45, 212, 191, 0.26), transparent 42%),
+    radial-gradient(circle at 72% 88%, rgba(167, 139, 250, 0.20), transparent 42%);
+  color: #0f172a;
+}
+
+[data-theme="dark"] .auth-glass-page {
+  background: #0a0f1c;
+  background-image:
+    radial-gradient(circle at 12% 14%, rgba(16, 185, 129, 0.26), transparent 44%),
+    radial-gradient(circle at 86% 18%, rgba(37, 99, 235, 0.26), transparent 42%),
+    radial-gradient(circle at 68% 86%, rgba(245, 158, 11, 0.14), transparent 40%);
+  color: #f1f5f9;
+}
+
+/* Register page gets an extra customized indigo-teal-emerald aura */
+.auth-glass-page.is-register {
+  background-image:
+    radial-gradient(circle at 14% 16%, rgba(99, 102, 241, 0.24), transparent 44%),
+    radial-gradient(circle at 85% 20%, rgba(20, 184, 166, 0.26), transparent 44%),
+    radial-gradient(circle at 50% 88%, rgba(16, 185, 129, 0.18), transparent 44%);
+}
+
+[data-theme="dark"] .auth-glass-page.is-register {
+  background-image:
+    radial-gradient(circle at 14% 16%, rgba(99, 102, 241, 0.24), transparent 44%),
+    radial-gradient(circle at 85% 20%, rgba(16, 185, 129, 0.24), transparent 44%),
+    radial-gradient(circle at 50% 88%, rgba(37, 99, 235, 0.22), transparent 44%);
+}
+
+.auth-glass-orb {
+  position: fixed;
+  border-radius: 50%;
+  filter: blur(88px);
+  pointer-events: none;
+  z-index: 0;
+  animation: authFloatOrb 16s ease-in-out infinite;
+}
+
+.auth-glass-orb-1 {
+  width: 380px;
+  height: 380px;
+  top: -90px;
+  left: -60px;
+  background: rgba(37, 99, 235, 0.28);
+}
+
+.auth-glass-orb-2 {
+  width: 360px;
+  height: 360px;
+  bottom: -90px;
+  right: -60px;
+  background: rgba(16, 185, 129, 0.26);
+  animation-delay: -6s;
+}
+
+/* Floating Top-Right Theme & Home Controls */
+.auth-floating-controls {
+  position: fixed;
+  top: 16px;
+  right: 18px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.auth-theme-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.90);
+  background: rgba(255, 255, 255, 0.80);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: none;
+  box-shadow: 0 8px 20px -8px rgba(15, 23, 42, 0.16);
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease;
+}
+
+.auth-theme-pill:hover {
+  transform: translateY(-2px);
+}
+
+[data-theme="dark"] .auth-theme-pill {
+  background: rgba(15, 23, 42, 0.78);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #f1f5f9;
+}
+
+/* Main Split Glass Container */
+.auth-split-shell {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 1120px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
+  gap: 18px;
+  padding: 18px;
+  border-radius: 28px;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(26px) saturate(170%);
+  -webkit-backdrop-filter: blur(26px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.94);
+  box-shadow: 0 24px 60px -18px rgba(15, 23, 42, 0.18), inset 0 1px 0 #ffffff;
+  animation: authCardEnter 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+[data-theme="dark"] .auth-split-shell {
+  background: rgba(15, 23, 42, 0.68);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 28px 68px -16px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Left Visual Panel with Real Image & Animated Overlay */
+.auth-visual-panel {
+  position: relative;
+  border-radius: 20px;
+  overflow: hidden;
+  min-height: 520px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 26px;
+  color: #ffffff;
+}
+
+.auth-visual-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.04);
+  transition: transform 8s ease;
+}
+
+.auth-visual-panel:hover .auth-visual-img {
+  transform: scale(1.09);
+}
+
+.auth-visual-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(155deg, rgba(10, 15, 28, 0.82) 0%, rgba(16, 54, 52, 0.72) 55%, rgba(30, 58, 138, 0.76) 100%);
+}
+
+.auth-glass-page.is-register .auth-visual-scrim {
+  background: linear-gradient(155deg, rgba(30, 41, 82, 0.86) 0%, rgba(15, 118, 110, 0.76) 55%, rgba(6, 95, 70, 0.82) 100%);
+}
+
+.auth-visual-top,
+.auth-visual-middle,
+.auth-visual-bottom {
+  position: relative;
+  z-index: 2;
+}
+
+.auth-visual-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  font-weight: 800;
+  font-size: 14px;
+}
+
+.auth-visual-title {
+  margin: 18px 0 8px;
+  font-size: clamp(24px, 2.5vw, 32px);
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.auth-visual-sub {
+  margin: 0;
+  font-size: 13.5px;
+  color: rgba(226, 232, 240, 0.88);
+  line-height: 1.5;
+}
+
+.auth-visual-route-svg {
+  width: 100%;
+  height: 110px;
+  margin-top: 14px;
+}
+
+.auth-visual-route-path {
+  stroke-dasharray: 8 7;
+  animation: authRouteFlow 1.8s linear infinite;
+}
+
+.auth-visual-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.auth-visual-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffffff;
+  animation: authPillFloat 3.8s ease-in-out infinite;
+}
+
+.auth-visual-pill:nth-child(2) { animation-delay: 0.7s; }
+.auth-visual-pill:nth-child(3) { animation-delay: 1.4s; }
+
+/* Right Form Card inside Split Shell */
+.auth-glass-page .auth-right {
+  width: 100%;
+  padding: 8px 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.auth-glass-page .auth-card {
+  width: 100%;
+  max-width: 100%;
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  border-radius: 22px;
+  padding: 26px 26px;
+  box-shadow: 0 12px 30px -14px rgba(15, 23, 42, 0.10);
+}
+
+[data-theme="dark"] .auth-glass-page .auth-card {
+  background: rgba(15, 23, 42, 0.62);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #f1f5f9;
+}
+
+[data-theme="dark"] .auth-glass-page .auth-header h2,
+[data-theme="dark"] .auth-glass-page .input-group label,
+[data-theme="dark"] .auth-glass-page .checkbox-label {
+  color: #f1f5f9;
+}
+
+[data-theme="dark"] .auth-glass-page .auth-header p,
+[data-theme="dark"] .auth-glass-page .auth-footer p {
+  color: #94a3b8;
+}
+
+[data-theme="dark"] .auth-glass-page .input-wrapper input,
+[data-theme="dark"] .auth-glass-page .input-wrapper select {
+  background: rgba(10, 15, 28, 0.82);
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #f1f5f9;
+}
+
+.auth-glass-page .auth-submit {
+  background: linear-gradient(135deg, #2563eb 0%, #14b8a6 100%);
+  border-radius: 13px;
+  box-shadow: 0 10px 24px -8px rgba(37, 99, 235, 0.45);
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease;
+}
+
+.auth-glass-page.is-register .auth-submit {
+  background: linear-gradient(135deg, #4f46e5 0%, #0d9488 55%, #10b981 100%);
+  box-shadow: 0 10px 26px -8px rgba(79, 70, 229, 0.45);
+}
+
+[data-theme="dark"] .auth-glass-page .auth-submit {
+  background: linear-gradient(135deg, #10b981 0%, #2563eb 100%);
+}
+
+.auth-glass-page .auth-submit:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+
+.auth-glass-page .role-tab.active {
+  background: linear-gradient(135deg, #4f46e5 0%, #14b8a6 100%);
+  color: #ffffff;
+  box-shadow: 0 6px 16px -6px rgba(79, 70, 229, 0.45);
+}
+
+/* Mobile Responsive */
+@media (max-width: 900px) {
+  .auth-split-shell {
+    grid-template-columns: 1fr;
+    padding: 12px;
+    margin-top: 42px;
+  }
+  .auth-visual-panel {
+    min-height: 220px;
+    padding: 18px;
+  }
+  .auth-visual-route-svg {
+    display: none;
+  }
+  .auth-glass-page .auth-card {
+    padding: 20px 16px;
+  }
+}

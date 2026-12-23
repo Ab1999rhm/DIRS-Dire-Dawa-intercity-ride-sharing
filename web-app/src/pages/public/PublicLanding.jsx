@@ -1,19 +1,22 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useLanguage } from '../../context/LanguageContext';
 import { useTheme } from '../../context/ThemeContext';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   FaCar, FaMapMarkerAlt, FaShieldAlt, FaMobileAlt, FaStar, FaClock,
   FaMoneyBillWave, FaUsers, FaArrowRight, FaCheckCircle, FaGlobe, FaMoon, FaSun,
-  FaPhone, FaEnvelope, FaFacebook, FaTwitter, FaInstagram, FaDownload, FaChevronUp,
+  FaFacebook, FaTwitter, FaInstagram, FaDownload, FaChevronUp,
   FaBook, FaUserPlus, FaQrcode
 } from 'react-icons/fa';
 import './PublicLanding.css';
+import './PublicGlassRedesign.css';
 
 const PublicLanding = () => {
   const { t, language, setLanguage, availableLanguages } = useLanguage();
   const { theme, toggleTheme } = useTheme();
+  const navigate = useNavigate();
+  const [loginTransition, setLoginTransition] = useState(null);
   const [showLangDropdown, setShowLangDropdown] = useState(false);
   const langDropdownRef = useRef(null);
   const [deferredPrompt, setDeferredPrompt] = useState(null);
@@ -112,6 +115,18 @@ const PublicLanding = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleAnimatedNavigate = (e, targetPath) => {
+    e.preventDefault();
+    if (loginTransition) return;
+    const rect = e.currentTarget?.getBoundingClientRect?.();
+    const x = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
+    const y = rect ? rect.top + rect.height / 2 : window.innerHeight / 2;
+    setLoginTransition({ x, y, targetPath });
+    setTimeout(() => {
+      navigate(targetPath);
+    }, 540);
+  };
+
   const features = [
     { icon: <FaCar />, title: t('landing.features.multipleVehicles'), desc: t('landing.features.multipleVehiclesDesc') },
     { icon: <FaMapMarkerAlt />, title: t('landing.features.intraIntercity'), desc: t('landing.features.intraIntercityDesc') },
@@ -141,7 +156,23 @@ const PublicLanding = () => {
   ];
 
   return (
-    <div className="public-page">
+    <div className="public-page pub-glass-theme">
+      {loginTransition && (
+        <div className="pub-route-transition" aria-hidden="true">
+          <div
+            className="pub-route-circle-burst"
+            style={{ left: `${loginTransition.x}px`, top: `${loginTransition.y}px` }}
+          />
+          <div className="pub-route-orbit-center">
+            <div className="pub-orbit-rings">
+              <div className="pub-orbit-ring-outer" />
+              <div className="pub-orbit-ring-inner" />
+              <div className="pub-orbit-core"><FaCar /></div>
+            </div>
+            <span className="pub-orbit-label">Opening DIRS...</span>
+          </div>
+        </div>
+      )}
       {/* Cultural Border Decoration */}
       <div className="cultural-border"></div>
       
@@ -208,7 +239,7 @@ const PublicLanding = () => {
                 <FaDownload /> {t('landing.installApp')}
               </button>
             )}
-            <Link to="/login" className="public-btn-outline">{t('landing.login')}</Link>
+            <a href="/login" onClick={(e) => handleAnimatedNavigate(e, '/login')} className="public-btn-outline">{t('landing.login')}</a>
             <Link to="/register" className="public-btn-primary">{t('landing.signUp')}</Link>
           </div>
         </div>
@@ -216,7 +247,7 @@ const PublicLanding = () => {
 
       {/* Hero */}
       <section className="public-hero" ref={heroRef}>
-        <img src="/images/phone-car.jpg" alt="Dire Dawa Mobile App" className="public-hero-bg" onError={(e) => { e.target.style.display = 'none'; }} />
+        <img src="/images/city-transport.jpg" alt="Dire Dawa Ride Sharing" className="public-hero-bg" onError={(e) => { e.target.style.display = 'none'; }} />
         <div className="public-hero-overlay"></div>
 
         {/* Animated cultural gradient blobs */}
@@ -243,9 +274,17 @@ const PublicLanding = () => {
             <Link to="/register" className="public-btn-hero">
               {t('landing.hero.bookRide')} <FaArrowRight />
             </Link>
-            <Link to="/login" className="public-btn-hero-outline">
+            <a href="/login" onClick={(e) => handleAnimatedNavigate(e, '/login')} className="public-btn-hero-outline">
               {t('landing.hero.learnMore')}
-            </Link>
+            </a>
+          </div>
+          <div className="pub-live-route-bar">
+            <span className="pub-route-dot" />
+            <span>Dire Dawa</span>
+            <span className="pub-route-track"><span className="pub-route-runner" /></span>
+            <FaCar className="pub-moving-car-icon" />
+            <span className="pub-route-track"><span className="pub-route-runner" /></span>
+            <span>Harar · Adama · Addis Ababa</span>
           </div>
           <div className="hero-stats-row">
             <div className="public-hero-stats" ref={statsRef}>
@@ -280,15 +319,19 @@ const PublicLanding = () => {
         <div className="hero-vehicles">
           <div className="hero-vehicle">
             <img src="/images/bajaj.jpg" alt="Bajaj" />
+            <div className="pub-hero-vehicle-cap"><span>Bajaj</span><span>25 ETB</span></div>
           </div>
           <div className="hero-vehicle">
             <img src="/images/sedan.jpg" alt="Sedan" />
+            <div className="pub-hero-vehicle-cap"><span>Sedan</span><span>60 ETB</span></div>
           </div>
           <div className="hero-vehicle">
             <img src="/images/minivan.jpg" alt="Minivan" />
+            <div className="pub-hero-vehicle-cap"><span>Minivan</span><span>50 ETB</span></div>
           </div>
           <div className="hero-vehicle">
             <img src="/images/bus.jpg" alt="Bus" />
+            <div className="pub-hero-vehicle-cap"><span>Bus</span><span>40 ETB</span></div>
           </div>
         </div>
       </section>

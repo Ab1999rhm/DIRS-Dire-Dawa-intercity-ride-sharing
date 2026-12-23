@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { FaPhone, FaLock, FaEye, FaEyeSlash, FaUser, FaCheckCircle, FaEnvelope, FaExternalLinkAlt, FaGift, FaIdCard, FaFileUpload, FaShieldAlt, FaCalendarAlt, FaCar } from 'react-icons/fa';
+import { FaPhone, FaLock, FaEye, FaEyeSlash, FaUser, FaCheckCircle, FaEnvelope, FaExternalLinkAlt, FaGift, FaIdCard, FaFileUpload, FaShieldAlt, FaCalendarAlt, FaCar, FaSun, FaMoon, FaHome } from 'react-icons/fa';
 import { useLanguage } from '../../context/LanguageContext';
+import { useTheme } from '../../context/ThemeContext';
 import safeErrorMessage from '../../utils/safeErrorMessage';
 import { useAuth } from '../../context/AuthContext';
 import { authAPI, documentsAPI, vehiclesAPI } from '../../services/api';
@@ -10,6 +11,7 @@ import { DireDawaLogo } from '../../components/common/Backgrounds';
 import { useToast } from '../../components/common/Toast';
 import { isValidEthiopianPhoneNumber, sanitizeEthiopianPhoneInput } from '../../utils/ethiopianPhone';
 import './Auth.css';
+import './AuthGlassRedesign.css';
 
 const toDateInput = (value) => {
   if (!value) return '';
@@ -19,6 +21,7 @@ const toDateInput = (value) => {
 
 const RegisterPage = () => {
   const { t } = useLanguage();
+  const { theme, toggleTheme } = useTheme();
   const { completeRegistration, user, driverProfile } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
@@ -470,11 +473,46 @@ const RegisterPage = () => {
   const strength = getPasswordStrength(formData.password);
 
   return (
-    <div className="auth-page">
-      <img src="/images/phone-car.jpg" alt="Dire Dawa Mobile App" className="auth-bg-image" />
-      <div className="auth-bg-overlay"></div>
-      <div className="auth-right">
-        <div className="auth-card">
+    <div className="auth-page auth-glass-page is-register">
+      <div className="auth-glass-orb auth-glass-orb-1" aria-hidden="true" />
+      <div className="auth-glass-orb auth-glass-orb-2" aria-hidden="true" />
+
+      <div className="auth-floating-controls">
+        <Link to="/" className="auth-theme-pill">
+          <FaHome /> Home
+        </Link>
+        <button type="button" className="auth-theme-pill" onClick={toggleTheme} aria-label="Toggle theme">
+          {theme === 'dark' ? <><FaSun /> Light</> : <><FaMoon /> Dark</>}
+        </button>
+      </div>
+
+      <div className="auth-split-shell">
+        <div className="auth-visual-panel">
+          <img src="/images/ride-sharing.jpg" alt="DIRS Onboarding" className="auth-visual-img" />
+          <div className="auth-visual-scrim" />
+          <div className="auth-visual-top">
+            <span className="auth-visual-brand"><FaCar /> DIRS Onboarding</span>
+            <h1 className="auth-visual-title">
+              {formData.role === 'driver' ? 'Drive & Earn Across Dire Dawa' : 'Your Ride, Seat & Ticket in Seconds'}
+            </h1>
+            <p className="auth-visual-sub">
+              {formData.role === 'driver'
+                ? 'Submit your account, license, Fayda ID, and vehicle documents for quick verification.'
+                : 'Book city Bajaj or intercity buses with seat selection, digital QR tickets, and SOS safety.'}
+            </p>
+          </div>
+          <div className="auth-visual-bottom">
+            <div className="auth-visual-pills">
+              <span className="auth-visual-pill"><FaCheckCircle /> Step 1: Account</span>
+              <span className="auth-visual-pill">
+                <FaShieldAlt /> {formData.role === 'driver' ? 'Step 2: Driver Docs' : 'Step 2: OTP Verify'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="auth-right">
+          <div className="auth-card">
           <div className="auth-header">
             <div className="auth-logo-wrapper">
               <DireDawaLogo />
@@ -930,6 +968,7 @@ const RegisterPage = () => {
               <Link to="/login">{t('auth.login') || 'Login'}</Link>
             </p>
           </div>
+        </div>
         </div>
       </div>
     </div>

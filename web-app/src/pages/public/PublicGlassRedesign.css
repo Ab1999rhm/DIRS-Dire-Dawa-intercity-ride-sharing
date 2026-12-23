@@ -1,0 +1,448 @@
+/* ==========================================================================
+   DIRS PUBLIC LANDING — FULL-BLEED PHOTOGRAPHIC GLASS + MOVABLE ANIMATIONS
+   Supports: Daylight Frosted Pearl (light) & Midnight Emerald Glass (dark)
+   ========================================================================== */
+
+@keyframes pubOrbFloatA {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(38px, -28px) scale(1.08); }
+}
+
+@keyframes pubOrbFloatB {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(-34px, 26px) scale(1.06); }
+}
+
+@keyframes pubGlideVehicle {
+  0% { transform: translateX(0); }
+  50% { transform: translateX(10px); }
+  100% { transform: translateX(0); }
+}
+
+@keyframes pubRouteFlow {
+  from { stroke-dashoffset: 48; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes pubCardFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
+}
+
+@keyframes pubShimmer {
+  0% { transform: translateX(-130%) skewX(-18deg); }
+  100% { transform: translateX(220%) skewX(-18deg); }
+}
+
+@keyframes pubCircleExpand {
+  0% {
+    transform: translate(-50%, -50%) scale(0.08);
+    opacity: 0.4;
+  }
+  55% {
+    transform: translate(-50%, -50%) scale(1.05);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.8);
+    opacity: 1;
+  }
+}
+
+@keyframes pubOrbitSpin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes pubOrbitSpinRev {
+  to { transform: rotate(-360deg); }
+}
+
+/* Circular / Orbital Route Transition Overlay when clicking Login */
+.pub-route-transition {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  pointer-events: all;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(7, 13, 24, 0.38);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  animation: fadeIn 0.2s ease both;
+}
+
+.pub-route-circle-burst {
+  position: fixed;
+  width: 110vmax;
+  height: 110vmax;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.94) 0%, rgba(37, 99, 235, 0.94) 48%, rgba(10, 15, 28, 0.98) 100%);
+  animation: pubCircleExpand 0.56s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  pointer-events: none;
+}
+
+.pub-route-orbit-center {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  color: #ffffff;
+}
+
+.pub-orbit-rings {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pub-orbit-ring-outer {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.22);
+  border-top-color: #34d399;
+  border-right-color: #38bdf8;
+  animation: pubOrbitSpin 0.7s linear infinite;
+}
+
+.pub-orbit-ring-inner {
+  position: absolute;
+  inset: 12px;
+  border-radius: 50%;
+  border: 2.5px dashed rgba(255, 255, 255, 0.45);
+  border-bottom-color: #ffffff;
+  animation: pubOrbitSpinRev 0.9s linear infinite;
+}
+
+.pub-orbit-core {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  color: #ffffff;
+  box-shadow: 0 0 24px rgba(52, 211, 153, 0.55);
+}
+
+.pub-orbit-label {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #e2e8f0;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+}
+
+/* Override PublicPage Shell with Dual Admin Theme */
+.public-page.pub-glass-theme {
+  position: relative;
+  background: #eef4fb;
+  color: #0f172a;
+  overflow-x: clip;
+}
+
+[data-theme="dark"] .public-page.pub-glass-theme {
+  background: #0a0f1c;
+  color: #f1f5f9;
+}
+
+.public-page.pub-glass-theme .cultural-border,
+.public-page.pub-glass-theme .border-lights {
+  display: none !important;
+}
+
+/* Floating Glass Navbar */
+.public-page.pub-glass-theme .public-nav {
+  position: fixed;
+  top: 14px;
+  left: 16px;
+  right: 16px;
+  width: auto;
+  max-width: 1380px;
+  margin: 0 auto;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.90);
+  box-shadow: 0 12px 32px -12px rgba(15, 23, 42, 0.14);
+  transition: background 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease;
+}
+
+.public-page.pub-glass-theme .public-nav.scrolled {
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 16px 40px -14px rgba(37, 99, 235, 0.18);
+}
+
+[data-theme="dark"] .public-page.pub-glass-theme .public-nav {
+  background: rgba(15, 23, 42, 0.74);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 16px 38px -12px rgba(0, 0, 0, 0.55);
+}
+
+.public-page.pub-glass-theme .public-btn-primary {
+  background: linear-gradient(135deg, #2563eb 0%, #14b8a6 100%);
+  border: none;
+  border-radius: 11px;
+  box-shadow: 0 6px 18px -6px rgba(37, 99, 235, 0.45);
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease;
+}
+
+.public-page.pub-glass-theme .public-btn-primary:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px -6px rgba(37, 99, 235, 0.55);
+}
+
+[data-theme="dark"] .public-page.pub-glass-theme .public-btn-primary {
+  background: linear-gradient(135deg, #10b981 0%, #2563eb 100%);
+}
+
+/* Full-Bleed Photographic Hero */
+.public-page.pub-glass-theme .public-hero {
+  position: relative;
+  min-height: 92vh;
+  padding: 112px 24px 64px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.public-page.pub-glass-theme .public-hero-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.04);
+  transition: transform 8s ease;
+}
+
+.public-page.pub-glass-theme .public-hero-overlay {
+  background: linear-gradient(115deg, rgba(7, 17, 34, 0.84) 0%, rgba(12, 31, 51, 0.62) 55%, rgba(6, 38, 36, 0.48) 100%);
+}
+
+.public-page.pub-glass-theme .public-hero-content {
+  position: relative;
+  z-index: 3;
+  max-width: 1220px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.public-page.pub-glass-theme .public-hero-badge {
+  background: rgba(16, 185, 129, 0.22);
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  color: #a7f3d0;
+  backdrop-filter: blur(10px);
+}
+
+.public-page.pub-glass-theme .public-gradient-text {
+  background: linear-gradient(135deg, #5eead4 0%, #38bdf8 55%, #34d399 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.public-page.pub-glass-theme .public-btn-hero {
+  background: linear-gradient(135deg, #2563eb 0%, #14b8a6 100%);
+  border-radius: 14px;
+  box-shadow: 0 12px 28px -8px rgba(20, 184, 166, 0.55);
+  transition: transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.24s ease;
+}
+
+.public-page.pub-glass-theme .public-btn-hero:hover {
+  transform: translateY(-3px) scale(1.02);
+}
+
+/* Movable Animated Route Bar inside Hero */
+.pub-live-route-bar {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 22px;
+  padding: 10px 16px;
+  border-radius: 16px;
+  background: rgba(7, 17, 34, 0.66);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #e2e8f0;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.pub-route-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 12px #34d399;
+}
+
+.pub-route-track {
+  position: relative;
+  width: 72px;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+
+.pub-route-runner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 28px;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #34d399, #38bdf8);
+  animation: pubRouteRunner 2.2s ease-in-out infinite;
+}
+
+@keyframes pubRouteRunner {
+  0% { transform: translateX(-28px); }
+  100% { transform: translateX(72px); }
+}
+
+.pub-moving-car-icon {
+  color: #5eead4;
+  animation: pubGlideVehicle 2s ease-in-out infinite;
+}
+
+/* Floating Glass Stats & QR Card */
+.public-page.pub-glass-theme .public-hero-stats {
+  background: rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  border-radius: 18px;
+  padding: 14px 20px;
+}
+
+.public-page.pub-glass-theme .hero-qr-card {
+  background: rgba(255, 255, 255, 0.90);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  border-radius: 20px;
+  box-shadow: 0 20px 44px -14px rgba(0, 0, 0, 0.35);
+  animation: pubCardFloat 4.5s ease-in-out infinite;
+}
+
+[data-theme="dark"] .public-page.pub-glass-theme .hero-qr-card {
+  background: rgba(15, 23, 42, 0.84);
+  border-color: rgba(52, 211, 153, 0.35);
+  color: #f1f5f9;
+}
+
+/* Real Fleet Photo Strip inside Hero */
+.public-page.pub-glass-theme .hero-vehicles {
+  position: relative;
+  z-index: 3;
+  max-width: 1220px;
+  width: 100%;
+  margin: 28px auto 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.public-page.pub-glass-theme .hero-vehicle {
+  position: relative;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  box-shadow: 0 16px 34px -12px rgba(0, 0, 0, 0.45);
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.32s ease;
+}
+
+.public-page.pub-glass-theme .hero-vehicle:hover {
+  transform: translateY(-6px) scale(1.02);
+  box-shadow: 0 24px 48px -12px rgba(20, 184, 166, 0.40);
+}
+
+.public-page.pub-glass-theme .hero-vehicle img {
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.public-page.pub-glass-theme .hero-vehicle:hover img {
+  transform: scale(1.08);
+}
+
+.pub-hero-vehicle-cap {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-radius: 11px;
+  background: rgba(10, 15, 28, 0.72);
+  backdrop-filter: blur(10px);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Frosted Glass Sections Below Hero */
+.public-page.pub-glass-theme .public-features,
+.public-page.pub-glass-theme .public-how,
+.public-page.pub-glass-theme .public-vehicles {
+  background: transparent;
+}
+
+.public-page.pub-glass-theme .public-feature-card,
+.public-page.pub-glass-theme .public-step-card,
+.public-page.pub-glass-theme .public-vehicle-card {
+  position: relative;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.94);
+  border-radius: 20px;
+  box-shadow: 0 14px 34px -14px rgba(15, 23, 42, 0.12), inset 0 1px 0 #ffffff;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease, border-color 0.28s ease;
+}
+
+.public-page.pub-glass-theme .public-feature-card:hover,
+.public-page.pub-glass-theme .public-step-card:hover,
+.public-page.pub-glass-theme .public-vehicle-card:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 22px 46px -14px rgba(37, 99, 235, 0.22), inset 0 1px 0 #ffffff;
+  border-color: rgba(37, 99, 235, 0.32);
+}
+
+[data-theme="dark"] .public-page.pub-glass-theme .public-feature-card,
+[data-theme="dark"] .public-page.pub-glass-theme .public-step-card,
+[data-theme="dark"] .public-page.pub-glass-theme .public-vehicle-card {
+  background: rgba(15, 23, 42, 0.68);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 18px 40px -14px rgba(0, 0, 0, 0.62);
+  color: #f1f5f9;
+}
+
+@media (max-width: 767px) {
+  .public-page.pub-glass-theme .public-nav {
+    top: 8px;
+    left: 10px;
+    right: 10px;
+    border-radius: 14px;
+  }
+  .public-page.pub-glass-theme .hero-vehicles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
