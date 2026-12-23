@@ -1558,3 +1558,89 @@
     grid-template-columns: 1fr !important;
   }
 }
+
+/* ==========================================================================
+   INTERCITY BOOKINGS TOOLBAR (CURRENT ONLY + SEARCH/FILTER)
+   ========================================================================== */
+.admin-shell-layout .intercity-bookings-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.admin-shell-layout .intercity-bookings-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-shell-layout .intercity-filter-chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(255, 255, 255, 0.72);
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.admin-shell-layout .intercity-filter-chip:hover {
+  border-color: rgba(37, 99, 235, 0.35);
+  color: #2563eb;
+  transform: translateY(-1px);
+}
+
+.admin-shell-layout .intercity-filter-chip.active {
+  background: linear-gradient(135deg, #2563eb 0%, #14b8a6 100%);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 6px 14px -6px rgba(37, 99, 235, 0.42);
+}
+
+.admin-shell-layout .intercity-bookings-search {
+  min-width: 220px;
+  max-width: 300px;
+  flex: 1 1 200px;
+  padding: 8px 12px !important;
+  border-radius: 11px !important;
+  font-size: 12.5px !important;
+}
+
+[data-theme="dark"] .admin-shell-layout .intercity-filter-chip {
+  background: rgba(15, 23, 42, 0.70);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #94a3b8;
+}
+
+[data-theme="dark"] .admin-shell-layout .intercity-filter-chip.active {
+  background: linear-gradient(135deg, #10b981 0%, #2563eb 100%);
+  color: #ffffff;
+}
+
+@media (max-width: 767px) {
+  .admin-shell-layout .intercity-bookings-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .admin-shell-layout .intercity-bookings-filters {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+  }
+  .admin-shell-layout .intercity-bookings-filters::-webkit-scrollbar {
+    display: none;
+  }
+  .admin-shell-layout .intercity-filter-chip {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .admin-shell-layout .intercity-bookings-search {
+    max-width: 100%;
+    width: 100%;
+  }
+}

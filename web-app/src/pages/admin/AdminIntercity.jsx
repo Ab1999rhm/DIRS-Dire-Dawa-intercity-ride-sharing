@@ -102,6 +102,8 @@ const AdminIntercity = () => {
   const [reassignMarkNoShow, setReassignMarkNoShow] = useState(true);
   const [savingReassign, setSavingReassign] = useState(false);
   const [scheduleFilter, setScheduleFilter] = useState('all');
+  const [bookingFilter, setBookingFilter] = useState('current');
+  const [bookingSearch, setBookingSearch] = useState('');
   const [setupStep, setSetupStep] = useState(0);
   const [destinationForm, setDestinationForm] = useState(createEmptyDestination);
   const [categoryForm, setCategoryForm] = useState(createEmptyCategory);
@@ -872,30 +874,129 @@ const AdminIntercity = () => {
       <section className="intercity-section">
         <div className="intercity-section-heading">
           <div><span className="intercity-eyebrow">PASSENGERS</span><h2>Intercity Bookings</h2></div>
-          <span className="intercity-section-count">{bookings.length} bookings</span>
+          {(() => {
+            const isCurrentBooking = (item) => {
+              const bStatus = (item.bookingStatus || '').toLowerCase();
+              const tripStatus = (item.vehicleTrip?.status || '').toLowerCase();
+              if (item.refundStatus === 'pending') return true;
+              if (bStatus === 'cancelled' || bStatus === 'refunded' || bStatus === 'completed') return false;
+              if (['completed', 'cancelled'].includes(tripStatus)) return false;
+              return true;
+            };
+            const q = bookingSearch.trim().toLowerCase();
+            const filteredBookings = bookings.filter((item) => {
+              const matchesSearch = !q || [
+                item.passenger?.firstName,
+                item.passenger?.lastName,
+                item.passenger?.phoneNumber,
+                item.vehicleTrip?.departureCity,
+                item.vehicleTrip?.destinationCity,
+                ...(item.selectedSeats || [])
+              ].some(val => String(val || '').toLowerCase().includes(q));
+              if (!matchesSearch) return false;
+              if (bookingFilter === 'all') return true;
+              if (bookingFilter === 'current') return isCurrentBooking(item);
+              if (bookingFilter === 'refund_pending') return item.refundStatus === 'pending';
+              if (bookingFilter === 'cancelled') return item.bookingStatus === 'cancelled';
+              return item.bookingStatus === bookingFilter;
+            });
+            return (
+              <span className="intercity-section-count">
+                {filteredBookings.length} of {bookings.length} bookings
+              </span>
+            );
+          })()}
         </div>
-        <div className="admin-table intercity-table">
-        {bookings.map(item => (
-          <div className="admin-table-row intercity-table-row intercity-booking-row" key={item._id}>
-            <div><strong>{item.passenger?.firstName} {item.passenger?.lastName}</strong><small>{item.vehicleTrip?.departureCity} → {item.vehicleTrip?.destinationCity}</small></div>
-            <div><span className="intercity-data-label">Seats · Fare</span>{item.selectedSeats?.join(', ')} · {item.estimatedFare} ETB</div>
-            <div><span className="intercity-data-label">Booking · Payment</span>{item.bookingStatus} · {item.paymentStatus}</div>
-            {item.refundStatus === 'pending' && (
-              <div>
-                <span className="intercity-data-label">
-                  {item.refundRequestSource === 'system' ? 'System refund review' : 'Passenger refund request'}
-                </span>
-                <small style={{ display: 'block', marginBottom: 8 }}>
-                  {item.refundReason || item.cancellationReason || 'Reason not supplied'}
-                </small>
-                <button className="btn btn-primary btn-sm" onClick={() => processRefund(item._id)}>
-                  Credit {item.refundAmount} ETB to passenger DIRS wallet
-                </button>
-              </div>
-            )}
+
+        <div className="intercity-bookings-toolbar">
+          <div className="intercity-bookings-filters">
+            {[
+              { key: 'current', label: 'Current' },
+              { key: 'confirmed', label: 'Confirmed' },
+              { key: 'checked_in', label: 'Checked In' },
+              { key: 'refund_pending', label: 'Refund Pending' },
+              { key: 'cancelled', label: 'Cancelled' },
+              { key: 'all', label: 'All' },
+            ].map(tab => (
+              <button
+                key={tab.key}
+                type="button"
+                className={`intercity-filter-chip ${bookingFilter === tab.key ? 'active' : ''}`}
+                onClick={() => setBookingFilter(tab.key)}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
-        ))}
-        {!bookings.length && <div className="intercity-empty-state">No intercity bookings yet.</div>}
+          <input
+            type="text"
+            className="intercity-bookings-search"
+            placeholder="Search passenger, route, seat..."
+            value={bookingSearch}
+            onChange={(e) => setBookingSearch(e.target.value)}
+            aria-label="Search intercity bookings"
+          />
+        </div>
+
+        <div className="admin-table intercity-table">
+        {(() => {
+          const isCurrentBooking = (item) => {
+            const bStatus = (item.bookingStatus || '').toLowerCase();
+            const tripStatus = (item.vehicleTrip?.status || '').toLowerCase();
+            if (item.refundStatus === 'pending') return true;
+            if (bStatus === 'cancelled' || bStatus === 'refunded' || bStatus === 'completed') return false;
+            if (['completed', 'cancelled'].includes(tripStatus)) return false;
+            return true;
+          };
+          const q = bookingSearch.trim().toLowerCase();
+          const filteredBookings = bookings.filter((item) => {
+            const matchesSearch = !q || [
+              item.passenger?.firstName,
+              item.passenger?.lastName,
+              item.passenger?.phoneNumber,
+              item.vehicleTrip?.departureCity,
+              item.vehicleTrip?.destinationCity,
+              ...(item.selectedSeats || [])
+            ].some(val => String(val || '').toLowerCase().includes(q));
+            if (!matchesSearch) return false;
+            if (bookingFilter === 'all') return true;
+            if (bookingFilter === 'current') return isCurrentBooking(item);
+            if (bookingFilter === 'refund_pending') return item.refundStatus === 'pending';
+            if (bookingFilter === 'cancelled') return item.bookingStatus === 'cancelled';
+            return item.bookingStatus === bookingFilter;
+          });
+
+          if (!filteredBookings.length) {
+            return (
+              <div className="intercity-empty-state">
+                {bookings.length
+                  ? 'No bookings match the current filter. Use the filter tabs or search above to view other bookings.'
+                  : 'No intercity bookings yet.'}
+              </div>
+            );
+          }
+
+          return filteredBookings.map(item => (
+            <div className="admin-table-row intercity-table-row intercity-booking-row" key={item._id}>
+              <div><strong>{item.passenger?.firstName} {item.passenger?.lastName}</strong><small>{item.vehicleTrip?.departureCity} → {item.vehicleTrip?.destinationCity}</small></div>
+              <div><span className="intercity-data-label">Seats · Fare</span>{item.selectedSeats?.join(', ')} · {item.estimatedFare} ETB</div>
+              <div><span className="intercity-data-label">Booking · Payment</span>{item.bookingStatus} · {item.paymentStatus}</div>
+              {item.refundStatus === 'pending' && (
+                <div>
+                  <span className="intercity-data-label">
+                    {item.refundRequestSource === 'system' ? 'System refund review' : 'Passenger refund request'}
+                  </span>
+                  <small style={{ display: 'block', marginBottom: 8 }}>
+                    {item.refundReason || item.cancellationReason || 'Reason not supplied'}
+                  </small>
+                  <button className="btn btn-primary btn-sm" onClick={() => processRefund(item._id)}>
+                    Credit {item.refundAmount} ETB to passenger DIRS wallet
+                  </button>
+                </div>
+              )}
+            </div>
+          ));
+        })()}
         </div>
       </section>
 
