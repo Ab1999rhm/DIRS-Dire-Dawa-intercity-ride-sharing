@@ -1602,14 +1602,20 @@ const DriverManagement = () => {
             );
           })()}
 
-          <div className="admin-section-title" style={{ marginTop: 28 }}>
+          <div className="admin-section-title dm-approvals-heading" style={{ marginTop: 28 }}>
             <FaExchangeAlt /> Driver-to-Vehicle Assignment Requests
+            <span className="dm-approvals-count-pill">
+              {vehicleAssignments.length}
+            </span>
           </div>
           {vehicleAssignments.length === 0 ? (
-            <p style={{ color: 'var(--text-muted)' }}>No vehicle assignment requests or history yet.</p>
+            <div className="dm-approvals-empty">
+              <FaExchangeAlt className="dm-approvals-empty-icon" />
+              <p>No vehicle assignment requests or history yet.</p>
+            </div>
           ) : (
-            <div className="admin-activity-list">
-              {vehicleAssignments.map((assignment) => {
+            <div className="dm-assignments-list">
+              {vehicleAssignments.map((assignment, idx) => {
                 const requestedDriver = assignment.driver?.user;
                 const previousDriver = assignment.previousDriver?.user;
                 const ownerFields = assignment.ownershipType === 'third_party_owned';
@@ -1628,39 +1634,58 @@ const DriverManagement = () => {
                 const assignmentMissingOwnerDocuments = ownerFields && (
                   !assignment.ownerNationalIdPhoto || !assignment.authorizationLetterPhoto || !assignmentRegistrationPhoto
                 );
+                const isPending = ['pending_owner_review', 'pending_admin_review'].includes(assignment.status);
+                const isRejected = assignment.status === 'rejected';
+                const stateClass = isRejected ? 'is-rejected' : isPending ? 'is-pending' : 'is-approved';
                 return (
-                  <div key={assignment._id} style={{ padding: 16, marginBottom: 12, border: '1px solid var(--border-light)', borderRadius: 14, background: 'var(--card)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-                      <div>
-                        <strong>{assignmentVehicle.make} {assignmentVehicle.model} {assignmentVehicle.year ? `(${assignmentVehicle.year})` : ''} · {assignmentVehicle.plateNumber}</strong>
-                        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-                          Requested driver: {requestedDriver ? `${requestedDriver.firstName || ''} ${requestedDriver.lastName || ''}`.trim() : 'Unknown'}
-                          {requestedDriver?.phoneNumber ? ` (${requestedDriver.phoneNumber})` : ''}
-                          {previousDriver ? ` · Previous driver: ${previousDriver.firstName || ''} ${previousDriver.lastName || ''} (${previousDriver.phoneNumber || 'no phone'})` : ''}
-                          {' · '}{ownerFields ? `Third-party owner: ${assignment.ownerFullName || '—'}` : 'Self-owned by requesting driver'}
+                  <div
+                    key={assignment._id}
+                    className={`dm-assignment-card ${stateClass}`}
+                    style={{ animationDelay: `${Math.min(idx * 0.05, 0.35)}s` }}
+                  >
+                    <div className="dm-assignment-header">
+                      <div className="dm-assignment-icon">
+                        <FaExchangeAlt />
+                      </div>
+                      <div className="dm-assignment-title-block">
+                        <div className="dm-assignment-title-row">
+                          <span className="dm-assignment-title">
+                            {assignmentVehicle.make} {assignmentVehicle.model} {assignmentVehicle.year ? `(${assignmentVehicle.year})` : ''} · {assignmentVehicle.plateNumber}
+                          </span>
+                          <span className={`dm-group-pill ${stateClass}`}>
+                            {assignment.status.replace(/_/g, ' ')}
+                          </span>
+                          <span className={`dm-group-pill ${ownerFields ? 'is-third-party' : 'is-self'}`}>
+                            {ownerFields ? 'Third-Party' : 'Self-Owned'}
+                          </span>
                         </div>
-                        <div style={{ fontSize: 12, marginTop: 4 }}>
-                          Status: {assignment.status.replace(/_/g, ' ')}
-                          {' · '}Driver verification: {assignment.driver?.verificationStatus || 'pending'}
-                          {assignment.driver?.nationalId ? ` · Driver Fayda ID: ${revealedOwnerIds[`driver-${assignment._id}`] ? assignment.driver.nationalId : maskFaydaId(assignment.driver.nationalId)}` : ''}
+                        <div className="dm-assignment-sub">
+                          <span><strong>Driver:</strong> {requestedDriver ? `${requestedDriver.firstName || ''} ${requestedDriver.lastName || ''}`.trim() : 'Unknown'}{requestedDriver?.phoneNumber ? ` (${requestedDriver.phoneNumber})` : ''}</span>
+                          {previousDriver && (
+                            <span> · <strong>Prev:</strong> {previousDriver.firstName || ''} {previousDriver.lastName || ''}{previousDriver.phoneNumber ? ` (${previousDriver.phoneNumber})` : ''}</span>
+                          )}
+                          <span> · <strong>Verification:</strong> {assignment.driver?.verificationStatus || 'pending'}</span>
                           {assignment.driver?.nationalId && (
-                            <button
-                              type="button"
-                              onClick={() => setRevealedOwnerIds((current) => ({ ...current, [`driver-${assignment._id}`]: !current[`driver-${assignment._id}`] }))}
-                              style={{ marginLeft: 6, border: 0, background: 'transparent', color: '#2563eb', cursor: 'pointer' }}
-                            >
-                              {revealedOwnerIds[`driver-${assignment._id}`] ? 'Hide' : 'Reveal'}
-                            </button>
+                            <span>
+                              {' · '}<strong>Fayda ID:</strong> {revealedOwnerIds[`driver-${assignment._id}`] ? assignment.driver.nationalId : maskFaydaId(assignment.driver.nationalId)}
+                              <button
+                                type="button"
+                                className="dm-inline-reveal"
+                                onClick={() => setRevealedOwnerIds((current) => ({ ...current, [`driver-${assignment._id}`]: !current[`driver-${assignment._id}`] }))}
+                              >
+                                {revealedOwnerIds[`driver-${assignment._id}`] ? 'Hide' : 'Reveal'}
+                              </button>
+                            </span>
                           )}
                           {assignment.driver?.nationalIdPhoto && (
-                            <> · <a href={assignment.driver.nationalIdPhoto} target="_blank" rel="noopener noreferrer">View driver ID</a></>
+                            <span> · <a href={assignment.driver.nationalIdPhoto} target="_blank" rel="noopener noreferrer" className="dm-inline-link">View driver ID</a></span>
                           )}
                         </div>
                       </div>
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <div className="dm-assignment-actions">
                         {assignment.status === 'pending_owner_review' && (
                           <button
-                            className="admin-management-action is-success"
+                            className="dm-approval-btn dm-approval-btn-approve"
                             disabled={assignmentMissingOwnerDocuments}
                             title={assignmentMissingOwnerDocuments ? 'Owner ID, registration, and signed authorization must be uploaded first' : 'Verify owner identity and authorization'}
                             onClick={() => handleReviewVehicleAssignment(assignment, 'verify_owner')}
@@ -1670,7 +1695,7 @@ const DriverManagement = () => {
                         )}
                         {assignment.status === 'pending_admin_review' && (
                           <button
-                            className="admin-management-action is-success"
+                            className="dm-approval-btn dm-approval-btn-approve"
                             disabled={Boolean(assignmentExpiryIssue) || assignmentMissingVehicleDocuments}
                             title={assignmentExpiryIssue || (assignmentMissingVehicleDocuments ? 'Vehicle photo, Libre, and insurance documents are required' : 'Approve assignment')}
                             onClick={() => handleReviewVehicleAssignment(assignment, 'approve')}
@@ -1678,77 +1703,76 @@ const DriverManagement = () => {
                             <FaCheckCircle /> Approve Assignment
                           </button>
                         )}
-                        {['pending_owner_review', 'pending_admin_review'].includes(assignment.status) && (
-                          <button className="admin-management-action is-danger" onClick={() => handleReviewVehicleAssignment(assignment, 'reject')}>
+                        {isPending && (
+                          <button
+                            className="dm-approval-btn dm-approval-btn-reject"
+                            onClick={() => handleReviewVehicleAssignment(assignment, 'reject')}
+                          >
                             <FaTimesCircle /> Reject
                           </button>
                         )}
                       </div>
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8, marginTop: 12, fontSize: 12 }}>
-                      <div><strong>Color:</strong> {assignmentVehicle.color || '—'}</div>
-                      <div><strong>Type:</strong> {assignmentVehicle.vehicleType || '—'}</div>
-                      <div><strong>Service:</strong> {(assignmentVehicle.serviceType || 'both').replace('_', '-')}</div>
-                      <div><strong>Capacity:</strong> {assignmentVehicle.capacity || '—'} seats</div>
-                      <div><strong>Registration expires:</strong> {assignmentRegistrationExpiry.label}</div>
-                      <div><strong>Insurance expires:</strong> {assignmentInsuranceExpiry.label}</div>
-                      <div><strong>Request submitted:</strong> {assignment.createdAt ? new Date(assignment.createdAt).toLocaleString() : '—'}</div>
-                      {assignment.ownerVerifiedAt && <div><strong>Owner verified:</strong> {new Date(assignment.ownerVerifiedAt).toLocaleString()}</div>}
-                      {assignment.ownerVerifiedBy && <div><strong>Owner reviewed by:</strong> {assignment.ownerVerifiedBy.firstName} {assignment.ownerVerifiedBy.lastName}</div>}
-                      {assignment.reviewedAt && <div><strong>Admin reviewed:</strong> {new Date(assignment.reviewedAt).toLocaleString()}</div>}
-                      {assignment.reviewedBy && <div><strong>Reviewed by:</strong> {assignment.reviewedBy.firstName} {assignment.reviewedBy.lastName}</div>}
-                      {assignment.assignedAt && <div><strong>Assigned:</strong> {new Date(assignment.assignedAt).toLocaleString()}</div>}
+
+                    <div className="dm-assignment-meta-grid">
+                      <div className="dm-meta-chip"><span>Color</span><strong>{assignmentVehicle.color || '—'}</strong></div>
+                      <div className="dm-meta-chip"><span>Type</span><strong>{assignmentVehicle.vehicleType || '—'}</strong></div>
+                      <div className="dm-meta-chip"><span>Service</span><strong>{(assignmentVehicle.serviceType || 'both').replace('_', '-')}</strong></div>
+                      <div className="dm-meta-chip"><span>Capacity</span><strong>{assignmentVehicle.capacity || '—'} seats</strong></div>
+                      <div className="dm-meta-chip"><span>Reg. Expires</span><strong>{assignmentRegistrationExpiry.label}</strong></div>
+                      <div className="dm-meta-chip"><span>Ins. Expires</span><strong>{assignmentInsuranceExpiry.label}</strong></div>
+                      <div className="dm-meta-chip"><span>Submitted</span><strong>{assignment.createdAt ? new Date(assignment.createdAt).toLocaleString() : '—'}</strong></div>
+                      {assignment.ownerVerifiedAt && <div className="dm-meta-chip"><span>Owner Verified</span><strong>{new Date(assignment.ownerVerifiedAt).toLocaleString()}</strong></div>}
+                      {assignment.ownerVerifiedBy && <div className="dm-meta-chip"><span>Owner Reviewer</span><strong>{assignment.ownerVerifiedBy.firstName} {assignment.ownerVerifiedBy.lastName}</strong></div>}
+                      {assignment.reviewedAt && <div className="dm-meta-chip"><span>Admin Reviewed</span><strong>{new Date(assignment.reviewedAt).toLocaleString()}</strong></div>}
+                      {assignment.reviewedBy && <div className="dm-meta-chip"><span>Reviewer</span><strong>{assignment.reviewedBy.firstName} {assignment.reviewedBy.lastName}</strong></div>}
+                      {assignment.assignedAt && <div className="dm-meta-chip"><span>Assigned</span><strong>{new Date(assignment.assignedAt).toLocaleString()}</strong></div>}
                     </div>
-                    {assignmentExpiryIssue && (
-                      <div style={{ marginTop: 8, color: '#b91c1c', fontSize: 12, fontWeight: 700 }}>
-                        {assignmentExpiryIssue}
-                      </div>
-                    )}
-                    {assignmentMissingVehicleDocuments && (
-                      <div style={{ marginTop: 8, color: '#b91c1c', fontSize: 12, fontWeight: 700 }}>
-                        Vehicle photo, registration (Libre), and insurance documents are required before reassignment.
-                      </div>
-                    )}
-                    {assignmentMissingOwnerDocuments && (
-                      <div style={{ marginTop: 8, color: '#b91c1c', fontSize: 12, fontWeight: 700 }}>
-                        Owner ID, registration (Libre), and signed authorization are required before owner review.
-                      </div>
-                    )}
+
                     {ownerFields && (
-                      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 10, fontSize: 12 }}>
-                        <span><strong>Owner phone:</strong> {assignment.ownerPhoneNumber || '—'}</span>
+                      <div className="dm-assignment-owner-box">
+                        {assignment.ownerFullName && <span><strong>Owner:</strong> {assignment.ownerFullName}</span>}
+                        <span><strong>Phone:</strong> {assignment.ownerPhoneNumber || '—'}</span>
                         <span>
-                          <strong>Owner Fayda ID:</strong> {revealedOwnerIds[assignmentOwnerKey] ? assignment.ownerNationalId || '—' : maskFaydaId(assignment.ownerNationalId)}
+                          <strong>Fayda ID:</strong> {revealedOwnerIds[assignmentOwnerKey] ? assignment.ownerNationalId || '—' : maskFaydaId(assignment.ownerNationalId)}
                           {assignment.ownerNationalId && (
                             <button
                               type="button"
+                              className="dm-inline-reveal"
                               onClick={() => setRevealedOwnerIds((current) => ({ ...current, [assignmentOwnerKey]: !current[assignmentOwnerKey] }))}
-                              style={{ marginLeft: 6, border: 0, background: 'transparent', color: '#2563eb', cursor: 'pointer' }}
                             >
                               {revealedOwnerIds[assignmentOwnerKey] ? 'Hide' : 'Reveal'}
                             </button>
                           )}
                         </span>
-                        {assignment.ownerFullName && <span><strong>Owner name:</strong> {assignment.ownerFullName}</span>}
-                        {assignment.ownerNationalIdPhoto && <a href={assignment.ownerNationalIdPhoto} target="_blank" rel="noopener noreferrer">View owner ID</a>}
-                        {assignment.authorizationLetterPhoto && <a href={assignment.authorizationLetterPhoto} target="_blank" rel="noopener noreferrer">View authorization</a>}
+                        {assignment.ownerNationalIdPhoto && <a href={assignment.ownerNationalIdPhoto} target="_blank" rel="noopener noreferrer" className="dm-doc-chip is-ok">View Owner ID</a>}
+                        {assignment.authorizationLetterPhoto && <a href={assignment.authorizationLetterPhoto} target="_blank" rel="noopener noreferrer" className="dm-doc-chip is-ok">View Authorization</a>}
                       </div>
                     )}
-                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 10, fontSize: 12 }}>
+
+                    <div className="dm-assignment-docs">
                       {[
                         ['Vehicle Photo', assignmentVehicle.vehiclePhoto],
                         ['Registration / Libre', assignmentRegistrationPhoto],
                         ['Insurance', assignmentVehicle.insurancePhoto]
                       ].map(([label, url]) => (
                         url
-                          ? <a key={label} href={url} target="_blank" rel="noopener noreferrer">{`View ${label}`}</a>
-                          : <span key={label} style={{ color: '#b91c1c' }}>{label}: Missing</span>
+                          ? <a key={label} href={url} target="_blank" rel="noopener noreferrer" className="dm-doc-chip is-ok">{`View ${label}`}</a>
+                          : <span key={label} className="dm-doc-chip is-missing">{label}: Missing</span>
                       ))}
                     </div>
+
+                    {assignmentExpiryIssue && (
+                      <div className="dm-approval-issue"><FaExclamationTriangle /> {assignmentExpiryIssue}</div>
+                    )}
+                    {assignmentMissingVehicleDocuments && (
+                      <div className="dm-approval-issue"><FaExclamationTriangle /> Vehicle photo, registration (Libre), and insurance documents are required before reassignment.</div>
+                    )}
+                    {assignmentMissingOwnerDocuments && (
+                      <div className="dm-approval-issue"><FaExclamationTriangle /> Owner ID, registration (Libre), and signed authorization are required before owner review.</div>
+                    )}
                     {assignment.rejectionReason && (
-                      <div style={{ marginTop: 8, color: '#b91c1c', fontSize: 12 }}>
-                        Rejected: {assignment.rejectionReason}
-                      </div>
+                      <div className="dm-approval-issue"><FaTimesCircle /> Rejected: {assignment.rejectionReason}</div>
                     )}
                   </div>
                 );
