@@ -13,6 +13,26 @@ class ErrorBoundary extends React.Component {
   componentDidCatch(error, errorInfo) {
     this.setState({ errorInfo });
 
+    const isChunkError = error?.name === 'ChunkLoadError'
+      || /Loading chunk .* failed/i.test(error?.message || '')
+      || (/chunk/i.test(error?.message || '') && /\.js/.test(error?.message || ''));
+
+    if (isChunkError) {
+      const lastChunkReload = Number(sessionStorage.getItem('dirsChunkReloadedAt')) || 0;
+      if (Date.now() - lastChunkReload > 60000) {
+        sessionStorage.setItem('dirsChunkReloadedAt', String(Date.now()));
+        const clearCaches = window.caches?.keys().then((names) =>
+          Promise.all(names.filter((n) => n.startsWith('dirs-static-')).map((n) => window.caches.delete(n)))
+        ) || Promise.resolve();
+        clearCaches.finally(() => {
+          const freshUrl = new URL(window.location.href);
+          freshUrl.searchParams.set('__reload', String(Date.now()));
+          window.location.replace(freshUrl.toString());
+        });
+        return;
+      }
+    }
+
     const sensitivePatterns = /mongodb|mongoose|ENOTFOUND|ECONNREFUSED|getaddrinfo|password|token|jwt|tls|certificate|uri|connection string/i;
     const safeMessage = sensitivePatterns.test(error.message)
       ? 'A service error occurred'
