@@ -719,8 +719,8 @@ const AdminDashboard = () => {
               style={{ height: '100%', width: '100%' }}
             >
               <TileLayer
-                attribution='&copy; OpenStreetMap &copy; CARTO'
-                url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
+                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
               />
               <FitLiveBounds points={liveMapPoints} />
 
