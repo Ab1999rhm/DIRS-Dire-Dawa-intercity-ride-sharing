@@ -372,10 +372,10 @@ const AdminTariffs = () => {
       <div className="admin-logo-bar">
         <img src="/logo.svg?v=2" alt="DIRS" className="admin-logo" />
       </div>
-      <div className="admin-header admin-animate-in">
+      <div className="admin-header admin-animate-in tariffs-header">
         <h1>{t('admin.tariffTitle') || '💰 Tariff & Dynamic Pricing Manager'}</h1>
-        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-          <label style={{ fontSize: 12, fontWeight: 600 }}>
+        <div className="tariffs-header-controls">
+          <label className="tariffs-control-field">
             Service zone
             <select
               value={zoneId}
@@ -384,40 +384,36 @@ const AdminTariffs = () => {
                 setRouteConfigId(null);
                 setRouteDraft(createRouteTariffDraft());
               }}
-              style={{ display: 'block', minWidth: 150, padding: 8, borderRadius: 6, border: '1px solid var(--border-light)' }}
             >
               <option value="">Select a zone</option>
               {zones.map((zone) => <option key={zone._id} value={zone._id}>{zone.name}</option>)}
             </select>
           </label>
-          <label style={{ fontSize: 12, fontWeight: 600 }}>
+          <label className="tariffs-control-field">
             Ride type
             <select
               value={rideType}
               onChange={(event) => setRideType(event.target.value)}
-              style={{ display: 'block', minWidth: 140, padding: 8, borderRadius: 6, border: '1px solid var(--border-light)' }}
             >
               <option value="intra_city">Intra-city</option>
               <option value="intercity">Intercity</option>
             </select>
           </label>
-          <a href="/admin/configuration" className="btn btn-ghost" style={{ alignSelf: 'flex-end' }}>
+          <a href="/admin/configuration" className="btn btn-ghost tariffs-action-btn">
             Manage service zones
           </a>
           <button
             type="button"
-            className="btn btn-ghost"
+            className="btn btn-ghost tariffs-action-btn"
             onClick={handleReset}
-            style={{ display: 'flex', alignItems: 'center', gap: 6 }}
           >
             <FaUndo /> {t('admin.resetDefaults') || 'Reset Defaults'}
           </button>
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn btn-primary tariffs-action-btn"
             onClick={handleSave}
             disabled={saving}
-            style={{ display: 'flex', alignItems: 'center', gap: 6 }}
           >
             <FaSave /> {saving ? (t('admin.saving') || 'Saving...') : (t('admin.saveAllTariffs') || 'Save All Tariffs')}
           </button>

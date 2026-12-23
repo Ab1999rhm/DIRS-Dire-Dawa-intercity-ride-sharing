@@ -233,18 +233,18 @@ const AdminPlaces = () => {
             </button>
           ))}
         </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <form onSubmit={handleSearch} style={{ display: 'flex', gap: 6 }}>
+        <div className="places-toolbar-controls">
+          <form onSubmit={handleSearch} className="places-search-form">
             <input
               type="text"
               placeholder="Search places..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              style={{ padding: '8px 12px', border: '1.5px solid var(--border-light)', borderRadius: 8, fontSize: 13 }}
+              className="places-search-input"
             />
             <button type="submit" className="admin-btn admin-btn-sm"><FaSearch /></button>
           </form>
-          <button className="admin-btn admin-btn-primary" onClick={openAdd}>
+          <button className="admin-btn admin-btn-primary places-add-btn" onClick={openAdd}>
             <FaPlus /> Add Place
           </button>
         </div>
