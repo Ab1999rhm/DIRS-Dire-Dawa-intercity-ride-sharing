@@ -347,18 +347,43 @@
 }
 
 .public-page.pub-glass-theme .hero-qr-card {
-  background: rgba(255, 255, 255, 0.90);
+  background: rgba(255, 255, 255, 0.94) !important;
   backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.98) !important;
   border-radius: 20px;
   box-shadow: 0 20px 44px -14px rgba(0, 0, 0, 0.35);
+  color: #0f172a !important;
   animation: pubCardFloat 4.5s ease-in-out infinite;
 }
 
+.public-page.pub-glass-theme .hero-qr-card h3 {
+  color: #0f172a !important;
+}
+
+.public-page.pub-glass-theme .hero-qr-card p {
+  color: #475569 !important;
+}
+
+.public-page.pub-glass-theme .hero-qr-tag {
+  color: #2563eb !important;
+}
+
 [data-theme="dark"] .public-page.pub-glass-theme .hero-qr-card {
-  background: rgba(15, 23, 42, 0.84);
-  border-color: rgba(52, 211, 153, 0.35);
-  color: #f1f5f9;
+  background: rgba(15, 23, 42, 0.86) !important;
+  border-color: rgba(52, 211, 153, 0.35) !important;
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .public-page.pub-glass-theme .hero-qr-card h3 {
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .public-page.pub-glass-theme .hero-qr-card p {
+  color: #cbd5e1 !important;
+}
+
+[data-theme="dark"] .public-page.pub-glass-theme .hero-qr-tag {
+  color: #34d399 !important;
 }
 
 /* Real Fleet Photo Strip inside Hero */
@@ -558,24 +583,32 @@
   }
   .public-page.pub-glass-theme .public-hero {
     min-height: auto;
-    padding: 84px 14px 36px !important;
+    padding: 82px 14px 32px !important;
+  }
+  .public-page.pub-glass-theme .public-hero-content {
+    padding: 0 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    overflow: visible !important;
   }
   .public-page.pub-glass-theme .public-hero h1 {
-    font-size: clamp(24px, 7vw, 34px) !important;
-    line-height: 1.18 !important;
+    font-size: clamp(21px, 6vw, 30px) !important;
+    line-height: 1.24 !important;
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: unset !important;
+    word-break: break-word !important;
+    max-width: 100% !important;
+  }
+  .public-page.pub-glass-theme .public-gradient-text {
+    display: inline;
+    white-space: normal !important;
   }
   .public-page.pub-glass-theme .public-hero-desc {
-    font-size: 14px !important;
+    font-size: 13.5px !important;
   }
   .public-page.pub-glass-theme .public-hero-btns {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    width: 100%;
-  }
-  .public-page.pub-glass-theme .public-hero-btns a {
-    flex: 1 1 140px;
-    justify-content: center;
+    display: none !important;
   }
   .public-page.pub-glass-theme .pub-live-route-bar {
     width: 100%;
@@ -604,14 +637,30 @@
     box-sizing: border-box;
   }
   .public-page.pub-glass-theme .hero-vehicles {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 10px !important;
-    margin-top: 20px !important;
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    gap: 12px !important;
+    margin-top: 18px !important;
+    padding-bottom: 6px;
+    scrollbar-width: none;
+  }
+  .public-page.pub-glass-theme .hero-vehicles::-webkit-scrollbar {
+    display: none;
+  }
+  .public-page.pub-glass-theme .hero-vehicle {
+    flex: 0 0 215px !important;
+    height: 136px !important;
+    scroll-snap-align: start;
   }
   .public-page.pub-glass-theme .hero-vehicle img {
-    height: 112px;
-    width: 100%;
-    object-fit: cover;
+    height: 100% !important;
+    width: 100% !important;
+    object-fit: cover !important;
+    display: block;
   }
   .public-page.pub-glass-theme .public-features-scroll,
   .public-page.pub-glass-theme .public-vehicles-scroll {
@@ -623,7 +672,8 @@
   .public-page.pub-glass-theme .lang-dropdown-trigger span {
     display: none;
   }
-  .public-page.pub-glass-theme .hero-vehicles {
-    grid-template-columns: 1fr !important;
+  .public-page.pub-glass-theme .hero-vehicle {
+    flex: 0 0 200px !important;
+    height: 128px !important;
   }
 }
