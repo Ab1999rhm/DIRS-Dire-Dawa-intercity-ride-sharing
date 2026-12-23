@@ -858,7 +858,7 @@ const DriverManagement = () => {
             >
               {stat.icon}
             </div>
-            <div>
+            <div style={{ minWidth: 0, flex: 1 }}>
               <div className="admin-stat-value" style={{ color: stat.color }}>{stat.value}</div>
               <div className="admin-stat-label">{stat.label}</div>
             </div>
@@ -978,40 +978,47 @@ const DriverManagement = () => {
               {message}
             </div>
           ))}
-          <div className="admin-section-title" style={{ color: '#f59e0b', display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div className="admin-section-title dm-approvals-heading">
             <FaFileAlt /> Driver Identity Approvals
-            <span style={{ background: '#fef3c7', color: '#d97706', fontSize: 11, fontWeight: 700, padding: '2px 10px', borderRadius: 12 }}>
+            <span className="dm-approvals-count-pill">
               {pendingApprovalDrivers.length}
             </span>
           </div>
-          <div className="admin-activity-list">
-            {pendingApprovalDrivers.map((driver) => {
+          <div className="admin-activity-list dm-approvals-list">
+            {pendingApprovalDrivers.map((driver, idx) => {
               const approvalIssue = getDriverApprovalIssue(driver);
               return (
-              <div key={driver._id} style={{ background: '#fffbeb', borderLeft: '4px solid #f59e0b', borderRadius: 12, padding: 16, marginBottom: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-                  <div style={{ width: 40, height: 40, borderRadius: '50%', background: '#f59e0b15', color: '#f59e0b', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <div
+                key={driver._id}
+                className="dm-approval-card"
+                style={{ animationDelay: `${Math.min(idx * 0.06, 0.36)}s` }}
+              >
+                <div className="dm-approval-header">
+                  <div className="dm-approval-avatar">
                     <FaIdCard />
                   </div>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontWeight: 700, fontSize: 14 }}>{driver.user?.firstName || driver.firstName} {driver.user?.lastName || driver.lastName}</div>
-                    <div style={{ fontSize: 12, color: '#6b7280' }}>{driver.user?.phoneNumber || driver.phoneNumber}</div>
+                  <div className="dm-approval-identity">
+                    <div className="dm-approval-name">{driver.user?.firstName || driver.firstName} {driver.user?.lastName || driver.lastName}</div>
+                    <div className="dm-approval-phone">{driver.user?.phoneNumber || driver.phoneNumber}</div>
                   </div>
-                  <div style={{ display: 'flex', gap: 6 }} onClick={e => e.stopPropagation()}>
+                  <div className="dm-approval-actions" onClick={e => e.stopPropagation()}>
                     <button
                       onClick={() => handleApprove(driver._id)}
                       disabled={Boolean(approvalIssue)}
                       title={approvalIssue || 'Approve driver'}
-                      style={{ padding: '8px 14px', fontSize: 12, borderRadius: 8, border: 'none', cursor: approvalIssue ? 'not-allowed' : 'pointer', opacity: approvalIssue ? 0.55 : 1, display: 'inline-flex', alignItems: 'center', gap: 4, background: '#10b981', color: 'white', fontWeight: 600 }}
+                      className="dm-approval-btn dm-approval-btn-approve"
                     >
                       <FaCheckCircle /> Approve
                     </button>
-                    <button onClick={() => handleReject(driver._id, 'Documents not verified')} style={{ padding: '8px 14px', fontSize: 12, borderRadius: 8, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, background: '#ef4444', color: 'white', fontWeight: 600 }}>
+                    <button
+                      onClick={() => handleReject(driver._id, 'Documents not verified')}
+                      className="dm-approval-btn dm-approval-btn-reject"
+                    >
                       <FaTimesCircle /> Reject
                     </button>
                   </div>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: 10 }}>
+                <div className="dm-docs-grid">
                   {[
                     { label: 'Driving License', url: driver.licensePhoto },
                     { label: 'National ID', url: driver.nationalIdPhoto },
@@ -1021,33 +1028,38 @@ const DriverManagement = () => {
                     { label: 'Insurance', url: driver.documents?.insurancePhoto?.data },
                     { label: 'Police Clearance', url: driver.documents?.policeClearancePhoto?.data },
                   ].map(doc => (
-                    <div key={doc.label} style={{ borderRadius: 10, overflow: 'hidden', border: doc.url ? '2px solid #10b981' : '2px dashed #d1d5db', background: doc.url ? '#f0fdf4' : '#f9fafb', textAlign: 'center' }}>
+                    <div
+                      key={doc.label}
+                      className={`dm-doc-tile ${doc.url ? 'dm-doc-uploaded' : 'dm-doc-missing'}`}
+                    >
                       {doc.url ? (
-                        <a href={doc.url} target="_blank" rel="noopener noreferrer" style={{ display: 'block', textDecoration: 'none' }}>
-                          <img src={doc.url} alt={doc.label} style={{ width: '100%', height: 100, objectFit: 'cover', display: 'block' }} />
-                          <div style={{ fontSize: 10, fontWeight: 600, padding: '6px 4px', color: '#15803d' }}>{doc.label}</div>
+                        <a href={doc.url} target="_blank" rel="noopener noreferrer" className="dm-doc-link">
+                          <div className="dm-doc-img-wrap">
+                            <img src={doc.url} alt={doc.label} className="dm-doc-img" />
+                          </div>
+                          <div className="dm-doc-label">{doc.label}</div>
                         </a>
                       ) : (
-                        <div style={{ padding: '20px 8px', color: '#9ca3af' }}>
-                          <FaFileImage style={{ fontSize: 20, marginBottom: 4, opacity: 0.4 }} />
-                          <div style={{ fontSize: 10, fontWeight: 600 }}>{doc.label}</div>
-                          <div style={{ fontSize: 9, color: '#b45309', marginTop: 2 }}>Not uploaded</div>
+                        <div className="dm-doc-empty">
+                          <FaFileImage className="dm-doc-empty-icon" />
+                          <div className="dm-doc-label">{doc.label}</div>
+                          <div className="dm-doc-missing-tag">Not uploaded</div>
                         </div>
                       )}
                     </div>
                   ))}
                 </div>
                 {approvalIssue && (
-                  <div style={{ marginTop: 10, fontSize: 12, fontWeight: 600, color: '#b91c1c' }}>
-                    Approval blocked: {approvalIssue}
+                  <div className="dm-approval-issue">
+                    <FaExclamationTriangle /> Approval blocked: {approvalIssue}
                   </div>
                 )}
               </div>
               );
             })}
             {pendingApprovalDrivers.length === 0 && (
-              <div style={{ padding: '40px 20px', textAlign: 'center', color: '#6b7280' }}>
-                <FaCheckCircle style={{ fontSize: 40, color: '#10b981', marginBottom: 12 }} />
+              <div className="dm-approvals-empty">
+                <FaCheckCircle className="dm-approvals-empty-icon" />
                 <p>All driver verifications are complete</p>
               </div>
             )}

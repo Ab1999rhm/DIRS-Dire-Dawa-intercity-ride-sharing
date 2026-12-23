@@ -117,6 +117,10 @@
 .admin-shell-layout .admin-stats-grid .admin-stat-card {
   position: relative;
   overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
   padding: 16px 18px !important;
   border-radius: 18px !important;
   background: rgba(255, 255, 255, 0.80) !important;
@@ -125,6 +129,284 @@
   transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
               box-shadow 0.28s ease,
               border-color 0.28s ease !important;
+}
+
+.admin-shell-layout .admin-stats-grid .admin-stat-card .admin-stat-value {
+  font-size: clamp(15px, 1.35vw, 21px) !important;
+  font-weight: 800 !important;
+  line-height: 1.15 !important;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.admin-shell-layout .admin-stats-grid .admin-stat-card .admin-stat-label {
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.admin-shell-layout .admin-stats-grid .admin-stat-card .admin-stat-icon {
+  flex-shrink: 0;
+}
+
+/* ===== DRIVER MANAGEMENT: APPROVALS TAB GLASS & ANIMATIONS ===== */
+.admin-shell-layout .dm-approvals-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #b45309 !important;
+  font-size: 14px !important;
+  font-weight: 800 !important;
+  margin: 10px 0 12px !important;
+}
+
+.admin-shell-layout .dm-approvals-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.30);
+}
+
+.admin-shell-layout .dm-approvals-list {
+  display: flex !important;
+  flex-direction: column;
+  gap: 14px;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+
+.admin-shell-layout .dm-approval-card {
+  position: relative;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.94);
+  border-left: 4px solid #f59e0b;
+  border-radius: 20px;
+  padding: 18px 20px;
+  box-shadow: 0 14px 34px -16px rgba(15, 23, 42, 0.14), inset 0 1px 0 #ffffff;
+  animation: apgRiseIn 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.28s ease,
+              border-color 0.28s ease;
+}
+
+.admin-shell-layout .dm-approval-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 22px 44px -16px rgba(245, 158, 11, 0.22), inset 0 1px 0 #ffffff;
+  border-color: rgba(245, 158, 11, 0.38);
+}
+
+.admin-shell-layout .dm-approval-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.admin-shell-layout .dm-approval-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.18), rgba(217, 119, 6, 0.10));
+  color: #d97706;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  flex-shrink: 0;
+  transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.admin-shell-layout .dm-approval-card:hover .dm-approval-avatar {
+  transform: scale(1.08) rotate(-4deg);
+}
+
+.admin-shell-layout .dm-approval-identity {
+  flex: 1;
+  min-width: 160px;
+}
+
+.admin-shell-layout .dm-approval-name {
+  font-size: 15px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.admin-shell-layout .dm-approval-phone {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.admin-shell-layout .dm-approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-shell-layout .dm-approval-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 15px;
+  border-radius: 11px;
+  border: none;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffffff;
+  cursor: pointer;
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1),
+              box-shadow 0.2s ease,
+              opacity 0.2s ease;
+}
+
+.admin-shell-layout .dm-approval-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.admin-shell-layout .dm-approval-btn:not(:disabled):hover {
+  transform: translateY(-2px);
+}
+
+.admin-shell-layout .dm-approval-btn-approve {
+  background: linear-gradient(135deg, #10b981, #059669);
+  box-shadow: 0 6px 14px -6px rgba(16, 185, 129, 0.45);
+}
+
+.admin-shell-layout .dm-approval-btn-reject {
+  background: linear-gradient(135deg, #ef4444, #dc2626);
+  box-shadow: 0 6px 14px -6px rgba(239, 68, 68, 0.42);
+}
+
+.admin-shell-layout .dm-docs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 10px;
+}
+
+.admin-shell-layout .dm-doc-tile {
+  border-radius: 13px;
+  overflow: hidden;
+  text-align: center;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease;
+}
+
+.admin-shell-layout .dm-doc-uploaded {
+  border: 1.5px solid rgba(16, 185, 129, 0.55);
+  background: rgba(240, 253, 244, 0.85);
+}
+
+.admin-shell-layout .dm-doc-uploaded:hover {
+  transform: translateY(-3px) scale(1.02);
+  box-shadow: 0 10px 22px -10px rgba(16, 185, 129, 0.35);
+}
+
+.admin-shell-layout .dm-doc-missing {
+  border: 1.5px dashed rgba(148, 163, 184, 0.45);
+  background: rgba(248, 250, 252, 0.72);
+}
+
+.admin-shell-layout .dm-doc-link {
+  display: block;
+  text-decoration: none;
+}
+
+.admin-shell-layout .dm-doc-img-wrap {
+  overflow: hidden;
+  height: 98px;
+}
+
+.admin-shell-layout .dm-doc-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.admin-shell-layout .dm-doc-uploaded:hover .dm-doc-img {
+  transform: scale(1.08);
+}
+
+.admin-shell-layout .dm-doc-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 6px 5px;
+  color: #15803d;
+}
+
+.admin-shell-layout .dm-doc-empty {
+  padding: 20px 8px;
+  color: #94a3b8;
+}
+
+.admin-shell-layout .dm-doc-empty .dm-doc-label {
+  color: #475569;
+  padding: 3px 0 0;
+}
+
+.admin-shell-layout .dm-doc-empty-icon {
+  font-size: 20px;
+  margin-bottom: 4px;
+  opacity: 0.45;
+}
+
+.admin-shell-layout .dm-doc-missing-tag {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #b45309;
+  margin-top: 2px;
+}
+
+.admin-shell-layout .dm-approval-issue {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: rgba(239, 68, 68, 0.10);
+  border: 1px solid rgba(239, 68, 68, 0.24);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #b91c1c;
+}
+
+.admin-shell-layout .dm-approvals-empty {
+  padding: 46px 20px;
+  text-align: center;
+  color: #64748b;
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(20px);
+  border: 1px dashed rgba(16, 185, 129, 0.35);
+  border-radius: 20px;
+  animation: apgRiseIn 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.admin-shell-layout .dm-approvals-empty-icon {
+  font-size: 42px;
+  color: #10b981;
+  margin-bottom: 10px;
 }
 
 .admin-shell-layout .admin-stats-grid .admin-stat-card::before {
