@@ -439,6 +439,22 @@ const AdminDashboard = () => {
         </form>
 
         <div className="ag-topbar-right admin-header-actions">
+          <div className="ag-inline-health" title="Live System Status">
+            {[
+              { label: 'API', key: 'api' },
+              { label: 'DB', key: 'db' },
+              { label: 'WS', key: 'socket' },
+            ].map(item => {
+              const status = systemHealth[item.key] || 'operational';
+              const meta = getHealthMeta(status);
+              return (
+                <span key={item.key} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <i className="ag-inline-health-dot" style={{ background: meta.color }} />
+                  {item.label}
+                </span>
+              );
+            })}
+          </div>
           <span className="ag-clock">
             {nowTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
           </span>
@@ -567,7 +583,7 @@ const AdminDashboard = () => {
       <section className="ag-kpi-strip" aria-label="Live KPIs">
         <div
           className="ag-glass ag-glass-interactive ag-kpi-card"
-          style={{ '--kpi-accent': '#34d399' }}
+          style={{ '--kpi-accent': '#14b8a6' }}
           onClick={() => navigate('/admin/trip-management')}
         >
           <div className="ag-kpi-head">
@@ -578,13 +594,13 @@ const AdminDashboard = () => {
               <div className="ag-kpi-value">{(stats?.activeTrips || 0).toLocaleString()}</div>
               <div className="ag-kpi-sub">{stats?.completedToday || 0} completed today</div>
             </div>
-            <Sparkline id="trips" color="#34d399" points={[8, 12, 10, 17, 15, 22, 19]} />
+            <Sparkline id="trips" color="#14b8a6" points={[8, 12, 10, 17, 15, 22, 19]} />
           </div>
         </div>
 
         <div
           className="ag-glass ag-glass-interactive ag-kpi-card"
-          style={{ '--kpi-accent': '#34d399' }}
+          style={{ '--kpi-accent': '#0ea5e9' }}
           onClick={() => navigate('/admin/driver-management')}
         >
           <div className="ag-kpi-head">
@@ -595,13 +611,13 @@ const AdminDashboard = () => {
               <div className="ag-kpi-value">{(stats?.onlineDrivers || 0).toLocaleString()}</div>
               <div className="ag-kpi-sub">{stats?.onTripDrivers || 0} on trip now</div>
             </div>
-            <Sparkline id="drivers" color="#34d399" points={[16, 20, 18, 25, 28, 26, 34]} />
+            <Sparkline id="drivers" color="#0ea5e9" points={[16, 20, 18, 25, 28, 26, 34]} />
           </div>
         </div>
 
         <div
           className="ag-glass ag-glass-interactive ag-kpi-card featured"
-          style={{ '--kpi-accent': '#d4af6a' }}
+          style={{ '--kpi-accent': '#2563eb' }}
           onClick={() => navigate('/admin/analytics')}
         >
           <div className="ag-kpi-head">
@@ -612,13 +628,13 @@ const AdminDashboard = () => {
               <div className="ag-kpi-value">ETB {(stats?.todayRevenue || 0).toLocaleString()}</div>
               <div className="ag-kpi-sub">Comm: ETB {(stats?.commissionToday || 0).toLocaleString()}</div>
             </div>
-            <Sparkline id="rev" color="#e0bf7e" points={[10, 15, 20, 18, 26, 30, 36]} />
+            <Sparkline id="rev" color="#2563eb" points={[10, 15, 20, 18, 26, 30, 36]} />
           </div>
         </div>
 
         <div
           className="ag-glass ag-glass-interactive ag-kpi-card"
-          style={{ '--kpi-accent': '#c4a265' }}
+          style={{ '--kpi-accent': '#7c3aed' }}
           onClick={() => navigate('/admin/intercity')}
         >
           <div className="ag-kpi-head">
@@ -629,13 +645,13 @@ const AdminDashboard = () => {
               <div className="ag-kpi-value">{completionRate}%</div>
               <div className="ag-kpi-sub">{stats?.pendingApprovals || 0} pending approvals</div>
             </div>
-            <RingGauge percent={completionRate} color="#c4a265" />
+            <RingGauge percent={completionRate} color="#7c3aed" />
           </div>
         </div>
 
         <div
           className="ag-glass ag-glass-interactive ag-kpi-card"
-          style={{ '--kpi-accent': activeSosCount > 0 ? '#f87171' : '#34d399' }}
+          style={{ '--kpi-accent': activeSosCount > 0 ? '#ef4444' : '#10b981' }}
           onClick={() => navigate('/admin/sos')}
         >
           <div className="ag-kpi-head">
@@ -653,9 +669,9 @@ const AdminDashboard = () => {
         </div>
       </section>
 
-      {/* ===== CENTER SPLIT GRID ===== */}
+      {/* ===== CENTER SPLIT GRID (NO FOOTER STRIP — FULL VIEWPORT HEIGHT) ===== */}
       <section className="ag-main-grid">
-        {/* Left: REAL Live Transit Map (Leaflet) */}
+        {/* Left: REAL Live Transit Map (Light CartoDB Positron Leaflet) */}
         <div className="ag-glass ag-panel">
           <div className="ag-panel-header">
             <div className="ag-panel-title">
@@ -680,14 +696,14 @@ const AdminDashboard = () => {
             >
               <TileLayer
                 attribution='&copy; OpenStreetMap &copy; CARTO'
-                url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+                url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
               />
               <FitLiveBounds points={liveMapPoints} />
 
               {onlineDrivers.map((driver, idx) => {
                 const pos = extractLatLng(driver.currentLocation);
                 if (!pos) return null;
-                const color = driver.isOnTrip ? '#e0bf7e' : '#34d399';
+                const color = driver.isOnTrip ? '#2563eb' : '#10b981';
                 return (
                   <Marker
                     key={driver._id || `drv-${idx}`}
@@ -717,11 +733,11 @@ const AdminDashboard = () => {
                     {pickup && dropoff && (
                       <Polyline
                         positions={[pickup, dropoff]}
-                        pathOptions={{ color: '#d4af6a', weight: 2.5, opacity: 0.85, dashArray: '6 6' }}
+                        pathOptions={{ color: '#2563eb', weight: 2.5, opacity: 0.8, dashArray: '6 6' }}
                       />
                     )}
                     {pickup && (
-                      <Marker position={pickup} icon={makePulseIcon('#38bdf8', 11)}>
+                      <Marker position={pickup} icon={makePulseIcon('#0ea5e9', 11)}>
                         <Popup>
                           <div style={{ fontSize: 12 }}>
                             <strong>Active Trip</strong><br />
@@ -756,15 +772,15 @@ const AdminDashboard = () => {
 
             <div className="ag-map-overlay-legend">
               <span className="ag-map-badge">
-                <i className="ag-legend-dot" style={{ background: '#34d399' }} />
+                <i className="ag-legend-dot" style={{ background: '#10b981' }} />
                 {onlineDrivers.length} Live Drivers
               </span>
               <span className="ag-map-badge">
-                <i className="ag-legend-dot" style={{ background: '#d4af6a' }} />
+                <i className="ag-legend-dot" style={{ background: '#2563eb' }} />
                 {activeTrips.length} Active Trips
               </span>
               {activeSosCount > 0 && (
-                <span className="ag-map-badge" style={{ borderColor: 'rgba(239,68,68,0.5)' }}>
+                <span className="ag-map-badge" style={{ borderColor: 'rgba(239,68,68,0.45)', color: '#dc2626' }}>
                   <i className="ag-legend-dot" style={{ background: '#ef4444' }} />
                   {activeSosCount} SOS
                 </span>
@@ -773,7 +789,7 @@ const AdminDashboard = () => {
           </div>
         </div>
 
-        {/* Right Stack: Chart + Quick SOS/Activity Monitor */}
+        {/* Right Stack: Chart + Quick SOS/Safety Monitor */}
         <div className="ag-right-stack">
           <div className="ag-glass ag-panel ag-chart-panel">
             <div className="ag-panel-header">
@@ -782,8 +798,8 @@ const AdminDashboard = () => {
                 Live Dispatch &amp; Earnings Trend
               </div>
               <div className="ag-chart-legend">
-                <span><i className="ag-legend-dot" style={{ background: '#c4a265' }} />Intercity (Gold)</span>
-                <span><i className="ag-legend-dot" style={{ background: '#34d399' }} />City (Emerald)</span>
+                <span><i className="ag-legend-dot" style={{ background: '#2563eb' }} />Intercity</span>
+                <span><i className="ag-legend-dot" style={{ background: '#14b8a6' }} />City</span>
               </div>
             </div>
 
@@ -794,12 +810,12 @@ const AdminDashboard = () => {
               <svg className="ag-chart-svg" viewBox={`0 0 ${chartSvgData.w} ${chartSvgData.h}`} preserveAspectRatio="none">
                 <defs>
                   <linearGradient id="agCityFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#34d399" stopOpacity="0.34" />
-                    <stop offset="100%" stopColor="#34d399" stopOpacity="0" />
+                    <stop offset="0%" stopColor="#14b8a6" stopOpacity="0.30" />
+                    <stop offset="100%" stopColor="#14b8a6" stopOpacity="0" />
                   </linearGradient>
                   <linearGradient id="agInterFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#c4a265" stopOpacity="0.32" />
-                    <stop offset="100%" stopColor="#c4a265" stopOpacity="0" />
+                    <stop offset="0%" stopColor="#2563eb" stopOpacity="0.28" />
+                    <stop offset="100%" stopColor="#2563eb" stopOpacity="0" />
                   </linearGradient>
                 </defs>
                 {[0.25, 0.5, 0.75].map((r) => (
@@ -815,8 +831,8 @@ const AdminDashboard = () => {
                 ))}
                 <path d={chartSvgData.cityArea} fill="url(#agCityFill)" />
                 <path d={chartSvgData.interArea} fill="url(#agInterFill)" />
-                <path d={chartSvgData.cityLine} fill="none" stroke="#34d399" strokeWidth="2.4" strokeLinecap="round" />
-                <path d={chartSvgData.interLine} fill="none" stroke="#d4af6a" strokeWidth="2.2" strokeLinecap="round" />
+                <path d={chartSvgData.cityLine} fill="none" stroke="#14b8a6" strokeWidth="2.5" strokeLinecap="round" />
+                <path d={chartSvgData.interLine} fill="none" stroke="#2563eb" strokeWidth="2.2" strokeLinecap="round" />
                 {chartSvgData.cityPts.map(([x, y], i) => (
                   <g
                     key={trendSeries.labels[i]}
@@ -825,15 +841,15 @@ const AdminDashboard = () => {
                   >
                     <rect x={x - 24} y="0" width="48" height={chartSvgData.h} fill="transparent" />
                     {hoveredIdx === i && (
-                      <line x1={x} y1="8" x2={x} y2={chartSvgData.h - 4} stroke="rgba(212,175,106,0.45)" strokeDasharray="3 3" />
+                      <line x1={x} y1="8" x2={x} y2={chartSvgData.h - 4} stroke="rgba(37,99,235,0.35)" strokeDasharray="3 3" />
                     )}
                     <circle
                       cx={x}
                       cy={y}
                       r={hoveredIdx === i ? 5 : 3}
-                      fill="#34d399"
-                      stroke="#0c1713"
-                      strokeWidth="1.6"
+                      fill="#14b8a6"
+                      stroke="#ffffff"
+                      strokeWidth="1.8"
                     />
                   </g>
                 ))}
@@ -858,7 +874,7 @@ const AdminDashboard = () => {
 
             <div className="ag-scroll-list">
               {recentSOS.length > 0 ? (
-                recentSOS.slice(0, 5).map(sos => (
+                recentSOS.slice(0, 6).map(sos => (
                   <div
                     key={sos._id}
                     className="ag-monitor-row"
@@ -883,17 +899,17 @@ const AdminDashboard = () => {
                         Resolve
                       </button>
                     ) : (
-                      <span className="ag-monitor-meta" style={{ color: '#10b981', fontWeight: 700 }}>
+                      <span className="ag-monitor-meta" style={{ color: '#059669', fontWeight: 700 }}>
                         Resolved
                       </span>
                     )}
                   </div>
                 ))
               ) : recentActivity.length > 0 ? (
-                recentActivity.slice(0, 5).map((act, i) => (
+                recentActivity.slice(0, 6).map((act, i) => (
                   <div key={i} className="ag-monitor-row">
                     <div className="ag-monitor-row-left">
-                      <span className="ag-monitor-dot" style={{ background: '#10b981' }} />
+                      <span className="ag-monitor-dot" style={{ background: '#14b8a6' }} />
                       <span className="ag-monitor-text">
                         {typeof act.description === 'string'
                           ? act.description
@@ -911,54 +927,10 @@ const AdminDashboard = () => {
                     <span className="ag-monitor-dot" style={{ background: '#10b981' }} />
                     <span className="ag-monitor-text">No active SOS incidents — all corridors monitored</span>
                   </div>
-                  <span className="ag-monitor-meta" style={{ color: '#10b981', fontWeight: 700 }}>Standby</span>
+                  <span className="ag-monitor-meta" style={{ color: '#059669', fontWeight: 700 }}>Standby</span>
                 </div>
               )}
             </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ===== BOTTOM STRIP ===== */}
-      <section className="ag-bottom-strip">
-        <div className="ag-glass ag-bottom-card">
-          <span className="ag-bottom-label">Quick Actions &amp; Queue</span>
-          <div className="ag-quick-items">
-            <button type="button" className="ag-quick-chip" onClick={() => navigate('/admin/driver-management')}>
-              <FaUserCheck /> Approvals ({stats?.pendingApprovals || 0})
-            </button>
-            <button type="button" className="ag-quick-chip" onClick={() => navigate('/admin/intercity')}>
-              <FaBus /> Intercity Ops
-            </button>
-            <button type="button" className="ag-quick-chip" onClick={() => navigate('/admin/trip-management')}>
-              <FaRoute /> Trips ({stats?.activeTrips || 0})
-            </button>
-            <button type="button" className="ag-quick-chip" onClick={() => navigate('/admin/passenger-management')}>
-              <FaUsers /> Passengers
-            </button>
-            <button type="button" className="ag-quick-chip" onClick={() => navigate('/admin/monitoring')}>
-              <FaMapMarkerAlt /> Live Map
-            </button>
-          </div>
-        </div>
-
-        <div className="ag-glass ag-bottom-card">
-          <span className="ag-bottom-label">System Health</span>
-          <div className="ag-health-pills">
-            {[
-              { label: 'API', key: 'api', icon: <FaServer size={10} /> },
-              { label: 'DB', key: 'db', icon: <FaDatabase size={10} /> },
-              { label: 'Socket', key: 'socket', icon: <FaWifi size={10} /> },
-            ].map(item => {
-              const status = systemHealth[item.key] || 'operational';
-              const meta = getHealthMeta(status);
-              return (
-                <span key={item.key} className="ag-health-pill" title={`${item.label}: ${status}`}>
-                  <span className="ag-health-dot" style={{ background: meta.color, boxShadow: `0 0 8px ${meta.color}` }} />
-                  {item.label}
-                </span>
-              );
-            })}
           </div>
         </div>
       </section>
