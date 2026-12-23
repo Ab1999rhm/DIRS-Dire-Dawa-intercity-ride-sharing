@@ -1176,11 +1176,11 @@
 @media (max-width: 767px) {
   .admin-shell-body { padding-left: 0 !important; }
   .ag-cockpit {
-    padding: 72px 12px calc(86px + env(safe-area-inset-bottom, 0px));
+    padding: 72px 12px 24px;
     gap: 10px;
   }
   .admin-shell-layout .admin-page {
-    padding: 72px 12px calc(86px + env(safe-area-inset-bottom, 0px));
+    padding: 72px 12px 28px;
   }
   .ag-topbar { flex-wrap: wrap; padding: 10px 12px; }
   .ag-search-form {

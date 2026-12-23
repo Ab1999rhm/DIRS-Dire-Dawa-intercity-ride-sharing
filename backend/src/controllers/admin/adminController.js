@@ -270,6 +270,9 @@ exports.getDashboardStats = asyncHandler(async (req, res) => {
         type: vehicle.vehicleType
       };
     }
+    if (!driver.currentLocation && driver.user?.currentLocation) {
+      driver.currentLocation = driver.user.currentLocation;
+    }
     const driverRating = ratingMap[driver.user?._id?.toString()];
     if (driverRating && driverRating.count > 0) {
       driver.rating = driverRating.total / driverRating.count;
@@ -315,6 +318,55 @@ exports.getDashboardStats = asyncHandler(async (req, res) => {
     .sort({ createdAt: -1 })
     .limit(8);
 
+  // Real hourly trends for today (last 9 hours ending at current hour)
+  const now = new Date();
+  const hoursWindow = 9;
+  const windowStart = new Date(now);
+  windowStart.setMinutes(0, 0, 0);
+  windowStart.setHours(windowStart.getHours() - (hoursWindow - 1));
+
+  const [hourlyTripsAgg, hourlyPaymentsAgg] = await Promise.all([
+    Trip.aggregate([
+      { $match: { createdAt: { $gte: windowStart } } },
+      {
+        $group: {
+          _id: {
+            hour: { $hour: '$createdAt' },
+            isIntercity: { $eq: ['$rideType', 'intercity'] }
+          },
+          count: { $sum: 1 }
+        }
+      }
+    ]),
+    Payment.aggregate([
+      { $match: { status: 'completed', createdAt: { $gte: windowStart } } },
+      {
+        $group: {
+          _id: { hour: { $hour: '$createdAt' } },
+          total: { $sum: '$amount' }
+        }
+      }
+    ])
+  ]);
+
+  const hourlyTrends = [];
+  for (let i = 0; i < hoursWindow; i++) {
+    const bucketDate = new Date(windowStart);
+    bucketDate.setHours(windowStart.getHours() + i);
+    const h = bucketDate.getHours();
+    const label = `${String(h).padStart(2, '0')}:00`;
+    const cityEntry = hourlyTripsAgg.find(x => x._id.hour === h && !x._id.isIntercity);
+    const interEntry = hourlyTripsAgg.find(x => x._id.hour === h && x._id.isIntercity);
+    const revEntry = hourlyPaymentsAgg.find(x => x._id.hour === h);
+    hourlyTrends.push({
+      hour: h,
+      label,
+      city: cityEntry?.count || 0,
+      intercity: interEntry?.count || 0,
+      revenue: revEntry?.total || 0
+    });
+  }
+
   res.json({
     stats: {
       totalUsers,
@@ -346,6 +398,7 @@ exports.getDashboardStats = asyncHandler(async (req, res) => {
     activeTrips,
     onlineDrivers,
     recentSOS,
+    hourlyTrends,
     systemHealth
   });
 });

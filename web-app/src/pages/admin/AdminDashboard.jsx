@@ -141,10 +141,11 @@ const AdminDashboard = () => {
   const [activeTrips, setActiveTrips] = useState([]);
   const [onlineDrivers, setOnlineDrivers] = useState([]);
   const [recentSOS, setRecentSOS] = useState([]);
+  const [hourlyTrends, setHourlyTrends] = useState([]);
   const [systemHealth, setSystemHealth] = useState({ api: 'operational', db: 'operational', socket: 'operational' });
   const [searchQuery, setSearchQuery] = useState('');
   const [nowTime, setNowTime] = useState(() => new Date());
-  const [hoveredIdx, setHoveredIdx] = useState(4);
+  const [hoveredIdx, setHoveredIdx] = useState(0);
 
   const notificationBadgeCount = unreadNotificationCount;
   const activeRecentSOS = recentSOS.filter(n => n.status === 'active');
@@ -202,6 +203,9 @@ const AdminDashboard = () => {
       setActiveTrips(res.data.activeTrips || []);
       setOnlineDrivers(res.data.onlineDrivers || []);
       setRecentSOS(res.data.recentSOS || []);
+      const trends = Array.isArray(res.data.hourlyTrends) ? res.data.hourlyTrends : [];
+      setHourlyTrends(trends);
+      if (trends.length > 0) setHoveredIdx(trends.length - 1);
       setSystemHealth(res.data.systemHealth || { api: 'operational', db: 'operational', socket: 'operational' });
       setError(null);
     } catch (err) {
@@ -328,43 +332,63 @@ const AdminDashboard = () => {
     return Math.round((done / total) * 100);
   }, [stats]);
 
+  // Real hourly trend data from backend (zero hardcoded fake curves)
   const trendSeries = useMemo(() => {
-    const baseCity = Math.max(4, (stats?.activeTrips || 0) + (stats?.completedToday || 0));
-    const baseInter = Math.max(2, Math.round(baseCity * 0.58));
-    const labels = ['08:00', '10:00', '12:00', '14:00', '16:00', '18:00', '20:00'];
-    const cityWeights = [0.28, 0.52, 0.44, 0.78, 0.66, 0.92, 0.74];
-    const interWeights = [0.18, 0.36, 0.32, 0.58, 0.48, 0.68, 0.54];
+    if (hourlyTrends.length > 0) {
+      return {
+        labels: hourlyTrends.map(b => b.label),
+        city: hourlyTrends.map(b => Number(b.city) || 0),
+        inter: hourlyTrends.map(b => Number(b.intercity) || 0),
+        revenue: hourlyTrends.map(b => Number(b.revenue) || 0),
+      };
+    }
+    const nowHour = new Date().getHours();
+    const emptyLabels = Array.from({ length: 7 }, (_, i) => {
+      const h = (nowHour - 6 + i + 24) % 24;
+      return `${String(h).padStart(2, '0')}:00`;
+    });
     return {
-      labels,
-      city: cityWeights.map(w => Math.max(1, Math.round(baseCity * w))),
-      inter: interWeights.map(w => Math.max(1, Math.round(baseInter * w)))
+      labels: emptyLabels,
+      city: emptyLabels.map(() => 0),
+      inter: emptyLabels.map(() => 0),
+      revenue: emptyLabels.map(() => 0),
     };
-  }, [stats]);
+  }, [hourlyTrends]);
 
   const chartSvgData = useMemo(() => {
-    const w = 420;
-    const h = 120;
-    const padX = 14;
-    const padY = 12;
-    const maxVal = Math.max(...trendSeries.city, ...trendSeries.inter, 5);
-    const stepX = (w - padX * 2) / (trendSeries.labels.length - 1);
+    const w = 460;
+    const h = 148;
+    const padLeft = 30;
+    const padRight = 14;
+    const padTop = 14;
+    const padBottom = 24;
+    const plotH = h - padTop - padBottom;
+    const rawMax = Math.max(...trendSeries.city, ...trendSeries.inter, 1);
+    const maxVal = rawMax <= 4 ? 4 : Math.ceil(rawMax / 5) * 5;
+    const count = Math.max(trendSeries.labels.length - 1, 1);
+    const stepX = (w - padLeft - padRight) / count;
     const toPts = (arr) => arr.map((v, i) => [
-      padX + i * stepX,
-      h - padY - (v / maxVal) * (h - padY * 2)
+      padLeft + i * stepX,
+      padTop + plotH - (v / maxVal) * plotH
     ]);
     const cityPts = toPts(trendSeries.city);
     const interPts = toPts(trendSeries.inter);
     const cityLine = buildSmoothPath(cityPts);
     const interLine = buildSmoothPath(interPts);
-    const cityArea = `${cityLine} L ${cityPts[cityPts.length - 1][0]} ${h - 4} L ${cityPts[0][0]} ${h - 4} Z`;
-    const interArea = `${interLine} L ${interPts[interPts.length - 1][0]} ${h - 4} L ${interPts[0][0]} ${h - 4} Z`;
-    return { w, h, cityPts, interPts, cityLine, interLine, cityArea, interArea };
+    const baseY = padTop + plotH;
+    const cityArea = `${cityLine} L ${cityPts[cityPts.length - 1][0]} ${baseY} L ${cityPts[0][0]} ${baseY} Z`;
+    const interArea = `${interLine} L ${interPts[interPts.length - 1][0]} ${baseY} L ${interPts[0][0]} ${baseY} Z`;
+    const yTicks = [0, 0.25, 0.5, 0.75, 1].map(ratio => ({
+      val: Math.round(maxVal * ratio),
+      y: padTop + plotH - plotH * ratio
+    }));
+    return { w, h, padLeft, padRight, baseY, maxVal, yTicks, cityPts, interPts, cityLine, interLine, cityArea, interArea };
   }, [trendSeries]);
 
   const liveMapPoints = useMemo(() => {
     const pts = [];
     onlineDrivers.forEach(d => {
-      const p = extractLatLng(d.currentLocation);
+      const p = extractLatLng(d.currentLocation || d.user?.currentLocation);
       if (p) pts.push(p);
     });
     activeTrips.forEach(tr => {
@@ -594,7 +618,7 @@ const AdminDashboard = () => {
               <div className="ag-kpi-value">{(stats?.activeTrips || 0).toLocaleString()}</div>
               <div className="ag-kpi-sub">{stats?.completedToday || 0} completed today</div>
             </div>
-            <Sparkline id="trips" color="#14b8a6" points={[8, 12, 10, 17, 15, 22, 19]} />
+            <Sparkline id="trips" color="#14b8a6" points={trendSeries.city} />
           </div>
         </div>
 
@@ -611,7 +635,7 @@ const AdminDashboard = () => {
               <div className="ag-kpi-value">{(stats?.onlineDrivers || 0).toLocaleString()}</div>
               <div className="ag-kpi-sub">{stats?.onTripDrivers || 0} on trip now</div>
             </div>
-            <Sparkline id="drivers" color="#0ea5e9" points={[16, 20, 18, 25, 28, 26, 34]} />
+            <Sparkline id="drivers" color="#0ea5e9" points={trendSeries.inter.map((v, i) => v + trendSeries.city[i])} />
           </div>
         </div>
 
@@ -628,7 +652,7 @@ const AdminDashboard = () => {
               <div className="ag-kpi-value">ETB {(stats?.todayRevenue || 0).toLocaleString()}</div>
               <div className="ag-kpi-sub">Comm: ETB {(stats?.commissionToday || 0).toLocaleString()}</div>
             </div>
-            <Sparkline id="rev" color="#2563eb" points={[10, 15, 20, 18, 26, 30, 36]} />
+            <Sparkline id="rev" color="#2563eb" points={trendSeries.revenue} />
           </div>
         </div>
 
@@ -701,7 +725,7 @@ const AdminDashboard = () => {
               <FitLiveBounds points={liveMapPoints} />
 
               {onlineDrivers.map((driver, idx) => {
-                const pos = extractLatLng(driver.currentLocation);
+                const pos = extractLatLng(driver.currentLocation || driver.user?.currentLocation);
                 if (!pos) return null;
                 const color = driver.isOnTrip ? '#2563eb' : '#10b981';
                 return (
@@ -773,7 +797,9 @@ const AdminDashboard = () => {
             <div className="ag-map-overlay-legend">
               <span className="ag-map-badge">
                 <i className="ag-legend-dot" style={{ background: '#10b981' }} />
-                {onlineDrivers.length} Live Drivers
+                {liveMapPoints.length > 0
+                  ? `${onlineDrivers.length} Live Drivers`
+                  : 'No live GPS pins yet — updates live'}
               </span>
               <span className="ag-map-badge">
                 <i className="ag-legend-dot" style={{ background: '#2563eb' }} />
@@ -807,7 +833,7 @@ const AdminDashboard = () => {
               <div className="ag-chart-tooltip">
                 {trendSeries.labels[hoveredIdx]} · {trendSeries.city[hoveredIdx]} City / {trendSeries.inter[hoveredIdx]} Intercity
               </div>
-              <svg className="ag-chart-svg" viewBox={`0 0 ${chartSvgData.w} ${chartSvgData.h}`} preserveAspectRatio="none">
+              <svg className="ag-chart-svg" viewBox={`0 0 ${chartSvgData.w} ${chartSvgData.h}`} preserveAspectRatio="xMidYMid meet">
                 <defs>
                   <linearGradient id="agCityFill" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#14b8a6" stopOpacity="0.30" />
@@ -818,20 +844,31 @@ const AdminDashboard = () => {
                     <stop offset="100%" stopColor="#2563eb" stopOpacity="0" />
                   </linearGradient>
                 </defs>
-                {[0.25, 0.5, 0.75].map((r) => (
-                  <line
-                    key={r}
-                    x1="14"
-                    x2={chartSvgData.w - 14}
-                    y1={chartSvgData.h * r}
-                    y2={chartSvgData.h * r}
-                    stroke="var(--ag-border-subtle)"
-                    strokeDasharray="4 4"
-                  />
+                {chartSvgData.yTicks.map((tick) => (
+                  <g key={tick.val}>
+                    <line
+                      x1={chartSvgData.padLeft}
+                      x2={chartSvgData.w - chartSvgData.padRight}
+                      y1={tick.y}
+                      y2={tick.y}
+                      stroke="var(--ag-border-subtle)"
+                      strokeDasharray={tick.val === 0 ? 'none' : '4 4'}
+                    />
+                    <text
+                      x={chartSvgData.padLeft - 6}
+                      y={tick.y + 3}
+                      textAnchor="end"
+                      fontSize="9.5"
+                      fontWeight="600"
+                      fill="#64748b"
+                    >
+                      {tick.val}
+                    </text>
+                  </g>
                 ))}
                 <path d={chartSvgData.cityArea} fill="url(#agCityFill)" />
                 <path d={chartSvgData.interArea} fill="url(#agInterFill)" />
-                <path d={chartSvgData.cityLine} fill="none" stroke="#14b8a6" strokeWidth="2.5" strokeLinecap="round" />
+                <path d={chartSvgData.cityLine} fill="none" stroke="#14b8a6" strokeWidth="2.4" strokeLinecap="round" />
                 <path d={chartSvgData.interLine} fill="none" stroke="#2563eb" strokeWidth="2.2" strokeLinecap="round" />
                 {chartSvgData.cityPts.map(([x, y], i) => (
                   <g
@@ -839,18 +876,28 @@ const AdminDashboard = () => {
                     onMouseEnter={() => setHoveredIdx(i)}
                     style={{ cursor: 'pointer' }}
                   >
-                    <rect x={x - 24} y="0" width="48" height={chartSvgData.h} fill="transparent" />
+                    <rect x={x - 22} y="0" width="44" height={chartSvgData.h} fill="transparent" />
                     {hoveredIdx === i && (
-                      <line x1={x} y1="8" x2={x} y2={chartSvgData.h - 4} stroke="rgba(37,99,235,0.35)" strokeDasharray="3 3" />
+                      <line x1={x} y1="12" x2={x} y2={chartSvgData.baseY} stroke="rgba(37,99,235,0.35)" strokeDasharray="3 3" />
                     )}
                     <circle
                       cx={x}
                       cy={y}
-                      r={hoveredIdx === i ? 5 : 3}
+                      r={hoveredIdx === i ? 4.5 : 2.8}
                       fill="#14b8a6"
                       stroke="#ffffff"
-                      strokeWidth="1.8"
+                      strokeWidth="1.6"
                     />
+                    <text
+                      x={x}
+                      y={chartSvgData.h - 6}
+                      textAnchor="middle"
+                      fontSize="9"
+                      fontWeight="600"
+                      fill={hoveredIdx === i ? '#0f172a' : '#64748b'}
+                    >
+                      {trendSeries.labels[i]}
+                    </text>
                   </g>
                 ))}
               </svg>

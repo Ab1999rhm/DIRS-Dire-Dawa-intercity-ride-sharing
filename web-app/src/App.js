@@ -16,7 +16,6 @@ const PassengerBottomNav = React.lazy(() => import('./components/layout/Passenge
 const DriverBottomNav = React.lazy(() => import('./components/layout/DriverBottomNav'));
 const Sidebar = React.lazy(() => import('./components/layout/Sidebar'));
 const AdminMobileHeader = React.lazy(() => import('./components/layout/AdminMobileHeader'));
-const AdminBottomNav = React.lazy(() => import('./components/layout/AdminBottomNav'));
 const GlobalPreferences = React.lazy(() => import('./components/layout/GlobalPreferences'));
 const PublicLanding = React.lazy(() => import('./pages/public/PublicLanding'));
 const PublicFAQ = React.lazy(() => import('./pages/public/PublicFAQ'));
@@ -224,11 +223,6 @@ const AppLayout = React.memo(({ children, bottomNav, adminNav }) => {
       {bottomNav && (
         <Suspense fallback={<LoadingSpinner />}>
           <PassengerBottomNav />
-        </Suspense>
-      )}
-      {adminNav && (
-        <Suspense fallback={null}>
-          <AdminBottomNav onMenuClick={() => setSidebarOpen(true)} />
         </Suspense>
       )}
     </div>

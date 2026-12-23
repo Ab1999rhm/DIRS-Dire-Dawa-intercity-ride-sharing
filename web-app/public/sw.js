@@ -1,4 +1,4 @@
-const STATIC_CACHE = 'dirs-static-v19';
+const STATIC_CACHE = 'dirs-static-v20';
 const API_CACHE = 'dirs-api-v11';
 const IMAGE_CACHE = 'dirs-images-v11';
 
