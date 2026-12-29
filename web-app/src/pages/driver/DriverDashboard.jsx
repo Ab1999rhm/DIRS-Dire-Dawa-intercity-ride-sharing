@@ -101,15 +101,14 @@ const SERVICES = [
   { id: 'minibus', icon: FaTruck, label: 'Minibus', color: '#ef4444' },
 ];
 
-const getGreeting = () => {
-  const h = new Date().getHours();
-  if (h < 12) return 'Good Morning';
-  if (h < 17) return 'Good Afternoon';
-  return 'Good Evening';
-};
-
 const DriverDashboard = () => {
   const { t, translateCity, translateStatus } = useLanguage();
+  const getGreetingText = () => {
+    const h = new Date().getHours();
+    if (h < 12) return t('driver.goodMorning');
+    if (h < 17) return t('driver.goodAfternoon');
+    return t('driver.goodEvening');
+  };
   const { user, setUser, emitLocationUpdate, newRideRequest, clearNewRideRequest, rideAccepted, clearRideAccepted, newPassengerJoined, setNewPassengerJoined, tripStatusUpdate, socket, chatUnread } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
@@ -769,16 +768,16 @@ const DriverDashboard = () => {
       <section className="driver-dashboard-hero">
         <div className="driver-logo-bar">
           <img src="/logo.svg?v=2" alt="DIRS - Dire Dawa Ride Sharing" className="driver-logo" />
-          <span className="driver-dashboard-brand-note">Dire Dawa Ride Sharing</span>
+          <span className="driver-dashboard-brand-note">{t('driver.brandNote')}</span>
         </div>
         <div className="driver-header-row">
           <div>
-            <span className="driver-dashboard-kicker">Driver workspace</span>
-            <h1 className="driver-greeting">{getGreeting()} {user?.firstName || 'Driver'}</h1>
+            <span className="driver-dashboard-kicker">{t('driver.workspaceKicker')}</span>
+            <h1 className="driver-greeting">{getGreetingText()} {user?.firstName || 'Driver'}</h1>
             <p className="driver-dashboard-description">
-              Manage availability, review incoming requests, and keep your route moving.
+              {t('driver.workspaceDesc')}
             </p>
-            <p className="driver-location"><FaMapMarkerAlt /> Dire Dawa, Ethiopia</p>
+            <p className="driver-location"><FaMapMarkerAlt /> {t('driver.locationLabel')}</p>
           </div>
           <button
             className="driver-bell-btn"
@@ -797,7 +796,7 @@ const DriverDashboard = () => {
           {showNotifDropdown && (
             <div className="driver-notif-dropdown" ref={notifRef}>
               <div className="driver-notif-header">
-                <span>Notifications</span>
+                <span>{t('driver.notifications')}</span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   {notifications.filter(n => !n.isRead).length > 0 && (
                     <span className="driver-notif-unread" style={{ cursor: 'pointer' }} onClick={async () => {
@@ -1291,7 +1290,7 @@ const DriverDashboard = () => {
           {rideRequests.map(ride => (
             <Card key={ride._id} className="driver-request-card" padding="md" style={{ borderLeft: '4px solid #2563eb' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#eff6ff', padding: '8px 12px', borderRadius: '8px', marginBottom: '10px' }}>
-                <span style={{ fontSize: '12px', fontWeight: 'bold', color: '#1e40af' }}>Incoming Ride Request</span>
+                <span style={{ fontSize: '12px', fontWeight: 'bold', color: '#1e40af' }}>{t('driver.incomingRequest')}</span>
                 <span style={{ fontSize: '12px', fontWeight: '800', color: '#dc2626', background: '#fee2e2', padding: '2px 8px', borderRadius: '10px' }}>
                   15s Auto-Decline
                 </span>
@@ -1319,7 +1318,7 @@ const DriverDashboard = () => {
                 <div className="route-point"><div className="route-dot dropoff" /><span>{ride.dropoff?.address || 'Dropoff'}</span></div>
               </div>
               <div className="request-actions">
-                <button className="driver-btn-decline" onClick={() => handleDeclineRide(ride._id)}><FaTimes /> Decline</button>
+                <button className="driver-btn-decline" onClick={() => handleDeclineRide(ride._id)}><FaTimes /> {t('driver.decline')}</button>
                 <button className="driver-btn-accept" onClick={() => handleAcceptRide(ride._id)}><FaCheck /> {t('driver.accept') || 'Accept (15s)'}</button>
               </div>
             </Card>
@@ -1331,15 +1330,15 @@ const DriverDashboard = () => {
         <h2 className="driver-section-title"><FaMoneyBillWave /> {t('driver.earnings') || 'Earnings'}</h2>
         <div className="driver-earnings-grid">
           <div className="driver-earnings-card">
-            <span className="earnings-period"><FaClock /> Today</span>
+            <span className="earnings-period"><FaClock /> {t('driver.today')}</span>
             <span className="earnings-value">ETB {earnings.today?.toFixed(0) || 0}</span>
           </div>
           <div className="driver-earnings-card">
-            <span className="earnings-period"><FaRoad /> Week</span>
+            <span className="earnings-period"><FaRoad /> {t('driver.week')}</span>
             <span className="earnings-value">ETB {earnings.week?.toFixed(0) || 0}</span>
           </div>
           <div className="driver-earnings-card">
-            <span className="earnings-period"><FaMoneyBillWave /> Month</span>
+            <span className="earnings-period"><FaMoneyBillWave /> {t('driver.month')}</span>
             <span className="earnings-value">ETB {earnings.month?.toFixed(0) || 0}</span>
           </div>
         </div>
