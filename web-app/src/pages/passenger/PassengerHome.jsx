@@ -1685,7 +1685,17 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
           <p>{t('passenger.chooseDriverDescription') || 'Review nearby drivers and select who you want to send this ride request to.'}</p>
         </div>
         <div className="available-driver-list">
-          {availableDrivers.map(driver => (
+          {availableDrivers.map(driver => {
+            const vType = String(driver.vehicle?.vehicleType || '').toLowerCase();
+            const fallbackPhoto = vType.includes('bajaj')
+              ? '/images/bajaj.jpg'
+              : vType.includes('minivan')
+                ? '/images/minivan.jpg'
+                : vType.includes('bus')
+                  ? '/images/bus.jpg'
+                  : '/images/sedan.jpg';
+            const carPhoto = driver.vehicle?.vehiclePhoto || fallbackPhoto;
+            return (
             <article className="available-driver-card" key={driver.driverId}>
               <div className="available-driver-heading">
                 {driver.profilePhoto ? (
@@ -1708,11 +1718,34 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
                   {driver.distanceKm} km · {driver.etaMinutes} min
                 </span>
               </div>
-              <div className="available-driver-details">
-                <span><FaCar /> {driver.vehicle?.color} {driver.vehicle?.make} {driver.vehicle?.model}</span>
-                <span>{driver.vehicle?.plateNumber}</span>
-                <span>{t('passenger.completedTripsLabel', { count: driver.completedTrips })}</span>
-                {driver.currentArea && <span><FaMapMarkerAlt /> {driver.currentArea}</span>}
+              <div className="available-driver-vehicle-panel">
+                <img
+                  className="available-driver-car-photo"
+                  src={carPhoto}
+                  alt={`${driver.vehicle?.make || ''} ${driver.vehicle?.model || 'Vehicle'}`}
+                  onError={(e) => {
+                    if (e.currentTarget.src !== window.location.origin + fallbackPhoto) {
+                      e.currentTarget.src = fallbackPhoto;
+                    }
+                  }}
+                />
+                <div className="available-driver-vehicle-info">
+                  <strong>
+                    {[driver.vehicle?.color, driver.vehicle?.make, driver.vehicle?.model].filter(Boolean).join(' ') || (driver.vehicle?.vehicleType || 'Vehicle')}
+                    {driver.vehicle?.year ? ` · ${driver.vehicle.year}` : ''}
+                  </strong>
+                  <div className="available-driver-plate-row">
+                    <span className="available-driver-plate-badge">
+                      Plate: {driver.vehicle?.plateNumber || 'Not listed'}
+                    </span>
+                    <span className="available-driver-trips-chip">
+                      {t('passenger.completedTripsLabel', { count: driver.completedTrips })}
+                    </span>
+                  </div>
+                  {driver.currentArea && (
+                    <span className="available-driver-area-chip"><FaMapMarkerAlt /> {driver.currentArea}</span>
+                  )}
+                </div>
               </div>
               {driver.recentReview?.comment && (
                 <div className="available-driver-review">
@@ -1754,7 +1787,8 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
                   : t('passenger.selectThisDriver') || 'Select this driver'}
               </button>
             </article>
-          ))}
+            );
+          })}
         </div>
         <button className="passenger-cancel-btn" onClick={handleCancelRide}>
           {t('passenger.cancelRide') || 'Cancel'}

@@ -133,7 +133,8 @@ const toPublicDriverCandidate = ({ driver, vehicle, distance, eta, currentArea }
     color: vehicle.color,
     plateNumber: vehicle.plateNumber,
     year: vehicle.year,
-    capacity: vehicle.capacity
+    capacity: vehicle.capacity,
+    vehiclePhoto: vehicle.vehiclePhoto || null
   }
 });
 
