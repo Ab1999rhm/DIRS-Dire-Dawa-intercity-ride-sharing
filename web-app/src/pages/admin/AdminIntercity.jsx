@@ -840,6 +840,25 @@ const AdminIntercity = () => {
             </div>
             <div>
               <span className="intercity-data-label">Seats · Status</span>
+              {item.status === 'in_progress' && (
+                <span style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '2px 9px',
+                  marginRight: 6,
+                  borderRadius: 999,
+                  background: '#2563eb',
+                  color: '#ffffff',
+                  fontSize: 10,
+                  fontWeight: 800,
+                  letterSpacing: '0.04em',
+                  verticalAlign: 'middle'
+                }}>
+                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#93c5fd' }} />
+                  IN PROGRESS
+                </span>
+              )}
               {item.status} · {item.seats?.filter(seat => seat.status === 'available').length}/{item.capacity} available · {item.seats?.filter(seat => ['booked', 'occupied'].includes(seat.status)).length} booked
               {['scheduled', 'boarding'].includes(item.status) && isPast && (
                 <small style={{ display: 'block', color: '#dc2626', fontWeight: 600 }}>Overdue (Never departed — Cancel &amp; refund only)</small>

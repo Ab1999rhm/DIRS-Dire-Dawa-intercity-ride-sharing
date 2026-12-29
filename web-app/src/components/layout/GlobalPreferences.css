@@ -1,6 +1,6 @@
 .global-preferences {
   position: relative;
-  z-index: 1600;
+  z-index: 3000;
   display: flex;
   justify-content: flex-end;
   align-items: center;
@@ -63,13 +63,25 @@
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  z-index: 45;
-  min-width: 190px;
+  z-index: 3100;
+  min-width: 196px;
   padding: 6px;
   border: 1px solid rgba(21, 50, 75, 0.16);
   border-radius: 14px;
   background: var(--card, #fff);
-  box-shadow: var(--shadow-lg, 0 12px 30px rgba(15, 23, 42, 0.16));
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.22);
+  animation: dirsLangMenuIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes dirsLangMenuIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .global-preferences__option {

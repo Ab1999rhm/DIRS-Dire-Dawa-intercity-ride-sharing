@@ -211,8 +211,16 @@
 }
 
 .admin-intercity-page .intercity-table .intercity-trip-row--active {
-  border-left: 4px solid #2563eb;
-  background: linear-gradient(90deg, rgba(239, 246, 255, 0.92), var(--card) 34%);
+  border: 1.5px solid rgba(37, 99, 235, 0.45);
+  border-left: 6px solid #2563eb;
+  background: linear-gradient(110deg, rgba(37, 99, 235, 0.14), rgba(14, 165, 233, 0.08) 45%, var(--card) 85%);
+  box-shadow: 0 8px 22px rgba(37, 99, 235, 0.14);
+}
+
+[data-theme="dark"] .admin-intercity-page .intercity-table .intercity-trip-row--active {
+  border-color: rgba(56, 189, 248, 0.45);
+  border-left-color: #38bdf8;
+  background: linear-gradient(110deg, rgba(37, 99, 235, 0.24), rgba(14, 165, 233, 0.12) 48%, rgba(15, 23, 42, 0.85) 88%);
 }
 
 .admin-intercity-page .intercity-table .intercity-trip-row--past {
