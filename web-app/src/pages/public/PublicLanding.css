@@ -21,45 +21,10 @@
   background: #FAF8F5;
 }
 
-/* ===== DECORATIVE CULTURAL BORDER ===== */
-.public-page::before {
-  content: '';
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  pointer-events: none;
-  z-index: 9999;
-  border: 8px solid var(--primary);
-}
-
-/* Ethiopian pattern border decoration */
-.cultural-border {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  pointer-events: none;
-  z-index: 9998;
-  border: 12px solid transparent;
-  background: repeating-linear-gradient(45deg, var(--primary) 0px, var(--primary) 12px, var(--secondary) 12px, var(--secondary) 24px);
-  opacity: 0.08;
-  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  mask-composite: exclude;
-  -webkit-mask-composite: xor;
-}
-
-/* Blinking lights decoration */
+.public-page::before,
+.cultural-border,
 .border-lights {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  pointer-events: none;
-  z-index: 9997;
+  display: none !important;
 }
 
 .border-light {

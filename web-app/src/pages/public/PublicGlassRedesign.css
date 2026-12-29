@@ -159,6 +159,7 @@
   color: #f1f5f9;
 }
 
+.public-page.pub-glass-theme::before,
 .public-page.pub-glass-theme .cultural-border,
 .public-page.pub-glass-theme .border-lights {
   display: none !important;
