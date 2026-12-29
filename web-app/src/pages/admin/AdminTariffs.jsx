@@ -161,6 +161,21 @@ const AdminTariffs = () => {
     setSurgeMultiplier(surgeConfig?.surgePricing?.multiplier || 1.5);
   }, [configs, rideType, vehicles, zoneId]);
 
+  const splitMaxIntoRates = (maxValue, distKm, durMin) => {
+    const maxNum = Number(maxValue);
+    if (!Number.isFinite(maxNum) || maxNum <= 0) return null;
+    const dist = Math.max(Number(distKm) || 0, 0);
+    const mins = Math.max(Number(durMin) || 0, 0);
+    const perKmRate = dist > 0 ? Math.round(((maxNum * 0.55) / dist) * 100) / 100 : 0;
+    const perMinuteRate = mins > 0 ? Math.round(((maxNum * 0.25) / mins) * 100) / 100 : 0;
+    const baseFare = Math.max(
+      0,
+      Math.round((maxNum - dist * perKmRate - mins * perMinuteRate) * 100) / 100
+    );
+    const minimumFare = Math.round(Math.min(maxNum, Math.max(baseFare, maxNum * 0.25)) * 100) / 100;
+    return { baseFare, perKmRate, perMinuteRate, minimumFare, maximumFare: maxNum };
+  };
+
   const handleChange = (vehicle, field, value) => {
     if (field === 'maximumFare' && value === '') {
       setTariffs(prev => ({
@@ -169,9 +184,29 @@ const AdminTariffs = () => {
       }));
       return;
     }
+    const numericValue = Number(value);
+    if (field === 'maximumFare' && Number.isFinite(numericValue) && numericValue > 0) {
+      const dist = rideType === 'intercity' ? sampleDistanceKm : 5;
+      const mins = rideType === 'intercity' ? sampleDurationMin : 10;
+      const split = splitMaxIntoRates(numericValue, dist, mins);
+      if (split) {
+        setTariffs(prev => ({
+          ...prev,
+          [vehicle]: {
+            ...prev[vehicle],
+            baseFare: split.baseFare,
+            priceKm: split.perKmRate,
+            perMinuteRate: split.perMinuteRate,
+            minimumFare: split.minimumFare,
+            maximumFare: split.maximumFare
+          }
+        }));
+        return;
+      }
+    }
     setTariffs(prev => ({
       ...prev,
-      [vehicle]: { ...prev[vehicle], [field]: Number(value) }
+      [vehicle]: { ...prev[vehicle], [field]: numericValue }
     }));
   };
 
@@ -534,10 +569,27 @@ const AdminTariffs = () => {
                 min="0"
                 step="0.01"
                 value={routeDraft[field] ?? ''}
-                onChange={(event) => setRouteDraft(current => ({
-                  ...current,
-                  [field]: event.target.value
-                }))}
+                onChange={(event) => {
+                  const nextVal = event.target.value;
+                  if (field === 'maximumFare' && nextVal !== '') {
+                    const split = splitMaxIntoRates(nextVal, sampleDistanceKm, sampleDurationMin);
+                    if (split) {
+                      setRouteDraft(current => ({
+                        ...current,
+                        baseFare: split.baseFare,
+                        perKmRate: split.perKmRate,
+                        perMinuteRate: split.perMinuteRate,
+                        minimumFare: split.minimumFare,
+                        maximumFare: nextVal
+                      }));
+                      return;
+                    }
+                  }
+                  setRouteDraft(current => ({
+                    ...current,
+                    [field]: nextVal
+                  }));
+                }}
                 style={{ display: 'block', width: '100%', marginTop: 5, padding: 9, borderRadius: 8, border: '1px solid var(--border-light)' }}
               />
             </label>
