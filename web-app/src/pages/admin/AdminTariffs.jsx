@@ -78,6 +78,7 @@ const AdminTariffs = () => {
   const [routeConfigId, setRouteConfigId] = useState(null);
   const [sampleDistanceKm, setSampleDistanceKm] = useState(150);
   const [sampleDurationMin, setSampleDurationMin] = useState(150);
+  const [routeEstimateSource, setRouteEstimateSource] = useState('default');
 
   useEffect(() => {
     let mounted = true;
@@ -160,6 +161,79 @@ const AdminTariffs = () => {
     setSurgeActive(Boolean(surgeConfig?.surgePricing?.enabled));
     setSurgeMultiplier(surgeConfig?.surgePricing?.multiplier || 1.5);
   }, [configs, rideType, vehicles, zoneId]);
+
+  useEffect(() => {
+    if (rideType !== 'intercity' || !routeDraft.destinationCity) return undefined;
+
+    const normalizeCity = (name) => String(name || '')
+      .trim()
+      .toLowerCase()
+      .replace(/,.*$/, '')
+      .replace(/[^a-z0-9\s]/g, '')
+      .replace(/\s+/g, ' ');
+
+    const resolveCityCoords = (cityName) => {
+      const target = normalizeCity(cityName);
+      if (!target) return null;
+      if (target === 'dire dawa' || target === 'dire') return { lat: 9.6009, lon: 41.8508 };
+      const match = places.find((place) => {
+        const label = normalizeCity(place.label);
+        const name = normalizeCity(place.name);
+        return label === target || name === target || label.includes(target) || target.includes(label);
+      });
+      const lat = Number(match?.coordinates?.lat);
+      const lon = Number(match?.coordinates?.lon);
+      return Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
+    };
+
+    const from = resolveCityCoords(routeDraft.departureCity);
+    const to = resolveCityCoords(routeDraft.destinationCity);
+    if (!from || !to) return undefined;
+
+    let active = true;
+    const controller = new AbortController();
+
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const R = 6371;
+    const dLat = toRad(to.lat - from.lat);
+    const dLon = toRad(to.lon - from.lon);
+    const a = Math.sin(dLat / 2) ** 2
+      + Math.cos(toRad(from.lat)) * Math.cos(toRad(to.lat)) * Math.sin(dLon / 2) ** 2;
+    const straightKm = 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    const fallbackKm = Math.max(1, Math.round(straightKm * 1.28));
+    const fallbackMin = Math.max(10, Math.round((fallbackKm / 65) * 60));
+
+    const fetchRoadDistance = async () => {
+      try {
+        const timeout = setTimeout(() => controller.abort(), 3500);
+        const url = `https://router.project-osrm.org/route/v1/driving/${from.lon},${from.lat};${to.lon},${to.lat}?overview=false`;
+        const res = await fetch(url, { signal: controller.signal });
+        clearTimeout(timeout);
+        if (!res.ok) throw new Error('OSRM error');
+        const data = await res.json();
+        const route = data?.routes?.[0];
+        if (active && route?.distance > 0) {
+          setSampleDistanceKm(Math.max(1, Math.round(route.distance / 1000)));
+          setSampleDurationMin(Math.max(10, Math.round((route.duration || 0) / 60)));
+          setRouteEstimateSource('road');
+          return;
+        }
+      } catch (_) {
+        // Fall back to road-adjusted Haversine estimate when offline or rate-limited
+      }
+      if (active) {
+        setSampleDistanceKm(fallbackKm);
+        setSampleDurationMin(fallbackMin);
+        setRouteEstimateSource('estimated');
+      }
+    };
+
+    fetchRoadDistance();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [rideType, routeDraft.departureCity, routeDraft.destinationCity, places]);
 
   const splitMaxIntoRates = (maxValue, distKm, durMin) => {
     const maxNum = Number(maxValue);
@@ -612,10 +686,23 @@ const AdminTariffs = () => {
               type="number"
               min="1"
               value={sampleDurationMin}
-              onChange={e => setSampleDurationMin(Number(e.target.value) || 0)}
+              onChange={e => {
+                setSampleDurationMin(Number(e.target.value) || 0);
+                setRouteEstimateSource('manual');
+              }}
               style={{ width: 80, marginLeft: 6, padding: '4px 8px', borderRadius: 6, border: '1px solid var(--border-light)' }}
             />
           </label>
+          {routeEstimateSource === 'road' && (
+            <span style={{ fontSize: 11, fontWeight: 700, color: '#059669' }}>
+              ✓ Real road distance &amp; time loaded for {routeDraft.departureCity} → {routeDraft.destinationCity}
+            </span>
+          )}
+          {routeEstimateSource === 'estimated' && (
+            <span style={{ fontSize: 11, fontWeight: 600, color: '#2563eb' }}>
+              ≈ Estimated distance from city coordinates
+            </span>
+          )}
         </div>
         {renderMaxBreakdown(
           routeDraft.baseFare,
