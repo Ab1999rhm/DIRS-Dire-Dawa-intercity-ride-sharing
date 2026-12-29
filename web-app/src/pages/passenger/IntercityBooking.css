@@ -1119,3 +1119,116 @@
     display: none;
   }
 }
+
+/* Enhanced intercity cards, seat picker & ticket animations (existing format preserved) */
+@keyframes dirsIntercityCardIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes dirsIntercitySeatPop {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.13); }
+  100% { transform: scale(1.03); }
+}
+
+@keyframes dirsTicketFoilSweep {
+  0% { transform: translateX(-120%) skewX(-18deg); }
+  100% { transform: translateX(220%) skewX(-18deg); }
+}
+
+.intercity-trip-card,
+.intercity-booking-card {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.24s ease,
+              border-color 0.24s ease;
+  animation: dirsIntercityCardIn 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.intercity-trip-card:nth-child(2),
+.intercity-booking-card:nth-child(2) { animation-delay: 0.05s; }
+.intercity-trip-card:nth-child(3),
+.intercity-booking-card:nth-child(3) { animation-delay: 0.1s; }
+.intercity-trip-card:nth-child(4),
+.intercity-booking-card:nth-child(4) { animation-delay: 0.15s; }
+
+.intercity-trip-card:hover,
+.intercity-booking-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.1);
+}
+
+.intercity-vehicle-photo {
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.intercity-trip-card:hover .intercity-vehicle-photo {
+  transform: scale(1.05);
+}
+
+.intercity-seat-modal {
+  animation: dirsIntercityCardIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.intercity-seat-button {
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.18s ease,
+              background-color 0.18s ease,
+              border-color 0.18s ease;
+}
+
+.intercity-seat-button:not(:disabled):hover {
+  transform: translateY(-2px) scale(1.05);
+  box-shadow: 0 6px 14px rgba(37, 99, 235, 0.18);
+}
+
+.intercity-seat-button:not(:disabled):active {
+  transform: scale(0.94);
+}
+
+.intercity-seat-button.selected,
+.intercity-seat-button[aria-pressed="true"] {
+  animation: dirsIntercitySeatPop 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.digital-ticket {
+  position: relative;
+  overflow: hidden;
+  animation: dirsIntercityCardIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.digital-ticket::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.18), transparent);
+  pointer-events: none;
+  animation: dirsTicketFoilSweep 4.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .intercity-trip-card,
+  .intercity-booking-card,
+  .intercity-seat-modal,
+  .intercity-seat-button.selected,
+  .intercity-seat-button[aria-pressed="true"],
+  .digital-ticket,
+  .digital-ticket::after {
+    animation: none;
+  }
+  .intercity-trip-card,
+  .intercity-booking-card,
+  .intercity-vehicle-photo,
+  .intercity-seat-button {
+    transition: none;
+  }
+}

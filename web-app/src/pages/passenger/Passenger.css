@@ -2497,3 +2497,125 @@ background: #16213e;
     width: 100%;
   }
 }
+
+/* Enhanced Passenger card polish & animations (existing style & format preserved) */
+@keyframes dirsPassengerCardRise {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes dirsBadgeSoftPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.12); }
+}
+
+.passenger-dashboard-hero,
+.passenger-map-container,
+.passenger-booking-card {
+  animation: dirsPassengerCardRise 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.passenger-map-container {
+  animation-delay: 0.06s;
+}
+
+.passenger-booking-card {
+  animation-delay: 0.12s;
+}
+
+.available-driver-card {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.24s ease,
+              border-color 0.24s ease;
+  animation: dirsPassengerCardRise 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.available-driver-card:nth-child(2) { animation-delay: 0.05s; }
+.available-driver-card:nth-child(3) { animation-delay: 0.1s; }
+.available-driver-card:nth-child(4) { animation-delay: 0.15s; }
+
+.available-driver-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--primary-200, #93c5fd);
+  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.1);
+}
+
+.passenger-bell-badge {
+  animation: dirsBadgeSoftPulse 2.4s ease-in-out infinite;
+}
+
+.passenger-bell-btn {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 0.2s ease,
+              color 0.2s ease,
+              box-shadow 0.2s ease;
+}
+
+.passenger-bell-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 18px rgba(37, 99, 235, 0.14);
+}
+
+.passenger-bell-btn:active {
+  transform: scale(0.95);
+}
+
+/* Smooth hover lift for Passenger subpage cards (History, Wallet, Favorites, Profile) */
+.trip-history-card,
+.history-card,
+.wallet-balance-card,
+.wallet-transaction-card,
+.transaction-item,
+.favorite-card,
+.profile-card,
+.passenger-page .card {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.22s ease,
+              border-color 0.22s ease;
+  animation: dirsPassengerCardRise 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.trip-history-card:hover,
+.history-card:hover,
+.wallet-transaction-card:hover,
+.transaction-item:hover,
+.favorite-card:hover,
+.passenger-page .card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 22px rgba(15, 23, 42, 0.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .passenger-dashboard-hero,
+  .passenger-map-container,
+  .passenger-booking-card,
+  .available-driver-card,
+  .passenger-bell-badge,
+  .trip-history-card,
+  .history-card,
+  .wallet-balance-card,
+  .wallet-transaction-card,
+  .transaction-item,
+  .favorite-card,
+  .profile-card,
+  .passenger-page .card {
+    animation: none;
+  }
+  .available-driver-card,
+  .passenger-bell-btn,
+  .trip-history-card,
+  .history-card,
+  .wallet-transaction-card,
+  .transaction-item,
+  .favorite-card,
+  .profile-card,
+  .passenger-page .card {
+    transition: none;
+  }
+}

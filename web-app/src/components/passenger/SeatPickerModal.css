@@ -112,4 +112,73 @@
   font-weight: 700;
   font-size: 14px;
   cursor: pointer;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.2s ease,
+              filter 0.2s ease;
+}
+
+.confirm-seat-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px rgba(22, 163, 74, 0.28);
+  filter: brightness(1.04);
+}
+
+.confirm-seat-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* Enhanced seat modal & seat button animations */
+@keyframes dirsSeatModalIn {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes dirsSeatPop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.14); }
+  100% { transform: scale(1.04); }
+}
+
+.seat-modal {
+  animation: dirsSeatModalIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.24);
+}
+
+.seat-btn {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 0.2s ease,
+              color 0.2s ease,
+              box-shadow 0.2s ease,
+              border-color 0.2s ease;
+}
+
+.seat-btn:not(.taken):hover {
+  transform: translateY(-2px) scale(1.05);
+  box-shadow: 0 6px 14px rgba(37, 99, 235, 0.18);
+}
+
+.seat-btn:not(.taken):active {
+  transform: scale(0.94);
+}
+
+.seat-btn.selected {
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.28);
+  animation: dirsSeatPop 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seat-modal,
+  .seat-btn.selected {
+    animation: none;
+  }
+  .seat-btn,
+  .confirm-seat-btn {
+    transition: none;
+  }
 }
