@@ -66,6 +66,13 @@
   mask-composite: exclude;
   -webkit-mask-composite: xor;
 }
+
+@media (max-width: 768px) {
+  .auth-page::before,
+  .auth-page::after {
+    display: none;
+  }
+}
 .auth-left { display: none; }
 
 .auth-right {

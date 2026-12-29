@@ -46,6 +46,13 @@
   -webkit-mask-composite: xor;
 }
 
+@media (max-width: 768px) {
+  .driver-page::before,
+  .driver-page::after {
+    display: none;
+  }
+}
+
 /* === Logo Bar === */
 .driver-logo-bar {
   width: 100%;

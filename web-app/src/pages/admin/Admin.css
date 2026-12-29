@@ -96,6 +96,13 @@
   -webkit-mask-composite: xor;
 }
 
+@media (max-width: 768px) {
+  .admin-page::before,
+  .admin-page::after {
+    display: none;
+  }
+}
+
 /* ===== HEADER ===== */
 .admin-header {
   display: flex;
