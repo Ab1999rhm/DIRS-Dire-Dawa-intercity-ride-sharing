@@ -4,6 +4,7 @@ import {
   FaEdit, FaExchangeAlt, FaMapMarkerAlt, FaMoneyBillWave, FaPlus, FaTimes, FaTrash
 } from 'react-icons/fa';
 import { adminAPI, ridesAPI, vehiclesAPI } from '../../services/api';
+import { useLanguage } from '../../context/LanguageContext';
 import Modal from '../../components/common/Modal';
 import {
   findSavedIntercityTariff,
@@ -76,6 +77,7 @@ const createEmptyTariff = () => ({
 });
 
 const AdminIntercity = () => {
+  const { t, translateCity, translateVehicleType, translateStatus } = useLanguage();
   const [vehicles, setVehicles] = useState([]);
   const [trips, setTrips] = useState([]);
   const [bookings, setBookings] = useState([]);
@@ -732,7 +734,7 @@ const AdminIntercity = () => {
         <div className="admin-management-hero-icon"><FaBus /></div>
         <div className="admin-management-hero-copy">
           <span className="admin-management-eyebrow">TRANSPORT MANAGEMENT</span>
-          <h1>Intercity Operations</h1>
+          <h1>{t('admin.intercityOps')}</h1>
           <p>Use the setup wizard to configure destinations, vehicle categories, fleet vehicles, seat maps, tariffs, and scheduled trips in one ordered workflow.</p>
         </div>
       </header>
@@ -757,7 +759,7 @@ const AdminIntercity = () => {
 
       <section className="intercity-section">
         <div className="intercity-section-heading">
-          <div><span className="intercity-eyebrow">FLEET</span><h2>Vehicles</h2></div>
+          <div><span className="intercity-eyebrow">FLEET</span><h2>{t('admin.vehicles')}</h2></div>
           <span className="intercity-section-count">{vehicles.length} registered</span>
         </div>
         <div className="admin-table intercity-table">
@@ -798,7 +800,7 @@ const AdminIntercity = () => {
 
       <section className="intercity-section">
         <div className="intercity-section-heading">
-          <div><span className="intercity-eyebrow">SCHEDULE</span><h2>Scheduled Trips</h2></div>
+          <div><span className="intercity-eyebrow">SCHEDULE</span><h2>{t('admin.scheduledTrips')}</h2></div>
           <span className="intercity-section-count">{filteredTrips.length} of {trips.length} trips</span>
         </div>
         <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
@@ -832,7 +834,7 @@ const AdminIntercity = () => {
             className={`admin-table-row intercity-table-row intercity-trip-row${scheduleTone ? ` intercity-trip-row--${scheduleTone}` : ''}`}
             key={item._id}
           >
-            <div><strong>{item.departureCity} → {item.destinationCity}</strong><small>{item.departureTerminal || 'Terminal not set'} → {item.destinationTerminal || 'Terminal not set'}</small></div>
+            <div><strong>{translateCity(item.departureCity)} → {translateCity(item.destinationCity)}</strong><small>{item.departureTerminal || 'Terminal not set'} → {item.destinationTerminal || 'Terminal not set'}</small></div>
             <div><span className="intercity-data-label">Departure</span>{new Date(item.departureTime).toLocaleString()}</div>
             <div>
               <span className="intercity-data-label">Vehicle · Fare</span>
@@ -859,7 +861,7 @@ const AdminIntercity = () => {
                   IN PROGRESS
                 </span>
               )}
-              {item.status} · {item.seats?.filter(seat => seat.status === 'available').length}/{item.capacity} available · {item.seats?.filter(seat => ['booked', 'occupied'].includes(seat.status)).length} booked
+              {translateStatus(item.status)} · {item.seats?.filter(seat => seat.status === 'available').length}/{item.capacity} available · {item.seats?.filter(seat => ['booked', 'occupied'].includes(seat.status)).length} booked
               {['scheduled', 'boarding'].includes(item.status) && isPast && (
                 <small style={{ display: 'block', color: '#dc2626', fontWeight: 600 }}>Overdue (Never departed — Cancel &amp; refund only)</small>
               )}
@@ -894,7 +896,7 @@ const AdminIntercity = () => {
 
       <section className="intercity-section">
         <div className="intercity-section-heading">
-          <div><span className="intercity-eyebrow">PASSENGERS</span><h2>Intercity Bookings</h2></div>
+          <div><span className="intercity-eyebrow">PASSENGERS</span><h2>{t('admin.intercityBookings')}</h2></div>
           {(() => {
             const isCurrentBooking = (item) => {
               const bStatus = (item.bookingStatus || '').toLowerCase();

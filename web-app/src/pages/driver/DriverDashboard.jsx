@@ -875,7 +875,7 @@ const DriverDashboard = () => {
       {isOnline && (
         <div className="driver-service-type-picker" style={{ marginBottom: 16 }}>
           <p className="destination-label" style={{ marginBottom: 8 }}>
-            <FaCar /> Service Type
+            <FaCar /> {t('driver.serviceType')}
           </p>
           <div style={{ display: 'flex', gap: 8 }}>
             <button
@@ -883,14 +883,14 @@ const DriverDashboard = () => {
               onClick={() => setServiceType('intra_city')}
               style={{ flex: 1 }}
             >
-              <span>Intra-City</span>
+              <span>{t('driver.intraCity')}</span>
             </button>
             <button
               className={`destination-chip ${serviceType === 'intercity' ? 'active' : ''}`}
               onClick={() => setServiceType('intercity')}
               style={{ flex: 1 }}
             >
-              <span>Intercity</span>
+              <span>{t('driver.intercity')}</span>
             </button>
           </div>
         </div>
@@ -899,7 +899,7 @@ const DriverDashboard = () => {
       {isOnline && serviceType === 'intra_city' && (
         <div className="driver-destination-picker">
           <p className="destination-label">
-            <FaMapMarkerAlt /> Where are you based? (Area)
+            <FaMapMarkerAlt /> {t('driver.whereBased')}
           </p>
           {currentArea && (
             <div className="driver-area-active">
@@ -960,7 +960,7 @@ const DriverDashboard = () => {
       {isOnline && serviceType === 'intercity' && (
         <div className="driver-destination-picker">
           <p className="destination-label">
-            <FaMapMarkerAlt /> Where are you heading? (Intercity)
+            <FaMapMarkerAlt /> {t('driver.whereHeading')}
           </p>
           {intendedDestination && (
             <div className="driver-area-active">

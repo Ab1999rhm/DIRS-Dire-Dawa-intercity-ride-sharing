@@ -86,20 +86,20 @@ const Sidebar = ({ mobileOpen, onClose }) => {
 
   // Flat single list matching the mockup (no group headings, no user card)
   const navLinks = [
-    { path: '/admin', icon: <FaTachometerAlt />, label: t('admin.dashboard') || 'Dashboard', end: true },
-    { path: '/admin/monitoring', icon: <FaMapMarkerAlt />, label: 'Real-Time Map' },
-    { path: '/admin/driver-management', icon: <FaCarSide />, label: 'Drivers' },
-    { path: '/admin/passenger-management', icon: <FaUsers />, label: 'Passengers' },
-    { path: '/admin/users', icon: <FaUsers />, label: t('admin.allUsers') || 'All Users' },
-    { path: '/admin/trip-management', icon: <FaRoute />, label: 'Trips' },
-    { path: '/admin/intercity', icon: <FaBus />, label: 'Intercity' },
-    { path: '/admin/safety', icon: <FaShieldAlt />, label: 'Safety & SOS' },
-    { path: '/admin/dispatch-contacts', icon: <FaPhone />, label: 'Dispatch' },
-    { path: '/admin/analytics', icon: <FaChartLine />, label: 'Analytics' },
-    { path: '/admin/content', icon: <FaNewspaper />, label: 'Content' },
-    { path: '/admin/places', icon: <FaMapMarkerAlt />, label: 'Places' },
-    { path: '/admin/tariffs', icon: <FaBolt />, label: 'Tariffs' },
-    { path: '/admin/configuration', icon: <FaWrench />, label: 'Settings' },
+    { path: '/admin', icon: <FaTachometerAlt />, label: t('admin.dashboard'), end: true },
+    { path: '/admin/monitoring', icon: <FaMapMarkerAlt />, label: t('admin.realTimeMap') },
+    { path: '/admin/driver-management', icon: <FaCarSide />, label: t('admin.drivers') },
+    { path: '/admin/passenger-management', icon: <FaUsers />, label: t('admin.passengers') },
+    { path: '/admin/users', icon: <FaUsers />, label: t('admin.allUsers') },
+    { path: '/admin/trip-management', icon: <FaRoute />, label: t('admin.trips') },
+    { path: '/admin/intercity', icon: <FaBus />, label: t('admin.intercity') },
+    { path: '/admin/safety', icon: <FaShieldAlt />, label: t('admin.safetySos') },
+    { path: '/admin/dispatch-contacts', icon: <FaPhone />, label: t('admin.dispatch') },
+    { path: '/admin/analytics', icon: <FaChartLine />, label: t('admin.analytics') },
+    { path: '/admin/content', icon: <FaNewspaper />, label: t('admin.content') },
+    { path: '/admin/places', icon: <FaMapMarkerAlt />, label: t('admin.places') },
+    { path: '/admin/tariffs', icon: <FaBolt />, label: t('admin.tariffs') },
+    { path: '/admin/configuration', icon: <FaWrench />, label: t('admin.settings') },
   ];
 
   const getNotifBadge = (path) => notifCounts[path] || 0;
@@ -121,7 +121,7 @@ const Sidebar = ({ mobileOpen, onClose }) => {
             {!isCollapsed && (
               <div className="sidebar-brand-text">
                 <span className="sidebar-brand-name">DIRS</span>
-                <span className="sidebar-brand-sub">Dire Dawa Admin</span>
+                <span className="sidebar-brand-sub">{t('admin.direDawaAdmin')}</span>
               </div>
             )}
           </div>
@@ -166,16 +166,16 @@ const Sidebar = ({ mobileOpen, onClose }) => {
           <div className="sidebar-fleet-wrap">
             <div className="sidebar-fleet-pill">
               <FaCarSide />
-              <span>Active Fleet: <strong>{activeFleetCount}</strong></span>
+              <span>{t('admin.activeFleet')}: <strong>{activeFleetCount}</strong></span>
             </div>
           </div>
         )}
 
         {/* Footer Sign Out */}
         <div className="sidebar-footer">
-          <button className="sidebar-logout" onClick={logout} title={isCollapsed ? 'Sign Out' : undefined}>
+          <button className="sidebar-logout" onClick={logout} title={isCollapsed ? t('admin.signOut') : undefined}>
             <FaSignOutAlt />
-            {!isCollapsed && <span>Sign Out</span>}
+            {!isCollapsed && <span>{t('admin.signOut')}</span>}
           </button>
         </div>
       </aside>

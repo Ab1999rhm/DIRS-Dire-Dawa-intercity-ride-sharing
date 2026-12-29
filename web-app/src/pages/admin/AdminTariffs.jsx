@@ -62,7 +62,7 @@ const createRouteTariffDraft = () => ({
 
 const AdminTariffs = () => {
   const toast = useToast();
-  const { t } = useLanguage();
+  const { t, translateCity, translateVehicleType } = useLanguage();
   const [vehicles, setVehicles] = useState(DEFAULT_VEHICLES);
   const [tariffs, setTariffs] = useState(() => makeDefaultTariffs('intra_city', DEFAULT_VEHICLES));
   const [configIds, setConfigIds] = useState({});
@@ -731,9 +731,9 @@ const AdminTariffs = () => {
             {routeConfigs.map(config => (
               <div key={config._id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '10px 12px', border: '1px solid var(--border-light)', borderRadius: 10 }}>
                 <div>
-                  <strong>{config.departureCity} → {config.destinationCity}</strong>
+                  <strong>{translateCity(config.departureCity)} → {translateCity(config.destinationCity)}</strong>
                   <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>
-                    {config.vehicleType} · Base {config.baseFare} · KM {config.perKmRate} · Minute {config.perMinuteRate} · Max {config.maximumFare == null ? 'No cap' : config.maximumFare}
+                    {translateVehicleType(config.vehicleType)} · Base {config.baseFare} · KM {config.perKmRate} · Minute {config.perMinuteRate} · Max {config.maximumFare == null ? 'No cap' : config.maximumFare}
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
