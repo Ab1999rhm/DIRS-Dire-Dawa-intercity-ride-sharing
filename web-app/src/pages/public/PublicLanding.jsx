@@ -249,7 +249,7 @@ const PublicLanding = () => {
 
       {/* Hero */}
       <section className="public-hero" ref={heroRef}>
-        <img src="/images/city-transport.jpg" alt="Dire Dawa Ride Sharing" className="public-hero-bg" onError={(e) => { e.target.style.display = 'none'; }} />
+        <img src="/images/city-aerial.jpg" alt="Dire Dawa Ride Sharing" className="public-hero-bg" onError={(e) => { e.target.style.display = 'none'; }} />
         <div className="public-hero-overlay"></div>
 
         {/* Animated cultural gradient blobs */}
