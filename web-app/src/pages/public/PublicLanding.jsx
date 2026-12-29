@@ -272,29 +272,7 @@ const PublicLanding = () => {
           <p className="public-hero-desc">
             {t('landing.hero.desc')}
           </p>
-          <div className="pub-live-route-bar">
-            <span className="pub-route-dot" />
-            <span>Dire Dawa</span>
-            <span className="pub-route-track"><span className="pub-route-runner" /></span>
-            <FaCar className="pub-moving-car-icon" />
-            <span className="pub-route-track"><span className="pub-route-runner" /></span>
-            <span>Harar · Adama · Addis Ababa</span>
-          </div>
           <div className="hero-stats-row">
-            <div className="public-hero-stats" ref={statsRef}>
-              {stats.map((s, i) => (
-                <div className="public-stat" key={i}>
-                  <strong>
-                    {statsVisible ? (
-                      <CountUp target={s.value} decimals={s.isDecimal ? 1 : 0} />
-                    ) : '0'}
-                    {s.suffix}
-                  </strong>
-                  <span>{s.label}</span>
-                </div>
-              ))}
-            </div>
-
             {/* Scan to Download QR Code */}
             <div className="hero-qr-card" title="Scan to download">
               <div className="hero-qr-box">
