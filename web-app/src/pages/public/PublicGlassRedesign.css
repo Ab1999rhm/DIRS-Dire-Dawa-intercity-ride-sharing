@@ -222,16 +222,39 @@
   background: #0a1628;
 }
 
+@keyframes dirsHeroKenBurns {
+  0% {
+    transform: scale(1.02) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.1) translate3d(-1.5%, -1.2%, 0);
+  }
+  100% {
+    transform: scale(1.02) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes dirsHeroPulseGlow {
+  0%, 100% {
+    opacity: 0.78;
+  }
+  50% {
+    opacity: 0.96;
+  }
+}
+
 .public-page.pub-glass-theme .public-hero-bg {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: center 62%;
   opacity: 1 !important;
   filter: brightness(0.95) contrast(1.06) saturate(1.1);
-  transform: scale(1.02);
-  transition: transform 8s ease;
+  transform-origin: center center;
+  will-change: transform;
+  animation: dirsHeroKenBurns 22s ease-in-out infinite;
   z-index: 0;
 }
 
@@ -239,7 +262,17 @@
   position: absolute;
   inset: 0;
   z-index: 1;
-  background: linear-gradient(96deg, rgba(7, 17, 34, 0.62) 0%, rgba(7, 17, 34, 0.34) 54%, rgba(7, 17, 34, 0.12) 100%) !important;
+  background:
+    radial-gradient(circle at 72% 45%, rgba(56, 189, 248, 0.16), transparent 48%),
+    linear-gradient(96deg, rgba(7, 17, 34, 0.64) 0%, rgba(7, 17, 34, 0.34) 54%, rgba(7, 17, 34, 0.14) 100%) !important;
+  animation: dirsHeroPulseGlow 8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .public-page.pub-glass-theme .public-hero-bg,
+  .public-page.pub-glass-theme .public-hero-overlay {
+    animation: none;
+  }
 }
 
 .public-page.pub-glass-theme .hero-blob,
