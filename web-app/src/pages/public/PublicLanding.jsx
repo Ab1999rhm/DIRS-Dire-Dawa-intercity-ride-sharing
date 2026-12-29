@@ -143,10 +143,10 @@ const PublicLanding = () => {
   ];
 
   const vehicles = [
-    { icon: '🛺', name: 'Bajaj', capacity: 3, price: '25', color: '#059669' },
-    { icon: '🚗', name: 'Sedan', capacity: 4, price: '60', color: '#2563eb' },
-    { icon: '🚐', name: 'Minivan', capacity: 7, price: '50', color: '#7c3aed' },
-    { icon: '🚌', name: 'Bus', capacity: 14, price: '40', color: '#d97706' },
+    { icon: '🛺', name: translateVehicleType('bajaj'), capacity: 3, price: '25', color: '#059669' },
+    { icon: '🚗', name: translateVehicleType('sedan'), capacity: 4, price: '60', color: '#2563eb' },
+    { icon: '🚐', name: translateVehicleType('minivan'), capacity: 7, price: '50', color: '#7c3aed' },
+    { icon: '🚌', name: translateVehicleType('bus'), capacity: 14, price: '40', color: '#d97706' },
   ];
 
   const stats = [

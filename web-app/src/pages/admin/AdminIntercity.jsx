@@ -733,9 +733,9 @@ const AdminIntercity = () => {
       <header className="admin-management-hero intercity-management-hero">
         <div className="admin-management-hero-icon"><FaBus /></div>
         <div className="admin-management-hero-copy">
-          <span className="admin-management-eyebrow">TRANSPORT MANAGEMENT</span>
+          <span className="admin-management-eyebrow">{t('admin.transportManagement')}</span>
           <h1>{t('admin.intercityOps')}</h1>
-          <p>Use the setup wizard to configure destinations, vehicle categories, fleet vehicles, seat maps, tariffs, and scheduled trips in one ordered workflow.</p>
+          <p>{t('admin.intercityOpsDesc')}</p>
         </div>
       </header>
       {error && <div className="intercity-page-error" role="alert">{error}</div>}

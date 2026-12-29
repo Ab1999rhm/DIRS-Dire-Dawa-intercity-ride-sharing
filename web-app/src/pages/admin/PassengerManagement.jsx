@@ -304,17 +304,17 @@ const PassengerManagement = () => {
       <header className="admin-management-hero passenger-management-hero">
         <div className="admin-management-hero-icon"><FaUserShield /></div>
         <div className="admin-management-hero-copy">
-          <span className="admin-management-eyebrow">CUSTOMER OPERATIONS</span>
+          <span className="admin-management-eyebrow">{t('admin.customerOperations')}</span>
           <h1>{t('admin.passengerManagement')}</h1>
-          <p>Review passenger accounts, monitor activity, and manage wallet requests.</p>
+          <p>{t('admin.passengerMgmtDesc')}</p>
         </div>
         <div className="admin-management-hero-actions">
           <span className="admin-management-total"><FaUsers /> {passengers.length} {t('admin.totalPassengers') || 'Passengers'}</span>
           <button className="admin-management-hero-button" onClick={fetchPassengers} title="Refresh passenger data">
-            <FaSync /> <span>Refresh</span>
+            <FaSync /> <span>{t('common.refresh')}</span>
           </button>
           <button className="admin-management-hero-button admin-management-hero-button-light" onClick={exportCSV} title="Export passenger data">
-            <FaDownload /> <span>Export CSV</span>
+            <FaDownload /> <span>{t('admin.exportCsv')}</span>
           </button>
         </div>
       </header>

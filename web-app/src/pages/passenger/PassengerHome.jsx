@@ -2350,7 +2350,7 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
     <div className="passenger-page passenger-dashboard-page">
       {!isOnline && (
         <div style={{ background: '#ef4444', color: 'white', padding: '10px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderRadius: '8px', marginBottom: '12px', fontSize: '13px', fontWeight: 'bold' }}>
-          <span><FaWifi /> Offline Mode — Network Disconnected</span>
+          <span><FaWifi /> {t('passenger.offlineBanner')}</span>
           <button onClick={handleSMSFallback} style={{ background: 'white', color: '#ef4444', border: 'none', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 'bold' }}><FaSms /> Book via SMS</button>
         </div>
       )}
@@ -2358,14 +2358,14 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
       <section className="passenger-dashboard-hero">
         <div className="passenger-logo-bar">
           <img src="/logo.svg?v=2" alt="DIRS - Dire Dawa Ride Sharing" className="passenger-logo" />
-          <span className="passenger-dashboard-brand-note">Dire Dawa Ride Sharing</span>
+          <span className="passenger-dashboard-brand-note">{t('passenger.brandNote')}</span>
         </div>
         <div className="passenger-header-row">
           <div>
-            <span className="passenger-dashboard-kicker">Passenger dashboard</span>
+            <span className="passenger-dashboard-kicker">{t('passenger.dashboardKicker')}</span>
             <h1 className="passenger-greeting">{getGreetingText()} {userName}</h1>
             <p className="passenger-dashboard-description">
-              Choose your route, compare available vehicles, and request a ride in one place.
+              {t('passenger.dashboardDesc')}
             </p>
             <p className="passenger-location">
               <FaMapMarkerAlt /> {t('passenger.currentLocation') || 'Your current location'}
@@ -2378,14 +2378,14 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
           {showNotifDropdown && (
             <div className="passenger-notif-dropdown" ref={notifRef}>
               <div className="passenger-notif-header">
-                <span>Notifications</span>
+                <span>{t('passenger.notifications')}</span>
                 {unreadNotifCount > 0 && (
                   <button type="button" className="passenger-notif-mark-read" onClick={handleMarkAllNotificationsRead}>Mark all read</button>
                 )}
               </div>
               <div className="passenger-notif-list">
                 {mergedNotifications.length === 0 ? (
-                  <div className="passenger-notif-empty">No notifications</div>
+                  <div className="passenger-notif-empty">{t('passenger.noNotifications')}</div>
                 ) : mergedNotifications.slice(0, 15).map((n, idx) => (
                   <div key={n._id || idx} className={`passenger-notif-item${n.isRead ? '' : ' unread'}`} onClick={() => handlePassengerNotifClick(n)}>
                     <div className="passenger-notif-item-title">{n.title || (n.type || 'Update').replace(/_/g, ' ')}</div>
@@ -2394,7 +2394,7 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
                   </div>
                 ))}
               </div>
-              <div className="passenger-notif-footer" onClick={() => setShowNotifDropdown(false)}>Dismiss</div>
+              <div className="passenger-notif-footer" onClick={() => setShowNotifDropdown(false)}>{t('passenger.dismiss')}</div>
             </div>
           )}
         </div>
@@ -2422,7 +2422,7 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
         <div className="booking-step">
           <div className="booking-step-header">
             <span className="booking-step-number">1</span>
-            <span className="booking-step-label">Set Locations</span>
+            <span className="booking-step-label">{t('passenger.setLocations')}</span>
             {bookingStep > 1 && pickupCoords && dropoffCoords && (
               <span className="booking-step-done">✓ {pickup} → {dropoff}</span>
             )}

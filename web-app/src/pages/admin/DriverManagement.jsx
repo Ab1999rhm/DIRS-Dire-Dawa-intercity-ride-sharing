@@ -832,17 +832,17 @@ const DriverManagement = () => {
       <header className="admin-management-hero driver-management-hero">
         <div className="admin-management-hero-icon"><FaShieldAlt /></div>
         <div className="admin-management-hero-copy">
-          <span className="admin-management-eyebrow">FLEET OPERATIONS</span>
+          <span className="admin-management-eyebrow">{t('admin.fleetOperations')}</span>
           <h1>{t('admin.driverManagement')}</h1>
-          <p>Oversee driver onboarding, service quality, compliance, and payouts.</p>
+          <p>{t('admin.driverMgmtDesc')}</p>
         </div>
         <div className="admin-management-hero-actions">
           <span className="admin-management-total"><FaCar /> {drivers.length} {t('admin.totalDrivers') || 'Drivers'}</span>
           <button className="admin-management-hero-button" onClick={fetchDrivers} title="Refresh driver data">
-            <FaSync /> <span>Refresh</span>
+            <FaSync /> <span>{t('common.refresh')}</span>
           </button>
           <button className="admin-management-hero-button admin-management-hero-button-light" onClick={exportCSV} title="Export driver data">
-            <FaFileExport /> <span>Export CSV</span>
+            <FaFileExport /> <span>{t('admin.exportCsv')}</span>
           </button>
         </div>
       </header>

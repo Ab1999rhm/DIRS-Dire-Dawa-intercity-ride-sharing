@@ -604,7 +604,7 @@ const AdminTariffs = () => {
         borderRadius: 14,
         background: 'var(--card)'
       }}>
-        <h2 style={{ margin: '0 0 6px', fontSize: 17 }}>Route-specific intercity fares</h2>
+        <h2 style={{ margin: '0 0 6px', fontSize: 17 }}>{t('admin.routeSpecificTitle')}</h2>
         <p style={{ margin: '0 0 16px', color: 'var(--text-muted)', fontSize: 12 }}>
           Configure a fare for a specific destination and vehicle category. Route tariffs override generic category tariffs.
         </p>
@@ -746,7 +746,7 @@ const AdminTariffs = () => {
                       background: '#fef3c7',
                       color: '#92400e'
                     }}>
-                      Locked · In use
+                      {t('admin.lockedInUse')}
                     </span>
                   )}
                   <button
@@ -756,7 +756,7 @@ const AdminTariffs = () => {
                     style={config.usedByTripsOrBookings ? { opacity: 0.45, cursor: 'not-allowed', pointerEvents: 'none' } : undefined}
                     title={config.usedByTripsOrBookings ? 'Used by scheduled trips or passenger bookings' : 'Edit route tariff'}
                     onClick={() => handleEditRouteTariff(config)}
-                  ><FaEdit /> Edit</button>
+                  ><FaEdit /> {t('admin.editLabel')}</button>
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm"
@@ -764,7 +764,7 @@ const AdminTariffs = () => {
                     style={config.usedByTripsOrBookings ? { opacity: 0.45, cursor: 'not-allowed', pointerEvents: 'none' } : undefined}
                     title={config.usedByTripsOrBookings ? 'Used by scheduled trips or passenger bookings' : 'Delete route tariff'}
                     onClick={() => handleDeleteRouteTariff(config)}
-                  ><FaTrash /> Delete</button>
+                  ><FaTrash /> {t('admin.deleteLabel')}</button>
                 </div>
               </div>
             ))}

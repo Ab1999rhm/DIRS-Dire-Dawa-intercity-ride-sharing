@@ -622,7 +622,7 @@ const AdminDashboard = () => {
           onClick={() => navigate('/admin/trip-management')}
         >
           <div className="ag-kpi-head">
-            <span className="ag-kpi-label">Active Trips</span>
+            <span className="ag-kpi-label">{t('admin.activeTrips')}</span>
           </div>
           <div className="ag-kpi-body">
             <div>
@@ -639,7 +639,7 @@ const AdminDashboard = () => {
           onClick={() => navigate('/admin/driver-management')}
         >
           <div className="ag-kpi-head">
-            <span className="ag-kpi-label">Online Drivers</span>
+            <span className="ag-kpi-label">{t('admin.onlineDrivers')}</span>
           </div>
           <div className="ag-kpi-body">
             <div>
@@ -678,7 +678,7 @@ const AdminDashboard = () => {
           <div className="ag-kpi-body">
             <div>
               <div className="ag-kpi-value">{completionRate}%</div>
-              <div className="ag-kpi-sub">{stats?.pendingApprovals || 0} pending approvals</div>
+              <div className="ag-kpi-sub">{stats?.pendingApprovals || 0} {t('admin.pendingApprovals')}</div>
             </div>
             <RingGauge percent={completionRate} color="#7c3aed" />
           </div>
@@ -711,7 +711,7 @@ const AdminDashboard = () => {
           <div className="ag-panel-header">
             <div className="ag-panel-title">
               <FaMap />
-              Live Transit Corridor
+              {t('admin.liveTransitCorridor')}
             </div>
             <button
               type="button"
@@ -832,7 +832,7 @@ const AdminDashboard = () => {
             <div className="ag-panel-header">
               <div className="ag-panel-title">
                 <FaChartLine />
-                Live Dispatch &amp; Earnings Trend
+                {t('admin.liveDispatchTrend')}
               </div>
               <div className="ag-chart-legend">
                 <span><i className="ag-legend-dot" style={{ background: '#2563eb' }} />Intercity</span>
