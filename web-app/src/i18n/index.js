@@ -45,6 +45,50 @@ export const t = (key, params = {}) => {
   return value;
 };
 
+const normalizeDbKey = (raw) => String(raw || '')
+  .trim()
+  .toLowerCase()
+  .replace(/,.*$/, '')
+  .replace(/[^a-z0-9]+/g, '_')
+  .replace(/^_+|_+$/g, '');
+
+export const translateCity = (cityName) => {
+  if (!cityName) return '';
+  const key = normalizeDbKey(cityName);
+  const translated = lookupKey(currentLanguage, `db.cities.${key}`);
+  if (translated) return translated;
+  return cityName;
+};
+
+export const translateVehicleType = (vehicleType) => {
+  if (!vehicleType) return '';
+  const key = normalizeDbKey(vehicleType);
+  const translated = lookupKey(currentLanguage, `db.vehicles.${key}`);
+  if (translated) return translated;
+  const fallback = lookupKey('en', `db.vehicles.${key}`);
+  if (fallback) return fallback;
+  return String(vehicleType).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+};
+
+export const translateStatus = (status) => {
+  if (!status) return '';
+  const key = normalizeDbKey(status);
+  const translated = lookupKey(currentLanguage, `db.statuses.${key}`);
+  if (translated) return translated;
+  const fallback = lookupKey('en', `db.statuses.${key}`);
+  if (fallback) return fallback;
+  return String(status).replace(/_/g, ' ');
+};
+
+export const localizeField = (value, fallback = '') => {
+  if (value == null) return fallback;
+  if (typeof value === 'string') return value;
+  if (typeof value === 'object') {
+    return value[currentLanguage] || value.en || Object.values(value).find((v) => typeof v === 'string') || fallback;
+  }
+  return String(value);
+};
+
 export const getAvailableLanguages = () => [
   { code: 'en', name: 'English', flag: '🇬🇧' },
   { code: 'am', name: 'አማርኛ', flag: '🇪🇹' },

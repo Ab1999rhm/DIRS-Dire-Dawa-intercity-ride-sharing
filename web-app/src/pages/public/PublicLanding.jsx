@@ -13,7 +13,7 @@ import './PublicLanding.css';
 import './PublicGlassRedesign.css';
 
 const PublicLanding = () => {
-  const { t, language, setLanguage, availableLanguages } = useLanguage();
+  const { t, language, setLanguage, availableLanguages, translateVehicleType } = useLanguage();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const [loginTransition, setLoginTransition] = useState(null);
@@ -290,13 +290,13 @@ const PublicLanding = () => {
         {/* Real vehicle images */}
         <div className="hero-vehicles">
           {[
-            { img: '/images/bajaj.jpg', name: 'Bajaj', price: '25 ETB' },
-            { img: '/images/sedan.jpg', name: 'Sedan', price: '60 ETB' },
-            { img: '/images/minivan.jpg', name: 'Minivan', price: '50 ETB' },
-            { img: '/images/bus.jpg', name: 'Bus', price: '40 ETB' },
+            { img: '/images/bajaj.jpg', key: 'bajaj', price: '25 ETB' },
+            { img: '/images/sedan.jpg', key: 'sedan', price: '60 ETB' },
+            { img: '/images/minivan.jpg', key: 'minivan', price: '50 ETB' },
+            { img: '/images/bus.jpg', key: 'bus', price: '40 ETB' },
           ].map((item) => (
             <div
-              key={item.name}
+              key={item.key}
               className="hero-vehicle"
               role="button"
               tabIndex={0}
@@ -305,8 +305,8 @@ const PublicLanding = () => {
                 if (e.key === 'Enter' || e.key === ' ') handleAnimatedNavigate(e, '/login', 'login');
               }}
             >
-              <img src={item.img} alt={item.name} />
-              <div className="pub-hero-vehicle-cap"><span>{item.name}</span><span>{item.price}</span></div>
+              <img src={item.img} alt={translateVehicleType(item.key)} />
+              <div className="pub-hero-vehicle-cap"><span>{translateVehicleType(item.key)}</span><span>{item.price}</span></div>
             </div>
           ))}
         </div>

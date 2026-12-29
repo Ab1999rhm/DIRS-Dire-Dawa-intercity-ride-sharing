@@ -201,7 +201,7 @@ const getIntercityDestinationCity = (place) => {
 };
 
 const PassengerHome = ({ initialRideType = 'intraCity' }) => {
-  const { t } = useLanguage();
+  const { t, translateCity, translateVehicleType } = useLanguage();
   const {
     user, socket, tripStatusUpdate, rideAccepted, driverLocation, notifications,
     setNotifications, setUnreadCount
@@ -1731,19 +1731,19 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
                 />
                 <div className="available-driver-vehicle-info">
                   <strong>
-                    {[driver.vehicle?.color, driver.vehicle?.make, driver.vehicle?.model].filter(Boolean).join(' ') || (driver.vehicle?.vehicleType || 'Vehicle')}
+                    {[driver.vehicle?.color, driver.vehicle?.make, driver.vehicle?.model].filter(Boolean).join(' ') || translateVehicleType(driver.vehicle?.vehicleType || 'Vehicle')}
                     {driver.vehicle?.year ? ` · ${driver.vehicle.year}` : ''}
                   </strong>
                   <div className="available-driver-plate-row">
                     <span className="available-driver-plate-badge">
-                      Plate: {driver.vehicle?.plateNumber || 'Not listed'}
+                      {t('passenger.plateLabel')}: {driver.vehicle?.plateNumber || t('passenger.noPlateListed')}
                     </span>
                     <span className="available-driver-trips-chip">
                       {t('passenger.completedTripsLabel', { count: driver.completedTrips })}
                     </span>
                   </div>
                   {driver.currentArea && (
-                    <span className="available-driver-area-chip"><FaMapMarkerAlt /> {driver.currentArea}</span>
+                    <span className="available-driver-area-chip"><FaMapMarkerAlt /> {translateCity(driver.currentArea)}</span>
                   )}
                 </div>
               </div>

@@ -109,7 +109,7 @@ const getGreeting = () => {
 };
 
 const DriverDashboard = () => {
-  const { t } = useLanguage();
+  const { t, translateCity, translateStatus } = useLanguage();
   const { user, setUser, emitLocationUpdate, newRideRequest, clearNewRideRequest, rideAccepted, clearRideAccepted, newPassengerJoined, setNewPassengerJoined, tripStatusUpdate, socket, chatUnread } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
@@ -1014,7 +1014,7 @@ const DriverDashboard = () => {
                 onClick={() => handleDestinationChange(intendedDestination === dest.key ? null : dest)}
               >
                 <span className="dest-emoji">{dest.emoji}</span>
-                <span>{dest.label}</span>
+                <span>{translateCity(dest.label)}</span>
               </button>
             ))}
           </div>
@@ -1058,7 +1058,7 @@ const DriverDashboard = () => {
           </div>
           <div className="vehicle-card-right">
             <span className={`vehicle-status-badge ${vehicle.status || 'active'}`}>
-              {vehicle.status === 'approved' ? 'Active' : vehicle.status === 'pending' ? 'Pending' : 'Active'}
+              {vehicle.status === 'pending' ? translateStatus('pending') : translateStatus('active')}
             </span>
             <FaChevronRight style={{ color: 'var(--text-muted)', fontSize: 14 }} />
           </div>

@@ -10,6 +10,7 @@ import { collapseExpiredUnpaidIntercityBookings } from '../../utils/intercityBoo
 import { formatDateTime12h, formatTime12h } from '../../utils/dateTimeFormat';
 import Modal from '../../components/common/Modal';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 import '../passenger/Passenger.css';
 import './IntercityBooking.css';
 
@@ -105,6 +106,7 @@ export { collapseExpiredUnpaidIntercityBookings };
 
 const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' }) => {
   const { socket, user } = useAuth();
+  const { t, translateCity, translateVehicleType, translateStatus } = useLanguage();
   const [trips, setTrips] = useState([]);
   const [loading, setLoading] = useState(false);
   const [selectedTrip, setSelectedTrip] = useState(null);
@@ -540,17 +542,17 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
               <div className="intercity-trip-card-main">
                 <div className="intercity-trip-card-details">
                   <div className="intercity-trip-route">
-                    <span>{trip.departureCity}</span>
+                    <span>{translateCity(trip.departureCity)}</span>
                     <FaMapMarkerAlt aria-hidden="true" />
-                    <span>{trip.destinationCity}</span>
+                    <span>{translateCity(trip.destinationCity)}</span>
                   </div>
                   <div className="intercity-trip-schedule">
-                    <span><FaCalendarAlt aria-hidden="true" /> Departure: {formatDateTime12h(trip.departureTime)}</span>
+                    <span><FaCalendarAlt aria-hidden="true" /> {t('passenger.departureLabel')}: {formatDateTime12h(trip.departureTime)}</span>
                     {trip.estimatedArrivalTime && (
-                      <span><FaCalendarAlt aria-hidden="true" /> Arrival: {formatDateTime12h(trip.estimatedArrivalTime)}</span>
+                      <span><FaCalendarAlt aria-hidden="true" /> {t('passenger.arrivalLabel')}: {formatDateTime12h(trip.estimatedArrivalTime)}</span>
                     )}
-                    {trip.departureTerminal && <span>Departure terminal: {trip.departureTerminal}</span>}
-                    {trip.destinationTerminal && <span>Arrival terminal: {trip.destinationTerminal}</span>}
+                    {trip.departureTerminal && <span>{t('passenger.departureTerminal')}: {trip.departureTerminal}</span>}
+                    {trip.destinationTerminal && <span>{t('passenger.arrivalTerminal')}: {trip.destinationTerminal}</span>}
                   </div>
                   <div className="intercity-vehicle-summary">
                     {vehiclePhotoSources.length > 0 && (
@@ -580,10 +582,10 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
                       <FaBus />
                     </div>
                     <div className="intercity-vehicle-details">
-                      <strong>{formatVehicleType(trip.vehicleType)}</strong>
+                      <strong>{translateVehicleType(trip.vehicleType)}</strong>
                       {vehicleDetails && <span>{vehicleDetails}</span>}
-                      {trip.vehicle?.plateNumber && <span>Plate: {trip.vehicle.plateNumber}</span>}
-                      {trip.baggagePolicy && <span>Baggage: {trip.baggagePolicy}</span>}
+                      {trip.vehicle?.plateNumber && <span>{t('passenger.plateLabel')}: {trip.vehicle.plateNumber}</span>}
+                      {trip.baggagePolicy && <span>{t('passenger.baggageLabel')}: {trip.baggagePolicy}</span>}
                     </div>
                   </div>
                   {trip.driver && (
@@ -593,7 +595,7 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
                         : <div className="intercity-driver-photo intercity-driver-placeholder" aria-hidden="true">{trip.driver.firstName?.charAt(0) || 'D'}</div>}
                       <div>
                         <strong>{trip.driver.firstName} {trip.driver.lastName}</strong>
-                        <span className="intercity-driver-approved">Approved driver</span>
+                        <span className="intercity-driver-approved">{t('passenger.approvedDriver')}</span>
                         <div className="intercity-driver-rating">
                           <FaStar />
                           {trip.driver.totalRatings
@@ -615,9 +617,9 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
                 <aside className="intercity-trip-booking">
                   <span className="intercity-trip-seats">
                     {trip.availableSeats ?? trip.seats?.filter(seat => seat.status === 'available').length}
-                    {trip.capacity ? ` / ${trip.capacity}` : ''} seats available
+                    {trip.capacity ? ` / ${trip.capacity}` : ''} {t('passenger.seatsAvailableLabel')}
                   </span>
-                  <strong className="intercity-trip-fare">{trip.farePerSeat} ETB <small>/ seat</small></strong>
+                  <strong className="intercity-trip-fare">{trip.farePerSeat} ETB <small>/ {t('passenger.perSeatLabel')}</small></strong>
                   <button
                     className="btn btn-primary btn-sm"
                     disabled={!trip.availableSeats}
@@ -630,7 +632,7 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
                       setPassengerTickets([]);
                     }}
                   >
-                    <FaChair /> Select Seats
+                    <FaChair /> {t('passenger.selectSeats')}
                   </button>
                 </aside>
               </div>
@@ -683,11 +685,11 @@ const IntercityBooking = ({ departureCity = 'Dire Dawa', destinationCity = '' })
           const isHiding = bookingIds.some(id => hidingBookingIds.includes(id));
           return (
             <article className="intercity-booking-card" key={booking._id}>
-              <strong className="intercity-booking-route">{booking.trip?.departureCity} → {booking.trip?.destinationCity}</strong>
+              <strong className="intercity-booking-route">{translateCity(booking.trip?.departureCity)} → {translateCity(booking.trip?.destinationCity)}</strong>
               <div className="intercity-booking-details">
                 <span>{booking.trip?.departureTime ? formatDateTime12h(booking.trip.departureTime) : 'Trip details unavailable'}</span>
                 <span>Seats: {booking.selectedSeats?.join(', ')} · {booking.estimatedFare} ETB</span>
-                <span>Booking: {booking.bookingStatus} · Payment: {booking.paymentStatus}</span>
+                <span>Booking: {translateStatus(booking.bookingStatus)} · Payment: {translateStatus(booking.paymentStatus)}</span>
                 {booking.bookingStatus === 'reserved' && booking.holdExpiresAt && (
                   <span className={holdActive ? 'intercity-hold-active' : 'intercity-hold-expired'}>
                     {holdActive
