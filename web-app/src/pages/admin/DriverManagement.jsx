@@ -11,7 +11,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { adminAPI, notificationsAPI, vehiclesAPI } from '../../services/api';
 import { useToast } from '../../components/common/Toast';
 import { getRatingValue } from '../../utils/ratingDisplay';
-import { getAdminNotificationCounts } from '../../utils/adminNotificationCounts';
+import { getAdminNotificationCategory, getAdminNotificationCounts } from '../../utils/adminNotificationCounts';
 import './Admin.css';
 
 const getAddisDateOnly = (date = new Date()) => {
@@ -189,6 +189,7 @@ const DriverManagement = () => {
   const [seatLayoutDrafts, setSeatLayoutDrafts] = useState({});
   const [approvalDataErrors, setApprovalDataErrors] = useState({});
   const [tabNotificationCounts, setTabNotificationCounts] = useState({});
+  const [unreadNotifications, setUnreadNotifications] = useState([]);
   const [documentReviewInFlight, setDocumentReviewInFlight] = useState(null);
   const documentReviewInFlightRef = useRef(null);
 
@@ -198,7 +199,10 @@ const DriverManagement = () => {
       try {
         const response = await notificationsAPI.get({ unreadOnly: true, limit: 100 });
         const notifications = response.data?.notifications || [];
-        if (active) setTabNotificationCounts(getAdminNotificationCounts(notifications));
+        if (active) {
+          setUnreadNotifications(notifications);
+          setTabNotificationCounts(getAdminNotificationCounts(notifications));
+        }
       } catch (error) {
         console.error('Failed to load admin tab notification counts:', error);
       }
@@ -211,6 +215,15 @@ const DriverManagement = () => {
       clearInterval(interval);
     };
   }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'performance') return;
+    const perfUnread = unreadNotifications.filter(n => !n.isRead && getAdminNotificationCategory(n) === 'performance');
+    if (!perfUnread.length) return;
+    setUnreadNotifications(prev => prev.filter(n => getAdminNotificationCategory(n) !== 'performance'));
+    setTabNotificationCounts(prev => ({ ...prev, performance: 0 }));
+    Promise.allSettled(perfUnread.map(n => notificationsAPI.markRead(n._id))).catch(() => {});
+  }, [activeTab, unreadNotifications]);
 
   const fetchFleetVehicles = useCallback(async () => {
     try {

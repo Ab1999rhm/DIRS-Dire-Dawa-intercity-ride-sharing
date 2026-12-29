@@ -107,8 +107,19 @@ const getProposedTripEndTime = ({ departureTime, estimatedArrivalTime, durationM
   return new Date(new Date(departureTime).getTime() + duration * 60_000);
 };
 
+const formatScheduleConflictDetails = (conflict) => {
+  if (!conflict) return '';
+  const route = [conflict.departureCity, conflict.destinationCity].filter(Boolean).join(' → ');
+  const when = conflict.departureTime
+    ? new Date(conflict.departureTime).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })
+    : '';
+  const parts = [route, when, conflict.status ? `status: ${conflict.status}` : ''].filter(Boolean);
+  return parts.length ? ` (${parts.join(' · ')})` : '';
+};
+
 module.exports = {
   findIntercityScheduleConflict,
+  formatScheduleConflictDetails,
   getProposedTripEndTime,
   withDriverScheduleLocks
 };

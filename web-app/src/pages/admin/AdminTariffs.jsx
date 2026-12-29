@@ -76,6 +76,8 @@ const AdminTariffs = () => {
   const [saving, setSaving] = useState(false);
   const [routeDraft, setRouteDraft] = useState(createRouteTariffDraft);
   const [routeConfigId, setRouteConfigId] = useState(null);
+  const [sampleDistanceKm, setSampleDistanceKm] = useState(150);
+  const [sampleDurationMin, setSampleDurationMin] = useState(150);
 
   useEffect(() => {
     let mounted = true;
@@ -367,6 +369,55 @@ const AdminTariffs = () => {
     };
   };
 
+  const renderMaxBreakdown = (baseFareVal, perKmVal, perMinVal, maxFareVal, distKm, durMin) => {
+    const base = Number(baseFareVal) || 0;
+    const perKm = Number(perKmVal) || 0;
+    const perMin = Number(perMinVal) || 0;
+    const dist = Math.max(0, Number(distKm) || 0);
+    const mins = Math.max(0, Number(durMin) || 0);
+    const distPart = dist * perKm;
+    const minPart = mins * perMin;
+    const formulaTotal = base + distPart + minPart;
+    const hasMax = maxFareVal !== '' && maxFareVal != null && Number.isFinite(Number(maxFareVal));
+    const maxNum = hasMax ? Number(maxFareVal) : null;
+    const remainingAfterBase = hasMax ? Math.max(0, maxNum - base) : null;
+    const maxDistShare = hasMax && (distPart + minPart) > 0
+      ? remainingAfterBase * (distPart / (distPart + minPart))
+      : remainingAfterBase;
+    const maxMinShare = hasMax && (distPart + minPart) > 0
+      ? remainingAfterBase * (minPart / (distPart + minPart))
+      : 0;
+    const maxCoveredKm = hasMax && perKm > 0 ? (maxDistShare / perKm) : null;
+    const maxCoveredMin = hasMax && perMin > 0 ? (maxMinShare / perMin) : null;
+    const isCapped = hasMax && formulaTotal > maxNum;
+
+    return (
+      <div style={{
+        marginTop: 10,
+        padding: '10px 12px',
+        borderRadius: 10,
+        background: isCapped ? 'rgba(245, 158, 11, 0.12)' : 'rgba(37, 99, 235, 0.06)',
+        border: `1px solid ${isCapped ? 'rgba(245, 158, 11, 0.45)' : 'rgba(37, 99, 235, 0.2)'}`,
+        fontSize: 12,
+        lineHeight: 1.5
+      }}>
+        <div style={{ fontWeight: 700, color: 'var(--text)' }}>
+          Formula: Base ({base}) + ({dist} km × {perKm}) + ({mins} min × {perMin}) = <strong>{formulaTotal.toFixed(2)} ETB</strong>
+        </div>
+        {hasMax && (
+          <div style={{ marginTop: 4, color: isCapped ? '#b45309' : 'var(--text-secondary)' }}>
+            <strong>Max ({maxNum} ETB) breakdown:</strong> Base {Math.min(base, maxNum).toFixed(0)} + Distance {maxDistShare.toFixed(0)} ({maxCoveredKm !== null ? `${maxCoveredKm.toFixed(1)} km` : '—'}) + Time {maxMinShare.toFixed(0)} ({maxCoveredMin !== null ? `${maxCoveredMin.toFixed(0)} min` : '—'}) = <strong>{maxNum} ETB</strong>
+            {isCapped && (
+              <div style={{ fontWeight: 700, marginTop: 2 }}>
+                ⚠️ Max {maxNum} ETB is lower than the {formulaTotal.toFixed(0)} ETB route calculation, so fares will be capped at {maxNum} ETB.
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="admin-page">
       <div className="admin-logo-bar">
@@ -492,6 +543,36 @@ const AdminTariffs = () => {
             </label>
           ))}
         </div>
+        <div style={{ display: 'flex', gap: 12, marginTop: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+          <label style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>
+            Preview Distance (km)
+            <input
+              type="number"
+              min="1"
+              value={sampleDistanceKm}
+              onChange={e => setSampleDistanceKm(Number(e.target.value) || 0)}
+              style={{ width: 80, marginLeft: 6, padding: '4px 8px', borderRadius: 6, border: '1px solid var(--border-light)' }}
+            />
+          </label>
+          <label style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>
+            Preview Time (min)
+            <input
+              type="number"
+              min="1"
+              value={sampleDurationMin}
+              onChange={e => setSampleDurationMin(Number(e.target.value) || 0)}
+              style={{ width: 80, marginLeft: 6, padding: '4px 8px', borderRadius: 6, border: '1px solid var(--border-light)' }}
+            />
+          </label>
+        </div>
+        {renderMaxBreakdown(
+          routeDraft.baseFare,
+          routeDraft.perKmRate,
+          routeDraft.perMinuteRate,
+          routeDraft.maximumFare,
+          sampleDistanceKm,
+          sampleDurationMin
+        )}
         <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
           <button type="button" className="btn btn-primary" onClick={handleSaveRouteTariff} disabled={saving}>
             <FaSave /> {routeConfigId ? 'Update route tariff' : 'Save route tariff'}
@@ -670,6 +751,14 @@ const AdminTariffs = () => {
                 </div>
               </div>
             ))}
+            {vehicle.maximumFare !== '' && vehicle.maximumFare != null && renderMaxBreakdown(
+              vehicle.baseFare,
+              vehicle.priceKm,
+              vehicle.perMinuteRate,
+              vehicle.maximumFare,
+              rideType === 'intercity' ? sampleDistanceKm : 5,
+              rideType === 'intercity' ? sampleDurationMin : 10
+            )}
           </div>
         ))}
       </div>

@@ -841,8 +841,8 @@ const AdminIntercity = () => {
             <div>
               <span className="intercity-data-label">Seats · Status</span>
               {item.status} · {item.seats?.filter(seat => seat.status === 'available').length}/{item.capacity} available · {item.seats?.filter(seat => ['booked', 'occupied'].includes(seat.status)).length} booked
-              {['scheduled', 'boarding'].includes(item.status) && item.departureTime && new Date(item.departureTime) <= new Date() && (
-                <small style={{ display: 'block', color: '#dc2626', fontWeight: 600 }}>Overdue / Not departed</small>
+              {['scheduled', 'boarding'].includes(item.status) && isPast && (
+                <small style={{ display: 'block', color: '#dc2626', fontWeight: 600 }}>Overdue (Never departed — Cancel &amp; refund only)</small>
               )}
             </div>
             <div className="intercity-trip-actions">
@@ -854,11 +854,13 @@ const AdminIntercity = () => {
               )}
               {['scheduled', 'boarding'].includes(item.status) && (
                 <>
-                  <button className="btn btn-ghost btn-sm" onClick={() => openReassignModal(item)} title="Reassign driver"><FaExchangeAlt /> Reassign Driver</button>
+                  {(!departureMs || departureMs > Date.now() - 2 * 60 * 60 * 1000) && (
+                    <button className="btn btn-ghost btn-sm" onClick={() => openReassignModal(item)} title="Reassign driver"><FaExchangeAlt /> Reassign Driver</button>
+                  )}
                   <button className="btn btn-ghost btn-sm intercity-cancel-button" onClick={() => cancelTrip(item)} title="Cancel trip and refund passengers"><FaTimes /> Cancel & refund</button>
                 </>
               )}
-              {['boarding', 'in_progress'].includes(item.status) && (
+              {item.status === 'in_progress' && (
                 <button className="btn btn-primary btn-sm" onClick={() => completeStuckTrip(item)} title="Complete trip and settle driver payout">
                   Complete & settle
                 </button>

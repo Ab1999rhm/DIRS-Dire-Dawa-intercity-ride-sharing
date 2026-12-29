@@ -33,6 +33,7 @@ exports.cityAliasRegex = cityAliasRegex;
 const { getVehicleCategory, supportsRideType } = require('../../services/vehicleCategoryService');
 const {
   findIntercityScheduleConflict,
+  formatScheduleConflictDetails,
   getProposedTripEndTime,
   withDriverScheduleLocks
 } = require('../../services/intercityDriverScheduleService');
@@ -256,15 +257,16 @@ exports.createScheduledTrip = asyncHandler(async (req, res) => {
     if (scheduleConflict) {
       const sameVehicle = String(scheduleConflict.vehicle) === String(vehicleDoc._id);
       const sameDriver = String(scheduleConflict.driver) === String(tripDriver);
+      const details = formatScheduleConflictDetails(scheduleConflict);
       const message = scheduleConflict.status === 'in_progress'
         ? (sameVehicle && !sameDriver
-          ? 'The selected vehicle is currently on an active trip'
+          ? `The selected vehicle is currently on an active trip${details}`
           : sameDriver && !sameVehicle
-            ? 'The selected driver is currently on an active trip'
-            : 'The selected driver and vehicle are currently on an active trip')
+            ? `The selected driver is currently on an active trip${details}`
+            : `The selected driver and vehicle are currently on an active trip${details}`)
         : (sameVehicle && !sameDriver
-          ? 'The selected vehicle is already assigned to an overlapping trip'
-          : 'The selected driver or vehicle is already assigned to an overlapping trip');
+          ? `The selected vehicle is already assigned to an overlapping trip${details}`
+          : `The selected driver or vehicle is already assigned to an overlapping trip${details}`);
       return { status: 409, error: message };
     }
     const trip = await VehicleTrip.create({
@@ -686,15 +688,16 @@ exports.updateScheduledTrip = asyncHandler(async (req, res) => {
     if (scheduleConflict) {
       const sameVehicle = String(scheduleConflict.vehicle) === String(vehicleDoc._id);
       const sameDriver = String(scheduleConflict.driver) === String(tripDriver);
+      const details = formatScheduleConflictDetails(scheduleConflict);
       const message = scheduleConflict.status === 'in_progress'
         ? (sameVehicle && !sameDriver
-          ? 'The selected vehicle is currently on an active trip'
+          ? `The selected vehicle is currently on an active trip${details}`
           : sameDriver && !sameVehicle
-            ? 'The selected driver is currently on an active trip'
-            : 'The selected driver and vehicle are currently on an active trip')
+            ? `The selected driver is currently on an active trip${details}`
+            : `The selected driver and vehicle are currently on an active trip${details}`)
         : (sameVehicle && !sameDriver
-          ? 'The selected vehicle is already assigned to an overlapping trip'
-          : 'The selected driver or vehicle is already assigned to an overlapping trip');
+          ? `The selected vehicle is already assigned to an overlapping trip${details}`
+          : `The selected driver or vehicle is already assigned to an overlapping trip${details}`);
       return { status: 409, error: message };
     }
     if (!vehicleDoc.driver) {
@@ -1825,7 +1828,10 @@ exports.reassignScheduledTripDriver = asyncHandler(async (req, res) => {
         excludeTripId: trip._id
       });
       if (conflict) {
-        return { status: 409, error: 'The selected driver is already assigned to an overlapping trip' };
+        return {
+          status: 409,
+          error: `The selected driver is already assigned to an overlapping trip${formatScheduleConflictDetails(conflict)}`
+        };
       }
     }
 
@@ -1869,6 +1875,18 @@ exports.reassignScheduledTripDriver = asyncHandler(async (req, res) => {
     { tripId: reassignedTrip._id },
     'in_app'
   );
+
+  try {
+    const io = require('../../sockets/socketManager').getIO();
+    if (io) {
+      io.to(`user_${newDriver.user._id}`).emit('trip_assigned', {
+        tripId: reassignedTrip._id,
+        departureCity: reassignedTrip.departureCity,
+        destinationCity: reassignedTrip.destinationCity,
+        departureTime: reassignedTrip.departureTime
+      });
+    }
+  } catch (_) {}
 
   const activeBookings = await RideRequest.find({
     vehicleTrip: reassignedTrip._id,

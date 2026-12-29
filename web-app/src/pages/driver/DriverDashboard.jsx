@@ -443,7 +443,18 @@ const DriverDashboard = () => {
     };
     const handleTripAssigned = () => {
       toast.info('A trip has been assigned to you');
+      loadNotifications();
       fetchData();
+    };
+    const handleIncomingNotification = ({ notification } = {}) => {
+      if (!notification?._id) return;
+      setNotifications(prev => {
+        if (prev.some(item => String(item._id) === String(notification._id))) return prev;
+        return [notification, ...prev];
+      });
+      if (notification.title || notification.message) {
+        toast.info(notification.title || notification.message);
+      }
     };
     const handleDriverLateWarning = () => {
       toast.warning('You are past the expected pickup time. Please proceed to the passenger or cancel.');
@@ -452,14 +463,16 @@ const DriverDashboard = () => {
     socket.on('ride_cancelled', handleRideCancelled);
     socket.on('ride_request_expired', handleRideExpired);
     socket.on('trip_assigned', handleTripAssigned);
+    socket.on('notification', handleIncomingNotification);
     socket.on('driver_late_warning', handleDriverLateWarning);
     return () => {
       socket.off('ride_cancelled', handleRideCancelled);
       socket.off('ride_request_expired', handleRideExpired);
       socket.off('trip_assigned', handleTripAssigned);
+      socket.off('notification', handleIncomingNotification);
       socket.off('driver_late_warning', handleDriverLateWarning);
     };
-  }, [socket, activeTrip, toast]);
+  }, [socket, activeTrip, toast, loadNotifications]);
 
   useEffect(() => {
     if (rideAccepted) {
