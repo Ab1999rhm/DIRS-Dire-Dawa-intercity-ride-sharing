@@ -511,7 +511,8 @@
       "identityVerificationTitle": "Identity verification for profile changes",
       "identityVerificationDesc": "Enter your Fayda ID to submit name or email changes for admin review.",
       "faydaIdLabel": "Fayda ID (16 digits)",
-      "faydaIdHelper": "The ID is required for every profile change and is checked by an admin before your information is updated."
+      "faydaIdHelper": "The ID is required for every profile change and is checked by an admin before your information is updated.",
+      "availableRideCategory": "Available ride category"
     },
     "driver": {
       "online": "Online",
@@ -1379,7 +1380,8 @@
         "vip_bus": "VIP Bus",
         "bike": "Bike",
         "electric": "Electric",
-        "tuk_tuk": "Tuk Tuk"
+        "tuk_tuk": "Tuk Tuk",
+        "electric_car": "Electric Car"
       },
       "statuses": {
         "scheduled": "Scheduled",
@@ -1920,7 +1922,8 @@
       "identityVerificationTitle": "የመገለጫ ለውጥ ማረጋገጫ",
       "identityVerificationDesc": "ስም ወይም ኢሜይል ለውጦችን ለአስተዳዳሪ ግምገማ ለማቅረብ የፋይዳ መታወቂያዎን ያስገቡ።",
       "faydaIdLabel": "የፋይዳ መታወቂያ (16 አሃዞች)",
-      "faydaIdHelper": "ለእያንዳንዱ የመገለጫ ለውጥ መታወቂያው ያስፈልጋል እና መረጃዎ ከመዘመኑ በፊት በአስተዳዳሪ ይረጋገጣል።"
+      "faydaIdHelper": "ለእያንዳንዱ የመገለጫ ለውጥ መታወቂያው ያስፈልጋል እና መረጃዎ ከመዘመኑ በፊት በአስተዳዳሪ ይረጋገጣል።",
+      "availableRideCategory": "ያለ የጉዞ ምድብ"
     },
     "driver": {
       "online": "መስመር ላይ",
@@ -2788,7 +2791,8 @@
         "vip_bus": "ቪአይፒ አውቶቡስ",
         "bike": "ሞተር ሳይክል",
         "electric": "ኤሌክትሪክ መኪና",
-        "tuk_tuk": "ባጃጅ"
+        "tuk_tuk": "ባጃጅ",
+        "electric_car": "የኤሌክትሪክ መኪና"
       },
       "statuses": {
         "scheduled": "የታቀደ",
@@ -3363,7 +3367,8 @@
       "identityVerificationTitle": "Mirkaneessa eenyummaa jijjiirama piroofaayiliif",
       "identityVerificationDesc": "Jijjiirama maqaa yookiin imeelii gamaaggama bulchaatiif dhiyeessuuf waraqaa Fayda kee galchi.",
       "faydaIdLabel": "Lakkoofsa Fayda (dijitii 16)",
-      "faydaIdHelper": "Waraqaan kun jijjiirama piroofaayilii hundaaf barbaachisaadha; odeeffannoon kee osoo hin haaromsamin bulchaan ni mirkaneessa."
+      "faydaIdHelper": "Waraqaan kun jijjiirama piroofaayilii hundaaf barbaachisaadha; odeeffannoon kee osoo hin haaromsamin bulchaan ni mirkaneessa.",
+      "availableRideCategory": "Gosa imalaa jiru"
     },
     "driver": {
       "online": "Itti galaa",
@@ -4231,7 +4236,8 @@
         "vip_bus": "Awutoobisii VIP",
         "bike": "Mootora",
         "electric": "Elektiriikii",
-        "tuk_tuk": "Baajaajii"
+        "tuk_tuk": "Baajaajii",
+        "electric_car": "Konkolaataa Elektiriikii"
       },
       "statuses": {
         "scheduled": "Sagantaame",
@@ -4806,7 +4812,8 @@
       "identityVerificationTitle": "Xaqiijinta aqoonsiga ee isbeddelka astaanta",
       "identityVerificationDesc": "Geli Fayda ID-gaaga si aad magaca ama iimaylka ugu gudbiso dib-u-eegista maamulka.",
       "faydaIdLabel": "Fayda ID (16 lambar)",
-      "faydaIdHelper": "Aqoonsigan ayaa looga baahan yahay isbeddel kasta oo astaanta ah waxaana hubiya maamulka ka hor inta aan xogtaada la cusboonaysiin."
+      "faydaIdHelper": "Aqoonsigan ayaa looga baahan yahay isbeddel kasta oo astaanta ah waxaana hubiya maamulka ka hor inta aan xogtaada la cusboonaysiin.",
+      "availableRideCategory": "Nooca safarka la heli karo"
     },
     "driver": {
       "online": "Khadka",
@@ -5674,7 +5681,8 @@
         "vip_bus": "Bas VIP",
         "bike": "Mooto",
         "electric": "Koronto",
-        "tuk_tuk": "Bajaaj"
+        "tuk_tuk": "Bajaaj",
+        "electric_car": "Baabuur Koronto"
       },
       "statuses": {
         "scheduled": "Qorshaysan",

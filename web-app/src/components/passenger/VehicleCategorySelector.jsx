@@ -85,7 +85,9 @@ const VehicleCategorySelector = ({ selectedCategory, onSelectCategory, getFareEs
       minibus: 'passenger.catMinibusDesc',
       bus: 'passenger.catBusDesc'
     };
-    return keyMap[cat.id] ? t(keyMap[cat.id]) : cat.desc;
+    if (keyMap[cat.id]) return t(keyMap[cat.id]);
+    if (!cat.desc || cat.desc === 'Available ride category') return t('passenger.availableRideCategory');
+    return cat.desc;
   };
 
   return (
@@ -111,7 +113,7 @@ const VehicleCategorySelector = ({ selectedCategory, onSelectCategory, getFareEs
                     {Number.isFinite(estimatedCost) ? `ETB ${estimatedCost.toFixed(2)}` : '—'}
                   </span>
                 </div>
-                <span className="tier-sub">{`${cat.capacity} ${t('passenger.seatsLabel')}`} • {cat.eta === 'Scheduled' ? t('passenger.scheduledEta') : `ETA ${cat.eta}`}</span>
+                <span className="tier-sub">{`${cat.capacity} ${t('passenger.seatsLabel')}`} • {cat.eta === 'Scheduled' ? t('passenger.scheduledEta') : `ETA ${cat.eta || '4 min'}`}</span>
                 {Number(passengersCount) > 1 && Number.isFinite(estimatedCost) && (
                   <span className="tier-price-per-person">
                     ETB {(estimatedCost / Number(passengersCount)).toFixed(2)} / {t('passenger.perPassenger')}
