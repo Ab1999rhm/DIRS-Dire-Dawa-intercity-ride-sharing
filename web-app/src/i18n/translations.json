@@ -507,7 +507,11 @@
       "referredCount": "Referred: {{count}} friends",
       "creditsEarned": "Credits earned: {{amount}} ETB",
       "walletCredit": "Wallet Credit",
-      "loadingText": "Loading..."
+      "loadingText": "Loading...",
+      "identityVerificationTitle": "Identity verification for profile changes",
+      "identityVerificationDesc": "Enter your Fayda ID to submit name or email changes for admin review.",
+      "faydaIdLabel": "Fayda ID (16 digits)",
+      "faydaIdHelper": "The ID is required for every profile change and is checked by an admin before your information is updated."
     },
     "driver": {
       "online": "Online",
@@ -1677,7 +1681,7 @@
       "noNewNotifications": "አዲስ ማሳወቂያ የለም",
       "tripDetailsCopied": "የጉዞ ዝርዝር ተቀምጧል",
       "noEmergencyContacts": "የአደጋ ጊዜ ማገናኛ የለም",
-      "contactSupportPhone": "ስልክ ቁጥር ለመቀየር ድጋፍ ያግኙ",
+      "contactSupportPhone": "ስልክ ቁጥር ለመቀየር ድጋፍ ሰጪን ያግኙ",
       "verified": "ተረጋግጧል",
       "unverified": "አልተረጋግጠም",
       "sending": "በመላክ ላይ...",
@@ -1912,7 +1916,11 @@
       "referredCount": "የተጋበዙ: {{count}} ጓደኞች",
       "creditsEarned": "የተገኘ ክሬዲት: {{amount}} ብር",
       "walletCredit": "የቦርሳ ክሬዲት",
-      "loadingText": "በመጫን ላይ..."
+      "loadingText": "በመጫን ላይ...",
+      "identityVerificationTitle": "የመገለጫ ለውጥ ማረጋገጫ",
+      "identityVerificationDesc": "ስም ወይም ኢሜይል ለውጦችን ለአስተዳዳሪ ግምገማ ለማቅረብ የፋይዳ መታወቂያዎን ያስገቡ።",
+      "faydaIdLabel": "የፋይዳ መታወቂያ (16 አሃዞች)",
+      "faydaIdHelper": "ለእያንዳንዱ የመገለጫ ለውጥ መታወቂያው ያስፈልጋል እና መረጃዎ ከመዘመኑ በፊት በአስተዳዳሪ ይረጋገጣል።"
     },
     "driver": {
       "online": "መስመር ላይ",
@@ -3184,7 +3192,7 @@
       "noNewNotifications": "No new Beeksisa",
       "tripDetailsCopied": "Imala Bal’ina copied to clipboard",
       "noEmergencyContacts": "No emergency contacts added yet",
-      "contactSupportPhone": "Contact Deeggarsa to change Bilbila number",
+      "contactSupportPhone": "Lakkoofsa bilbilaa jijjiiruuf deeggarsa quunnami",
       "verified": "Verified",
       "unverified": "Unverified",
       "sending": "Sending...",
@@ -3351,7 +3359,11 @@
       "referredCount": "Afeeraman: hiriyoota {{count}}",
       "creditsEarned": "Kireeditii argame: {{amount}} ETB",
       "walletCredit": "Kireeditii Kiisii",
-      "loadingText": "Fe’aa jira..."
+      "loadingText": "Fe’aa jira...",
+      "identityVerificationTitle": "Mirkaneessa eenyummaa jijjiirama piroofaayiliif",
+      "identityVerificationDesc": "Jijjiirama maqaa yookiin imeelii gamaaggama bulchaatiif dhiyeessuuf waraqaa Fayda kee galchi.",
+      "faydaIdLabel": "Lakkoofsa Fayda (dijitii 16)",
+      "faydaIdHelper": "Waraqaan kun jijjiirama piroofaayilii hundaaf barbaachisaadha; odeeffannoon kee osoo hin haaromsamin bulchaan ni mirkaneessa."
     },
     "driver": {
       "online": "Itti galaa",
@@ -4623,7 +4635,7 @@
       "noNewNotifications": "No new Ogeysiisyada",
       "tripDetailsCopied": "Safar Faahfaahin copied to clipboard",
       "noEmergencyContacts": "No emergency contacts added yet",
-      "contactSupportPhone": "Contact Taageerada to change Telefoonka number",
+      "contactSupportPhone": "La xiriir taageerada si aad u beddesho lambarka telefoonka",
       "verified": "Verified",
       "unverified": "Unverified",
       "sending": "Sending...",
@@ -4790,7 +4802,11 @@
       "referredCount": "La casuumay: {{count}} saaxiib",
       "creditsEarned": "Deynta la helay: {{amount}} ETB",
       "walletCredit": "Kireedhitka Boorsada",
-      "loadingText": "Waa la soo rarayaa..."
+      "loadingText": "Waa la soo rarayaa...",
+      "identityVerificationTitle": "Xaqiijinta aqoonsiga ee isbeddelka astaanta",
+      "identityVerificationDesc": "Geli Fayda ID-gaaga si aad magaca ama iimaylka ugu gudbiso dib-u-eegista maamulka.",
+      "faydaIdLabel": "Fayda ID (16 lambar)",
+      "faydaIdHelper": "Aqoonsigan ayaa looga baahan yahay isbeddel kasta oo astaanta ah waxaana hubiya maamulka ka hor inta aan xogtaada la cusboonaysiin."
     },
     "driver": {
       "online": "Khadka",

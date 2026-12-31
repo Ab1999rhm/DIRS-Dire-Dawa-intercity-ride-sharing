@@ -447,7 +447,7 @@ const PassengerProfile = () => {
               value={phone}
               disabled
               icon={<FaPhone />}
-              helperText="Contact support to change phone number"
+              helperText={t('passenger.contactSupportPhone')}
             />
             <div className="profile-email-row">
               <div className="profile-email-field">
@@ -478,16 +478,16 @@ const PassengerProfile = () => {
               <div className="profile-review-heading">
                 <span className="profile-review-icon"><FaShieldAlt /></span>
                 <div>
-                  <strong>Identity verification for profile changes</strong>
-                  <p>Enter your Fayda ID to submit name or email changes for admin review.</p>
+                  <strong>{t('passenger.identityVerificationTitle')}</strong>
+                  <p>{t('passenger.identityVerificationDesc')}</p>
                 </div>
               </div>
               <Input
-                label="Fayda ID (16 digits)"
+                label={t('passenger.faydaIdLabel')}
                 value={faydaId}
                 onChange={e => setFaydaId(e.target.value.replace(/\D/g, '').slice(0, 16))}
                 icon={<FaShieldAlt />}
-                helperText="The ID is required for every profile change and is checked by an admin before your information is updated."
+                helperText={t('passenger.faydaIdHelper')}
                 inputMode="numeric"
                 autoComplete="off"
               />
