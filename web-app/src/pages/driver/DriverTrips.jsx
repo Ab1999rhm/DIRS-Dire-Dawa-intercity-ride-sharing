@@ -64,7 +64,11 @@ const getDistanceKm = (from, to) => {
 };
 
 const DriverTrips = () => {
-  const { t } = useLanguage();
+  const { t, translateCity = (v) => v, translateStatus = (v) => v } = useLanguage();
+  const tr = (key, fallback) => {
+    const val = t(key);
+    return !val || val === key ? fallback : val;
+  };
   const { socket, chatUnread, emitLocationUpdate } = useAuth();
   const navigate = useNavigate();
 
@@ -406,7 +410,7 @@ const DriverTrips = () => {
               <option value="">Select a trip to scan</option>
               {scannableTrips.map(trip => (
                 <option key={trip._id} value={trip._id}>
-                  {trip.pickupLocation?.address || 'Dire Dawa'} → {trip.dropoffLocation?.address || 'Destination'}
+                  {translateCity(trip.pickupLocation?.address || 'Dire Dawa')} → {translateCity(trip.dropoffLocation?.address || 'Destination')}
                 </option>
               ))}
             </select>
@@ -466,19 +470,19 @@ const DriverTrips = () => {
               <div className="driver-trip-route">
                 <div className="trip-point">
                   <div className="loc-dot pickup" />
-                  <span>{trip.pickup?.address || trip.pickupLocation?.address || 'Pickup'}</span>
+                  <span>{translateCity(trip.pickup?.address || trip.pickupLocation?.address || 'Pickup')}</span>
                 </div>
                 <div className="trip-point">
                   <div className="loc-dot dropoff" />
-                  <span>{trip.dropoff?.address || trip.dropoffLocation?.address || 'Dropoff'}</span>
+                  <span>{translateCity(trip.dropoff?.address || trip.dropoffLocation?.address || 'Dropoff')}</span>
                 </div>
                 <div className="driver-trip-date">
                   <FaCalendar /> {formatDate(trip.createdAt)}
                 </div>
               </div>
-              {trip.isVehicleTrip && (
+                {trip.isVehicleTrip && (
                 <div style={{ padding: '6px 10px', background: 'var(--primary-50)', borderRadius: 6, margin: '6px 0', fontSize: 12, fontWeight: 600, color: 'var(--primary)' }}>
-                  {trip.rideType === 'intercity' ? 'Intercity Schedule' : 'Shared Ride'} · {trip.seats?.filter(s => s.status === 'occupied' || s.status === 'booked' || s.status === 'reserved').length || 0} of {trip.seats?.length || 0} seats
+                  {trip.rideType === 'intercity' ? tr('driver.intercitySchedule', 'Intercity Schedule') : tr('driver.sharedRide', 'Shared Ride')} · {trip.seats?.filter(s => s.status === 'occupied' || s.status === 'booked' || s.status === 'reserved').length || 0} {tr('driver.ofLabel', 'of')} {trip.seats?.length || 0} {tr('driver.seatsLabel', 'seats')}
                 </div>
               )}
               <div className="driver-trip-meta">
@@ -489,20 +493,20 @@ const DriverTrips = () => {
                   </span>
                 )}
                 {ACTIVE_STATUSES.includes(trip.status) && (
-                  <span className="status-badge ongoing-badge">ONGOING</span>
+                  <span className="status-badge ongoing-badge">{tr('driver.ongoingBadge', 'ONGOING')}</span>
                 )}
                 <span className={`status-badge ${trip.status}`}>
-                  {formatTripStatus(trip.status)}
+                  {translateStatus(trip.status) !== trip.status ? translateStatus(trip.status) : formatTripStatus(trip.status)}
                 </span>
                 {isOverdue && ['scheduled', 'boarding'].includes(trip.status) && (
-                  <span className="status-badge overdue">Overdue</span>
+                  <span className="status-badge overdue">{tr('driver.overdueBadge', 'Overdue')}</span>
                 )}
                 <div className="driver-trip-actions">
                   <button
                     className="driver-chat-btn"
                     onClick={(e) => { e.stopPropagation(); setSelectedTrip(trip); setShowDetailModal(true); }}
                   >
-                    <FaEye /> Details
+                    <FaEye /> {tr('driver.detailsBtn', 'Details')}
                   </button>
                   {trip.isVehicleTrip && trip.rideType === 'intercity' && trip.status === 'boarding' && canStartTrip && (
                     <button
@@ -510,17 +514,17 @@ const DriverTrips = () => {
                       disabled={tripActionId === trip._id}
                       onClick={() => startIntercityTrip(trip._id)}
                     >
-                      {tripActionId === trip._id ? 'Starting…' : 'Start Trip'}
+                      {tripActionId === trip._id ? tr('driver.startingTrip', 'Starting…') : tr('driver.startTripBtn', 'Start Trip')}
                     </button>
                   )}
                   {trip.isVehicleTrip && trip.rideType === 'intercity' && trip.status === 'in_progress' && (
-                    <button className="driver-chat-btn" onClick={() => completeIntercityTrip(trip._id)}>Complete Trip</button>
+                    <button className="driver-chat-btn" onClick={() => completeIntercityTrip(trip._id)}>{tr('driver.completeTripBtn', 'Complete Trip')}</button>
                   )}
                   <button
                     className="driver-chat-btn"
                     onClick={() => setChatTrip(trip)}
                   >
-                    <FaComment /> Chat
+                    <FaComment /> {tr('driver.chatBtn', 'Chat')}
                     {chatUnread[trip._id] > 0 && (
                       <span className="chat-unread-badge" style={{ position: 'absolute', top: -6, right: -6 }}>{chatUnread[trip._id]}</span>
                     )}
@@ -529,7 +533,7 @@ const DriverTrips = () => {
               </div>
               {isOverdue && ['scheduled', 'boarding'].includes(trip.status) ? (
                 <p className="driver-intercity-trip-guidance driver-intercity-trip-guidance--overdue" role="status">
-                  The departure grace period has passed. This trip is overdue and cannot be started; await passenger refund requests and admin review.
+                  {tr('driver.overdueGuidance', 'The departure grace period has passed. This trip is overdue and cannot be started; await passenger refund requests and admin review.')}
                 </p>
               ) : trip.isVehicleTrip && trip.rideType === 'intercity' && trip.status === 'scheduled' ? (
                 <p className="driver-intercity-trip-guidance">

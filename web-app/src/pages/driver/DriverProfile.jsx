@@ -189,7 +189,7 @@ const DriverProfile = () => {
 
   const tabs = [
     { id: 'info', label: t('profile.personalInfo'), icon: <FaUser /> },
-    { id: 'places', label: 'Places', icon: <FaMapMarkerAlt /> },
+    { id: 'places', label: t('driver.places') === 'driver.places' ? 'Places' : t('driver.places'), icon: <FaMapMarkerAlt /> },
     { id: 'documents', label: t('profile.documents'), icon: <FaFileAlt /> },
     { id: 'payment', label: t('profile.withdrawalAccount') || 'Payment', icon: <FaWallet /> },
     { id: 'settings', label: t('profile.settings'), icon: <FaCog /> }
@@ -389,20 +389,20 @@ const DriverProfile = () => {
             <div className="profile-review-notice" style={{ marginTop: 14, display: 'flex', gap: 10, alignItems: 'flex-start', padding: '12px 14px', borderRadius: 12, background: 'rgba(15, 118, 110, 0.08)', border: '1px solid rgba(15, 118, 110, 0.2)' }}>
               <FaShieldAlt style={{ marginTop: 2, color: '#0f766e', flexShrink: 0 }} />
               <div>
-                <strong style={{ display: 'block', fontSize: 13 }}>Identity verification for profile changes</strong>
+                <strong style={{ display: 'block', fontSize: 13 }}>{t('passenger.identityVerificationTitle')}</strong>
                 <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>
-                  Enter your Fayda ID to submit name or email changes for admin review.
+                  {t('passenger.identityVerificationDesc')}
                 </p>
               </div>
             </div>
             <div style={{ marginTop: 12 }}>
               <Input
-                label="Fayda ID (16 digits)"
+                label={t('passenger.faydaIdLabel')}
                 name="faydaId"
                 value={faydaId}
                 onChange={(e) => setFaydaId(e.target.value.replace(/\D/g, '').slice(0, 16))}
                 icon={<FaShieldAlt />}
-                helperText="The ID is required for every profile change and is checked by an admin before your information is updated."
+                helperText={t('passenger.faydaIdHelper')}
                 inputMode="numeric"
                 maxLength={16}
                 placeholder="1234567890123456"
@@ -445,7 +445,7 @@ const DriverProfile = () => {
         <div className="settings-section">
           <Card padding="lg">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <h2 className="section-title" style={{ margin: 0 }}><FaMapMarkerAlt /> Saved Places</h2>
+              <h2 className="section-title" style={{ margin: 0 }}><FaMapMarkerAlt /> {t('driver.savedPlaces')}</h2>
               <button
                 className="doc-upload-btn"
                 style={{ padding: '6px 14px', fontSize: 12 }}
@@ -514,7 +514,7 @@ const DriverProfile = () => {
                   )}
                 </div>
                 <Button onClick={handleAddSavedPlace} loading={savingPlace} icon={<FaCheck />} style={{ width: '100%' }}>
-                  Save Place
+                  {t('driver.savePlace')}
                 </Button>
               </div>
             )}
@@ -522,8 +522,8 @@ const DriverProfile = () => {
             {savedPlaces.length === 0 ? (
               <div style={{ textAlign: 'center', padding: 24, color: 'var(--text-muted)' }}>
                 <FaMapMarkerAlt size={32} style={{ opacity: 0.3, marginBottom: 8 }} />
-                <p style={{ fontWeight: 600 }}>No saved places</p>
-                <p style={{ fontSize: 13 }}>Add your frequent locations above</p>
+                <p style={{ fontWeight: 600 }}>{t('driver.noSavedPlaces')}</p>
+                <p style={{ fontSize: 13 }}>{t('driver.addFrequentLocations')}</p>
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

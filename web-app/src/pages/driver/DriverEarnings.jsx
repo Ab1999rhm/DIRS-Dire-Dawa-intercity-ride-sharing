@@ -11,7 +11,7 @@ import { useToast } from '../../components/common/Toast';
 import './Driver.css';
 
 const DriverEarnings = () => {
-  const { t } = useLanguage();
+  const { t, translateCity = (v) => v, translateStatus = (v) => v } = useLanguage();
   const { user, socket } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
@@ -149,7 +149,7 @@ const DriverEarnings = () => {
     return (
       <div className="driver-page driver-earnings-page">
         <div className="earnings-page-header">
-          <span className="earnings-page-kicker"><FaWallet /> Driver wallet</span>
+          <span className="earnings-page-kicker"><FaWallet /> {t('driver.driverWallet')}</span>
           <h1 className="page-title">{t('driver.earnings')}</h1>
         </div>
         <div className="skeleton-card" />
@@ -162,9 +162,9 @@ const DriverEarnings = () => {
     <div className="driver-page driver-earnings-page">
       <div className="earnings-page-header">
         <div>
-          <span className="earnings-page-kicker"><FaWallet /> Driver wallet</span>
+          <span className="earnings-page-kicker"><FaWallet /> {t('driver.driverWallet')}</span>
           <h1 className="page-title">{t('driver.earnings')}</h1>
-          <p>Track your available payout, completed trips, and withdrawals.</p>
+          <p>{t('driver.walletDesc')}</p>
         </div>
         <div className="earnings-page-header-icon"><FaMoneyBillWave /></div>
       </div>
@@ -174,33 +174,33 @@ const DriverEarnings = () => {
       <Card className="balance-card earnings-wallet-card" padding="lg">
         <div className="earnings-wallet-top">
           <div>
-            <span className="earnings-wallet-label">Available to withdraw</span>
+            <span className="earnings-wallet-label">{t('driver.availableToWithdraw')}</span>
             <div className="earnings-wallet-amount">{availableBalance.toFixed(2)} <span>ETB</span></div>
           </div>
           <div className="earnings-wallet-icon"><FaWallet /></div>
         </div>
         <div className="earnings-wallet-footer">
-          <div><span>Lifetime net earnings</span><strong>{earnings.total.toFixed(2)} ETB</strong></div>
-          <p>Passenger tax and Chapa fees are added to the passenger total. Platform commission is deducted from the trip fare.</p>
+          <div><span>{t('driver.lifetimeNetEarnings')}</span><strong>{earnings.total.toFixed(2)} ETB</strong></div>
+          <p>{t('driver.commissionNote')}</p>
         </div>
       </Card>
 
       <Card className="earnings-section earnings-withdraw-card" padding="lg">
         <div className="earnings-section-heading">
           <div>
-            <h2 className="section-title">Withdraw funds</h2>
-            <p>Available funds can be requested for payout.</p>
+            <h2 className="section-title">{t('driver.withdrawFunds')}</h2>
+            <p>{t('driver.withdrawFundsDesc')}</p>
           </div>
         </div>
 
         <div className="input-group" style={{ marginBottom: 16 }}>
-          <label>Amount (min 100 ETB)</label>
+          <label>{t('driver.amountMin100')}</label>
           <div className="input-wrapper driver-withdraw-amount-wrapper">
             <FaMoneyBillWave className="input-icon driver-withdraw-amount-icon" />
             <input
               className="driver-withdraw-amount-input"
               type="number"
-              placeholder="Enter amount"
+              placeholder={t('driver.enterAmount')}
               value={withdrawAmount}
               onChange={e => setWithdrawAmount(e.target.value)}
               min="100"
@@ -216,16 +216,16 @@ const DriverEarnings = () => {
           if (defaultAcc?.accountName) {
             return (
               <div style={{ padding: '12px 16px', background: 'var(--bg-secondary, #f8fafc)', borderRadius: 10, marginBottom: 16, border: '1px solid var(--border-light, #e2e8f0)' }}>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 4 }}>Withdrawal to</div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 4 }}>{t('driver.withdrawalTo')}</div>
                 <div style={{ fontWeight: 600, fontSize: 14 }}>{defaultAcc.accountName}</div>
                 <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
                   {defaultAcc.method === 'telebirr' ? 'Telebirr' : defaultAcc.method === 'cbe_birr' ? 'CBE Birr' : 'Bank'}: {defaultAcc.accountNumber}
                 </div>
                 {accounts.length > 1 && (
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{accounts.length} accounts available</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{accounts.length} {t('driver.accountsAvailable')}</div>
                 )}
                 <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
-                  Change in <span style={{ color: 'var(--primary)', cursor: 'pointer' }} onClick={() => navigate('/driver/profile')}>Profile → Payment</span>
+                  {t('driver.changeIn')} <span style={{ color: 'var(--primary)', cursor: 'pointer' }} onClick={() => navigate('/driver/profile')}>{t('driver.profilePayment')}</span>
                 </div>
               </div>
             );
@@ -233,14 +233,14 @@ const DriverEarnings = () => {
           return (
             <div style={{ padding: '12px 16px', background: '#fef3c7', borderRadius: 10, marginBottom: 16, border: '1px solid #fcd34d' }}>
               <div style={{ fontSize: 13, color: '#92400e' }}>
-                Please set up your withdrawal method in <span style={{ fontWeight: 600, cursor: 'pointer' }} onClick={() => navigate('/driver/profile')}>Profile → Payment</span> before withdrawing.
+                {t('driver.setupWithdrawalPromptPrefix')} <span style={{ fontWeight: 600, cursor: 'pointer' }} onClick={() => navigate('/driver/profile')}>{t('driver.profilePayment')}</span> {t('driver.setupWithdrawalPromptSuffix')}
               </div>
             </div>
           );
         })()}
 
         <div className="driver-withdraw-note">
-          <FaClock size={13} /> <span>Withdrawals are reviewed and approved by an admin before processing (1-3 business days).</span>
+          <FaClock size={13} /> <span>{t('driver.withdrawalReviewNote')}</span>
         </div>
         <button
           type="button"
@@ -248,7 +248,7 @@ const DriverEarnings = () => {
           onClick={handleWithdraw}
           style={{ width: '100%', padding: '12px', background: '#2563eb', color: 'white', border: 'none', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer', marginBottom: '8px' }}
         >
-          <FaArrowUp style={{ marginRight: 6 }} /> {withdrawing ? 'Processing...' : '📲 Request Withdrawal'}
+          <FaArrowUp style={{ marginRight: 6 }} /> {withdrawing ? t('driver.processing') : t('driver.requestWithdrawal')}
         </button>
         <button
           type="button"
@@ -256,7 +256,7 @@ const DriverEarnings = () => {
           onClick={handleInstantCashout}
           style={{ width: '100%', padding: '12px', background: '#059669', color: 'white', border: 'none', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer' }}
         >
-          ⚡ {withdrawing ? 'Processing...' : `Cashout Full Balance (${availableBalance?.toFixed(2)} ETB)`}
+          ⚡ {withdrawing ? t('driver.processing') : `${t('driver.cashoutFullBalance')} (${availableBalance?.toFixed(2)} ETB)`}
         </button>
       </Card>
 
@@ -264,7 +264,7 @@ const DriverEarnings = () => {
         <div className="earnings-section-heading">
           <div>
             <h2 className="section-title">{t('driver.earningsStats')}</h2>
-            <p>Net trip payouts credited to your wallet.</p>
+            <p>{t('driver.netTripPayoutsDesc')}</p>
           </div>
         </div>
         <div className="earnings-cards earnings-stat-cards">
@@ -287,7 +287,7 @@ const DriverEarnings = () => {
         <div className="earnings-section-heading">
           <div>
             <h2 className="section-title">{t('driver.earningsHistory')}</h2>
-            <p>Completed trip payouts and withdrawal activity.</p>
+            <p>{t('driver.completedPayoutsDesc')}</p>
           </div>
         </div>
 
@@ -318,22 +318,22 @@ const DriverEarnings = () => {
                   <div className="earnings-history-copy">
                     <h4>
                       {payment.type === 'withdrawal' 
-                        ? `Withdrawal - ${payment.method || 'N/A'}`
+                        ? `${t('driver.withdrawalLabel')} - ${payment.method || 'N/A'}`
                         : payment.vehicleTrip
-                          ? `${payment.vehicleTrip.departureCity} → ${payment.vehicleTrip.destinationCity}`
+                          ? `${translateCity(payment.vehicleTrip.departureCity)} → ${translateCity(payment.vehicleTrip.destinationCity)}`
                           : payment.trip?.pickupLocation?.address
-                            ? `${payment.trip.pickupLocation.address} → ${payment.trip.dropoffLocation?.address || 'N/A'}`
-                            : 'Trip Earning'
+                            ? `${translateCity(payment.trip.pickupLocation.address)} → ${translateCity(payment.trip.dropoffLocation?.address) || 'N/A'}`
+                            : t('driver.tripEarning')
                       }
                     </h4>
                     <span className="history-date">{formatDate(payment.createdAt)}</span>
                     {payment.type === 'trip_payment' && (
                       <span className="earnings-history-breakdown">
-                        Fare ETB {Number(payment.fareAmount || payment.amount || 0).toFixed(2)}
+                        {t('driver.fareLabel')} ETB {Number(payment.fareAmount || payment.amount || 0).toFixed(2)}
                         {' · '}
                         {isUnsettledIntercity
-                          ? 'Commission calculated when trip completes'
-                          : `Platform commission ETB ${Number(payment.platformCommission || 0).toFixed(2)}`}
+                          ? t('driver.commissionOnComplete')
+                          : `${t('driver.platformCommission')} ETB ${Number(payment.platformCommission || 0).toFixed(2)}`}
                       </span>
                     )}
                   </div>
@@ -344,17 +344,17 @@ const DriverEarnings = () => {
                       {payment.type === 'withdrawal'
                         ? `-${Number(payment.amount || 0).toFixed(2)} ETB`
                         : isUnsettledIntercity
-                          ? 'Pending'
+                          ? t('driver.pending')
                           : `+${Number(payment.driverEarnings ?? payment.amount ?? 0).toFixed(2)} ETB`}
                     </span>
                     {payment.type === 'trip_payment' && (
-                      <small>{isUnsettledIntercity ? 'Held until trip completes' : 'Net payout'}</small>
+                      <small>{isUnsettledIntercity ? t('driver.heldUntilComplete') : t('driver.netPayout')}</small>
                     )}
                   </div>
                   <span className={`earnings-status ${isUnsettledIntercity ? 'pending' : payment.status}`}>
                     {payment.type === 'trip_payment' && payment.status === 'completed'
-                      ? (isUnsettledIntercity ? 'In escrow' : 'Credited')
-                      : payment.status}
+                      ? (isUnsettledIntercity ? t('driver.inEscrow') : t('driver.credited'))
+                      : translateStatus(payment.status)}
                   </span>
                 </div>
               </Card>
