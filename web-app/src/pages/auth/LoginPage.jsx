@@ -10,7 +10,7 @@ import './Auth.css';
 import './AuthGlassRedesign.css';
 
 const LoginPage = () => {
-  const { t } = useLanguage();
+  const { t, translateCity } = useLanguage();
   const { login } = useAuth();
   const navigate = useNavigate();
 
@@ -66,9 +66,9 @@ const LoginPage = () => {
           <img src="/images/city-transport.jpg" alt="Dire Dawa Ride Sharing" className="auth-visual-img" />
           <div className="auth-visual-scrim" />
           <div className="auth-visual-top">
-            <span className="auth-visual-brand"><FaCar /> DIRS · Dire Dawa</span>
-            <h1 className="auth-visual-title">Move Across Dire Dawa &amp; Beyond</h1>
-            <p className="auth-visual-sub">Live GPS tracking, verified drivers, and seamless city &amp; intercity rides.</p>
+            <span className="auth-visual-brand"><FaCar /> {t('auth.visualBrandLogin')}</span>
+            <h1 className="auth-visual-title">{t('auth.visualTitleLogin')}</h1>
+            <p className="auth-visual-sub">{t('auth.visualSubLogin')}</p>
           </div>
           <div className="auth-visual-middle">
             <svg className="auth-visual-route-svg" viewBox="0 0 420 110" aria-hidden="true">
@@ -83,16 +83,16 @@ const LoginPage = () => {
               <circle cx="28" cy="78" r="7" fill="#34d399" stroke="#fff" strokeWidth="2" />
               <circle cx="206" cy="58" r="6" fill="#38bdf8" stroke="#fff" strokeWidth="2" />
               <circle cx="388" cy="38" r="7" fill="#2563eb" stroke="#fff" strokeWidth="2" />
-              <text x="28" y="100" fontSize="11" fontWeight="700" fill="#a7f3d0">Dire Dawa</text>
-              <text x="192" y="42" fontSize="11" fontWeight="700" fill="#bae6fd">Harar</text>
-              <text x="326" y="24" fontSize="11" fontWeight="700" fill="#93c5fd">Addis Ababa</text>
+              <text x="28" y="100" fontSize="11" fontWeight="700" fill="#a7f3d0">{translateCity('Dire Dawa')}</text>
+              <text x="192" y="42" fontSize="11" fontWeight="700" fill="#bae6fd">{translateCity('Harar')}</text>
+              <text x="326" y="24" fontSize="11" fontWeight="700" fill="#93c5fd">{translateCity('Addis Ababa')}</text>
             </svg>
           </div>
           <div className="auth-visual-bottom">
             <div className="auth-visual-pills">
-              <span className="auth-visual-pill"><FaCar /> 200+ Drivers</span>
-              <span className="auth-visual-pill"><FaMapMarkerAlt /> Live GPS</span>
-              <span className="auth-visual-pill"><FaShieldAlt /> SOS Protected</span>
+              <span className="auth-visual-pill"><FaCar /> {t('auth.pillDrivers')}</span>
+              <span className="auth-visual-pill"><FaMapMarkerAlt /> {t('auth.pillGps')}</span>
+              <span className="auth-visual-pill"><FaShieldAlt /> {t('auth.pillSos')}</span>
             </div>
           </div>
         </div>

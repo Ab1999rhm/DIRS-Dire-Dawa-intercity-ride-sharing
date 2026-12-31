@@ -1,5 +1,6 @@
 import React from 'react';
 import { FaCar, FaBus, FaTaxi } from 'react-icons/fa';
+import { useLanguage } from '../../context/LanguageContext';
 import './VehicleCategorySelector.css';
 
 const BajajIcon = () => <span style={{ fontSize: '1.4em' }}>🛺</span>;
@@ -68,6 +69,7 @@ export const VEHICLE_CATEGORIES = [
 ];
 
 const VehicleCategorySelector = ({ selectedCategory, onSelectCategory, getFareEstimate, rideType, passengersCount = 1, categories = VEHICLE_CATEGORIES }) => {
+  const { t, translateVehicleType } = useLanguage();
   const availableCategories = categories.filter((cat) => {
     const supportsRideType = rideType === 'intercity' || rideType === 'interCity'
       ? cat.rideType === 'intercity' || cat.rideType === 'both'
@@ -75,9 +77,20 @@ const VehicleCategorySelector = ({ selectedCategory, onSelectCategory, getFareEs
     return supportsRideType && Number(cat.capacity) >= Number(passengersCount || 1);
   });
 
+  const getCategoryDesc = (cat) => {
+    const keyMap = {
+      bajaj: 'passenger.catBajajDesc',
+      car: 'passenger.catCarDesc',
+      minivan: 'passenger.catMinivanDesc',
+      minibus: 'passenger.catMinibusDesc',
+      bus: 'passenger.catBusDesc'
+    };
+    return keyMap[cat.id] ? t(keyMap[cat.id]) : cat.desc;
+  };
+
   return (
     <div className="vehicle-tier-container">
-      <h4 className="tier-title">Select Ride Category</h4>
+      <h4 className="tier-title">{t('passenger.selectRideCategory')}</h4>
       <div className="tier-grid">
         {availableCategories.map((cat) => {
           const fareEstimate = getFareEstimate(cat);
@@ -93,18 +106,18 @@ const VehicleCategorySelector = ({ selectedCategory, onSelectCategory, getFareEs
               <div className="tier-icon">{cat.icon}</div>
               <div className="tier-details">
                 <div className="tier-name-row">
-                  <strong className="tier-name">{cat.name}</strong>
+                  <strong className="tier-name">{translateVehicleType(cat.id || cat.name)}</strong>
                   <span className="tier-price">
                     {Number.isFinite(estimatedCost) ? `ETB ${estimatedCost.toFixed(2)}` : '—'}
                   </span>
                 </div>
-                <span className="tier-sub">{cat.capacityLabel || `${cat.capacity} Seats`} • ETA {cat.eta}</span>
+                <span className="tier-sub">{`${cat.capacity} ${t('passenger.seatsLabel')}`} • {cat.eta === 'Scheduled' ? t('passenger.scheduledEta') : `ETA ${cat.eta}`}</span>
                 {Number(passengersCount) > 1 && Number.isFinite(estimatedCost) && (
                   <span className="tier-price-per-person">
-                    ETB {(estimatedCost / Number(passengersCount)).toFixed(2)} per passenger
+                    ETB {(estimatedCost / Number(passengersCount)).toFixed(2)} / {t('passenger.perPassenger')}
                   </span>
                 )}
-                <p className="tier-desc">{cat.desc}</p>
+                <p className="tier-desc">{getCategoryDesc(cat)}</p>
               </div>
             </div>
           );

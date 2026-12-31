@@ -483,21 +483,21 @@ const RegisterPage = () => {
           <img src="/images/ride-sharing.jpg" alt="DIRS Onboarding" className="auth-visual-img" />
           <div className="auth-visual-scrim" />
           <div className="auth-visual-top">
-            <span className="auth-visual-brand"><FaCar /> DIRS Onboarding</span>
+            <span className="auth-visual-brand"><FaCar /> {t('auth.visualBrandReg')}</span>
             <h1 className="auth-visual-title">
-              {formData.role === 'driver' ? 'Drive & Earn Across Dire Dawa' : 'Your Ride, Seat & Ticket in Seconds'}
+              {formData.role === 'driver' ? t('auth.visualTitleRegDriver') : t('auth.visualTitleRegPassenger')}
             </h1>
             <p className="auth-visual-sub">
               {formData.role === 'driver'
-                ? 'Submit your account, license, Fayda ID, and vehicle documents for quick verification.'
-                : 'Book city Bajaj or intercity buses with seat selection, digital QR tickets, and SOS safety.'}
+                ? t('auth.visualSubRegDriver')
+                : t('auth.visualSubRegPassenger')}
             </p>
           </div>
           <div className="auth-visual-bottom">
             <div className="auth-visual-pills">
-              <span className="auth-visual-pill"><FaCheckCircle /> Step 1: Account</span>
+              <span className="auth-visual-pill"><FaCheckCircle /> {t('auth.step1Account')}</span>
               <span className="auth-visual-pill">
-                <FaShieldAlt /> {formData.role === 'driver' ? 'Step 2: Driver Docs' : 'Step 2: OTP Verify'}
+                <FaShieldAlt /> {formData.role === 'driver' ? t('auth.step2Docs') : t('auth.step2Otp')}
               </span>
             </div>
           </div>

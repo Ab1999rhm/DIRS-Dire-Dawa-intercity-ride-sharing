@@ -2471,8 +2471,8 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
                         <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.label}</span>
                         {s.sublabel && <span style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.sublabel}</span>}
                       </div>
-                      {s.source === 'saved' && <span style={{ fontSize: 9, fontWeight: 700, color: '#2563eb', background: 'rgba(37,99,235,0.1)', padding: '2px 6px', borderRadius: 8, flexShrink: 0 }}>SAVED</span>}
-                      {s.source === 'recent' && <span style={{ fontSize: 9, fontWeight: 700, color: '#10b981', background: 'rgba(16,185,129,0.1)', padding: '2px 6px', borderRadius: 8, flexShrink: 0 }}>RECENT</span>}
+                      {s.source === 'saved' && <span style={{ fontSize: 9, fontWeight: 700, color: '#2563eb', background: 'rgba(37,99,235,0.1)', padding: '2px 6px', borderRadius: 8, flexShrink: 0 }}>{t('passenger.savedBadge')}</span>}
+                      {s.source === 'recent' && <span style={{ fontSize: 9, fontWeight: 700, color: '#10b981', background: 'rgba(16,185,129,0.1)', padding: '2px 6px', borderRadius: 8, flexShrink: 0 }}>{t('passenger.recentBadge')}</span>}
                     </div>
                   ))}
                 </div>
@@ -2528,8 +2528,8 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
                         <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.label}</span>
                         {s.sublabel && <span style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.sublabel}</span>}
                       </div>
-                      {s.source === 'saved' && <span style={{ fontSize: 9, fontWeight: 700, color: '#2563eb', background: 'rgba(37,99,235,0.1)', padding: '2px 6px', borderRadius: 8, flexShrink: 0 }}>SAVED</span>}
-                      {s.source === 'recent' && <span style={{ fontSize: 9, fontWeight: 700, color: '#10b981', background: 'rgba(16,185,129,0.1)', padding: '2px 6px', borderRadius: 8, flexShrink: 0 }}>RECENT</span>}
+                      {s.source === 'saved' && <span style={{ fontSize: 9, fontWeight: 700, color: '#2563eb', background: 'rgba(37,99,235,0.1)', padding: '2px 6px', borderRadius: 8, flexShrink: 0 }}>{t('passenger.savedBadge')}</span>}
+                      {s.source === 'recent' && <span style={{ fontSize: 9, fontWeight: 700, color: '#10b981', background: 'rgba(16,185,129,0.1)', padding: '2px 6px', borderRadius: 8, flexShrink: 0 }}>{t('passenger.recentBadge')}</span>}
                     </div>
                   ))}
                 </div>
@@ -2538,7 +2538,7 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
           </div>
           {bookingStep === 1 && pickupCoords && dropoffCoords && (
             <button className="booking-continue-btn" onClick={() => setBookingStep(2)}>
-              Continue <FaArrowRight />
+              {t('passenger.continueBtn')} <FaArrowRight />
             </button>
           )}
         </div>
@@ -2547,7 +2547,7 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
           <div className="booking-step">
             <div className="booking-step-header">
               <span className="booking-step-number">2</span>
-              <span className="booking-step-label">Scheduled Intercity Trips</span>
+              <span className="booking-step-label">{t('passenger.scheduledIntercityTrips')}</span>
             </div>
             <IntercityBooking
               departureCity="Dire Dawa"
@@ -2562,7 +2562,7 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
             <div className="booking-step-header">
               <span className="booking-step-number">2</span>
               <span className="booking-step-label">
-                {rideType === 'intercity' ? 'Intercity Ride' : 'Intra-City Ride'}
+                {rideType === 'intercity' ? t('passenger.intercityRide') : t('passenger.intraCityRide')}
               </span>
               {bookingStep > 2 && selectedVehicle && (
                 <span className="booking-step-done">✓ {selectedVehicle.name}</span>
@@ -2594,8 +2594,8 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
               background: 'var(--bg-secondary, #f8fafc)'
             }}>
               <div>
-                <strong style={{ display: 'flex', alignItems: 'center', gap: 7 }}><FaUsers /> Passengers</strong>
-                <small style={{ color: 'var(--text-muted)' }}>Fare is calculated per passenger.</small>
+                <strong style={{ display: 'flex', alignItems: 'center', gap: 7 }}><FaUsers /> {t('passenger.passengersLabel')}</strong>
+                <small style={{ color: 'var(--text-muted)' }}>{t('passenger.farePerPassengerNote')}</small>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 <button
@@ -2644,17 +2644,17 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
           <div className="booking-step">
             <div className="booking-step-header">
               <span className="booking-step-number">3</span>
-              <span className="booking-step-label">Fare Breakdown</span>
+              <span className="booking-step-label">{t('passenger.fareBreakdownTitle')}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0 0 8px 0' }}>
-              <span style={{ fontWeight: 600, fontSize: 14 }}>Estimated Total</span>
+              <span style={{ fontWeight: 600, fontSize: 14 }}>{t('passenger.estimatedTotal')}</span>
               <button
                 type="button"
                 disabled={!fareEstimateReady || fareEstimateLoading}
                 onClick={() => setShowFareBreakdown(true)}
                 style={{ background: 'none', border: 'none', color: '#2563eb', fontSize: '12px', fontWeight: 'bold', cursor: fareEstimateReady && !fareEstimateLoading ? 'pointer' : 'not-allowed', opacity: fareEstimateReady && !fareEstimateLoading ? 1 : 0.5, display: 'flex', alignItems: 'center', gap: '4px' }}
               >
-                <FaCalculator /> View Itemized Breakdown
+                <FaCalculator /> {t('passenger.viewItemizedBreakdown')}
               </button>
             </div>
             <div className="fare-summary">
@@ -2682,7 +2682,7 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
               </div>
               {fare.passengerCount > 1 && (
                 <div className="fare-row">
-                  <span>Per passenger</span>
+                  <span>{t('passenger.perPassenger')}</span>
                   <span>ETB {fare.perPassengerTotal.toFixed(2)}</span>
                 </div>
               )}
@@ -2698,7 +2698,7 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
                   setBookingStep(5);
                 }
               }}>
-                Continue <FaArrowRight />
+                {t('passenger.continueBtn')} <FaArrowRight />
               </button>
             )}
           </div>
@@ -2709,7 +2709,7 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
           <div className="booking-step">
             <div className="booking-step-header">
               <span className="booking-step-number">4</span>
-              <span className="booking-step-label">Select Bus Seats</span>
+              <span className="booking-step-label">{t('passenger.selectBusSeats')}</span>
               {bookingStep > 4 && selectedSeats.length > 0 && (
                 <span className="booking-step-done">✓ Seats: {selectedSeats.join(', ')}</span>
               )}
@@ -2751,11 +2751,11 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
                 fontSize: 14
               }}
             >
-              <FaChair /> {selectedSeats.length > 0 ? `Seats: ${selectedSeats.join(', ')} (Tap to change)` : 'Pick Intercity Bus Seats'}
+              <FaChair /> {selectedSeats.length > 0 ? `${t('passenger.seatsLabel')}: ${selectedSeats.join(', ')}` : t('passenger.pickIntercityBusSeats')}
             </button>
             {bookingStep === 4 && selectedSeats.length > 0 && (
               <button className="booking-continue-btn" onClick={() => setBookingStep(5)}>
-                Continue <FaArrowRight />
+                {t('passenger.continueBtn')} <FaArrowRight />
               </button>
             )}
           </div>
@@ -2766,14 +2766,14 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
           <div className="booking-step">
             <div className="booking-step-header">
               <span className="booking-step-number">5</span>
-              <span className="booking-step-label">Schedule Ride</span>
+              <span className="booking-step-label">{t('passenger.scheduleRideTitle')}</span>
               {scheduleEnabled && scheduledTime && (
                 <span className="booking-step-done">✓ {formatDateTime12h(scheduledTime)}</span>
               )}
             </div>
             <div className="schedule-ride-toggle">
               <span className="schedule-toggle-label">
-                <FaClock /> Schedule for later
+                <FaClock /> {t('passenger.scheduleForLater')}
               </span>
               <button
                 className={`schedule-toggle-switch ${scheduleEnabled ? 'active' : ''}`}
@@ -2791,7 +2791,7 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
             )}
             {bookingStep === 5 && (
               <button className="booking-continue-btn" onClick={() => setBookingStep(6)}>
-                Continue <FaArrowRight />
+                {t('passenger.continueBtn')} <FaArrowRight />
               </button>
             )}
           </div>
@@ -2802,7 +2802,7 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
           <div className="booking-step">
             <div className="booking-step-header">
               <span className="booking-step-number">6</span>
-              <span className="booking-step-label">Payment Method</span>
+              <span className="booking-step-label">{t('passenger.paymentMethodTitle')}</span>
             </div>
             <div className="passenger-payment-grid">
               {[
@@ -2823,7 +2823,7 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
             </div>
             {bookingStep === 6 && (
               <button className="booking-continue-btn" onClick={() => setBookingStep(7)}>
-                Continue <FaArrowRight />
+                {t('passenger.continueBtn')} <FaArrowRight />
               </button>
             )}
           </div>
@@ -2835,25 +2835,25 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
             <div className="booking-step-header">
               <span className="booking-step-number">7</span>
               <div>
-                <span className="booking-step-label">Review your booking</span>
-                <p className="booking-final-subtitle">Check your trip details and payment total before requesting a driver.</p>
+                <span className="booking-step-label">{t('passenger.reviewBookingTitle')}</span>
+                <p className="booking-final-subtitle">{t('passenger.reviewBookingSub')}</p>
               </div>
             </div>
             <div className="booking-final-route">
               <div className="booking-final-route-point">
                 <span className="booking-route-dot pickup"></span>
-                <div><small>Pickup</small><strong>{pickup}</strong></div>
+                <div><small>{t('passenger.pickupLabel')}</small><strong>{translateCity(pickup)}</strong></div>
               </div>
               <div className="booking-final-route-line"></div>
               <div className="booking-final-route-point">
                 <span className="booking-route-dot dropoff"></span>
-                <div><small>Drop-off</small><strong>{dropoff}</strong></div>
+                <div><small>{t('passenger.dropoffLabel')}</small><strong>{translateCity(dropoff)}</strong></div>
               </div>
             </div>
             <div className="booking-final-details">
-              <div><span>Vehicle</span><strong>{selectedVehicle?.label || selectedVehicle?.name || '—'}</strong></div>
-              <div><span>Passengers</span><strong>{fare.passengerCount}</strong></div>
-              <div><span>Payment method</span><strong style={{ textTransform: 'capitalize' }}>{paymentMethod}</strong></div>
+              <div><span>{t('passenger.vehicleLabel')}</span><strong>{translateVehicleType(selectedVehicle?.id || selectedVehicle?.name || '') || '—'}</strong></div>
+              <div><span>{t('passenger.passengersLabel')}</span><strong>{fare.passengerCount}</strong></div>
+              <div><span>{t('passenger.paymentMethodTitle')}</span><strong style={{ textTransform: 'capitalize' }}>{paymentMethod}</strong></div>
             </div>
             <div className="booking-final-fare">
               {fare.passengerCount > 1 && (
@@ -2922,7 +2922,7 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
 
       <div className="passenger-quick-actions">
         <h2 className="passenger-section-title">
-          <FaUserShield /> Manage your account
+          <FaUserShield /> {t('passenger.manageAccount')}
         </h2>
         <div className="passenger-actions-grid">
           <div className="passenger-action-card" onClick={() => navigate('/passenger/history')}>
@@ -2956,15 +2956,15 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
       <Modal
         isOpen={showBookingConfirm}
         onClose={() => setShowBookingConfirm(false)}
-        title="Review your ride request"
+        title={t('passenger.reviewRideRequest')}
         size="md"
       >
         <div className="booking-review-modal">
           <div className="booking-review-intro">
             <FaCar />
             <div>
-              <strong>Everything look right?</strong>
-              <span>Your request will be sent to the driver you selected.</span>
+              <strong>{t('passenger.looksRight')}</strong>
+              <span>{t('passenger.looksRightSub')}</span>
             </div>
           </div>
           <div className="booking-review-route">
@@ -3002,14 +3002,14 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
               : 'No additional payment-provider fee is included for this payment method.'}
           </p>
           <div className="booking-review-actions">
-            <button type="button" className="btn btn-ghost" onClick={() => setShowBookingConfirm(false)}>Back to edit</button>
+            <button type="button" className="btn btn-ghost" onClick={() => setShowBookingConfirm(false)}>{t('passenger.backToEdit')}</button>
             <button
               type="button"
               className="btn btn-primary"
               disabled={loading || !fareEstimateReady || fareEstimateLoading}
               onClick={handleConfirmBooking}
             >
-              Confirm booking
+              {t('passenger.confirmBooking')}
             </button>
           </div>
         </div>
@@ -3067,9 +3067,9 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
         route={activeRide?.pickupLocation?.address && activeRide?.dropoffLocation?.address ? `${activeRide.pickupLocation.address} → ${activeRide.dropoffLocation.address}` : ''}
       />
 
-      <Modal isOpen={sosModalOpen} onClose={handleSOSClose} title="🚨 Emergency SOS" size="sm">
+      <Modal isOpen={sosModalOpen} onClose={handleSOSClose} title={`🚨 ${t('passenger.emergencySos')}`} size="sm">
         <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 12 }}>
-          Select the type of emergency. Your live location is sent to the admin command center and your emergency contacts.
+          {t('passenger.sosDesc')}
         </p>
         {sosLocation ? (
           <p style={{ fontSize: 12, color: 'var(--primary)', fontWeight: 600, marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -3137,7 +3137,7 @@ const PassengerHome = ({ initialRideType = 'intraCity' }) => {
                   cursor: 'pointer',
                 }}
               >
-                {sosSending ? 'Sending…' : '🚨 Send SOS Alert'}
+                {sosSending ? t('passenger.sendingAlert') : `🚨 ${t('passenger.sendSosAlert')}`}
               </button>
             </div>
           </div>

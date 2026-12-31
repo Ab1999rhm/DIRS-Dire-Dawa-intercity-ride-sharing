@@ -1,5 +1,6 @@
 import React from 'react';
 import { FaTimes, FaCheck } from 'react-icons/fa';
+import { useLanguage } from '../../context/LanguageContext';
 import './SeatPickerModal.css';
 
 // Generate seat layout based on vehicle type and capacity
@@ -36,6 +37,7 @@ const generateSeatLayout = (vehicleType, capacity) => {
 };
 
 const SeatPickerModal = ({ isOpen, onClose, selectedSeats = [], onConfirmSeats, passengersCount = 1, vehicleType = 'minibus', capacity = 16, takenSeats = [], tripInfo = null }) => {
+  const { t } = useLanguage();
   if (!isOpen) return null;
 
   const seatLayout = generateSeatLayout(vehicleType, capacity);
@@ -60,7 +62,7 @@ const SeatPickerModal = ({ isOpen, onClose, selectedSeats = [], onConfirmSeats, 
       <div className="modal-overlay">
         <div className="seat-modal">
           <div className="seat-modal-header">
-            <h3>Number of Passengers</h3>
+            <h3>{t('passenger.numberOfPassengers')}</h3>
             <button className="close-btn" onClick={onClose}><FaTimes /></button>
           </div>
           <div style={{ padding: '20px', textAlign: 'center' }}>
@@ -83,10 +85,10 @@ const SeatPickerModal = ({ isOpen, onClose, selectedSeats = [], onConfirmSeats, 
                 style={{ padding: '10px 20px', fontSize: '18px', cursor: count >= 4 ? 'not-allowed' : 'pointer' }}
               >+</button>
             </div>
-            <p style={{ color: '#666', fontSize: '14px' }}>Maximum 4 passengers for car rides</p>
+            <p style={{ color: '#666', fontSize: '14px' }}>{t('passenger.maxFourCar')}</p>
           </div>
           <button className="confirm-seat-btn" onClick={onClose}>
-            <FaCheck /> Confirm {count} Passenger(s)
+            <FaCheck /> {t('passenger.confirmSeatsBtn')} ({count})
           </button>
         </div>
       </div>
@@ -97,13 +99,13 @@ const SeatPickerModal = ({ isOpen, onClose, selectedSeats = [], onConfirmSeats, 
     <div className="modal-overlay">
       <div className="seat-modal">
         <div className="seat-modal-header">
-          <h3>Select Your Seats ({selectedSeats.length}/{passengersCount})</h3>
+          <h3>{t('passenger.selectSeats')} ({selectedSeats.length}/{passengersCount})</h3>
           <button className="close-btn" onClick={onClose}><FaTimes /></button>
         </div>
 
         <div className="bus-container">
           <div className="bus-driver-row">
-            <span className="driver-wheel">🛞 Driver Position</span>
+            <span className="driver-wheel">🛞 {t('passenger.driverPosition')}</span>
           </div>
 
           <div className="seat-grid">
@@ -131,10 +133,10 @@ const SeatPickerModal = ({ isOpen, onClose, selectedSeats = [], onConfirmSeats, 
         </div>
 
         <div className="seat-legend">
-          <span className="legend-item"><span className="legend-box available"></span> Available</span>
-          <span className="legend-item"><span className="legend-box selected"></span> Selected</span>
+          <span className="legend-item"><span className="legend-box available"></span> {t('passenger.seatAvailable')}</span>
+          <span className="legend-item"><span className="legend-box selected"></span> {t('passenger.seatSelected')}</span>
           {takenSeats.length > 0 && (
-            <span className="legend-item"><span className="legend-box taken"></span> Taken</span>
+            <span className="legend-item"><span className="legend-box taken"></span> {t('passenger.seatTaken')}</span>
           )}
         </div>
 
@@ -149,7 +151,7 @@ const SeatPickerModal = ({ isOpen, onClose, selectedSeats = [], onConfirmSeats, 
         )}
 
         <button className="confirm-seat-btn" onClick={onClose}>
-          <FaCheck /> Confirm {selectedSeats.length} Seat(s)
+          <FaCheck /> {t('passenger.confirmSeatsBtn')} ({selectedSeats.length})
         </button>
       </div>
     </div>

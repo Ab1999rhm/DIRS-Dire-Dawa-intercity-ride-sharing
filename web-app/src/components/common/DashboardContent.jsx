@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { FaTimes } from 'react-icons/fa';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { notificationsAPI, userContentAPI } from '../../services/api';
 
 const storageKeyForUser = (userId) => `dirs-dismissed-dashboard-content-${userId || 'unknown'}`;
@@ -32,6 +33,7 @@ const safeActionUrl = (value) => {
 
 const DashboardContent = ({ role, userId }) => {
   const { notifications = [] } = useAuth();
+  const { localizeField } = useLanguage();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [savingDismissal, setSavingDismissal] = useState(false);
@@ -121,11 +123,11 @@ const DashboardContent = ({ role, userId }) => {
   const backgroundColor = safeColor(style.backgroundColor, '#ffffff');
   const textColor = safeColor(style.textColor, '#111827');
   const accentColor = safeColor(style.accentColor, '#2563eb');
-  const title = item.title || item.code || 'DIRS update';
-  const message = item.message || item.description || item.data?.message || item.data?.description || '';
+  const title = localizeField(item.title, item.code || 'DIRS update');
+  const message = localizeField(item.message || item.description || item.data?.message || item.data?.description, '');
   const imageUrl = item.imageUrl || item.data?.imageUrl;
   const actionUrl = safeActionUrl(item.actionUrl || item.data?.actionUrl);
-  const actionButtonText = item.actionButtonText || item.data?.actionButtonText;
+  const actionButtonText = localizeField(item.actionButtonText || item.data?.actionButtonText, '');
 
   return (
     <>

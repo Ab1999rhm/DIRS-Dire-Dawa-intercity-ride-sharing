@@ -5,7 +5,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useTheme } from '../../context/ThemeContext';
 
 const AuthTopBar = () => {
-  const { language, setLanguage, availableLanguages = [] } = useLanguage();
+  const { t, language, setLanguage, availableLanguages = [] } = useLanguage();
   const { theme, toggleTheme } = useTheme();
   const [langOpen, setLangOpen] = useState(false);
   const langRef = useRef(null);
@@ -30,7 +30,7 @@ const AuthTopBar = () => {
           <span>DIRS</span>
         </Link>
         <Link to="/" className="auth-topbar-pill">
-          <FaHome /> <span>Home</span>
+          <FaHome /> <span>{t('auth.navHome')}</span>
         </Link>
       </div>
 
@@ -40,7 +40,7 @@ const AuthTopBar = () => {
             type="button"
             className="auth-topbar-pill"
             onClick={() => setLangOpen(o => !o)}
-            aria-label="Select language"
+            aria-label={t('auth.selectLanguage')}
           >
             <FaGlobe />
             <span>{currentLang?.name || (language ? language.toUpperCase() : 'EN')}</span>
@@ -69,9 +69,9 @@ const AuthTopBar = () => {
           type="button"
           className="auth-topbar-pill"
           onClick={toggleTheme}
-          aria-label="Toggle theme"
+          aria-label={t('auth.toggleTheme')}
         >
-          {theme === 'dark' ? <><FaSun /> <span>Light</span></> : <><FaMoon /> <span>Dark</span></>}
+          {theme === 'dark' ? <><FaSun /> <span>{t('auth.themeLight')}</span></> : <><FaMoon /> <span>{t('auth.themeDark')}</span></>}
         </button>
       </div>
     </header>
