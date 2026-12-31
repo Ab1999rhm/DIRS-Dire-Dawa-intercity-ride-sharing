@@ -380,12 +380,12 @@ const PassengerProfile = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <FaWallet style={{ fontSize: '28px', color: '#93c5fd' }} />
             <div>
-              <span style={{ fontSize: '11px', opacity: 0.9, display: 'block' }}>App Wallet Balance</span>
+              <span style={{ fontSize: '11px', opacity: 0.9, display: 'block' }}>{t('passenger.appWalletBalance')}</span>
               <strong style={{ fontSize: '20px', fontWeight: 800 }}>{walletBalance} ETB</strong>
             </div>
           </div>
           <button onClick={() => navigate('/passenger/wallet')} style={{ background: 'white', color: '#2563eb', border: 'none', padding: '8px 14px', borderRadius: '8px', fontSize: '13px', fontWeight: 'bold', cursor: 'pointer' }}>
-            Go to Wallet
+            {t('passenger.goToWallet')}
           </button>
         </div>
 
@@ -394,17 +394,17 @@ const PassengerProfile = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
             <FaGift style={{ color: '#ff8f00', fontSize: '20px' }} />
             <div>
-              <strong style={{ fontSize: '13px', color: '#bf360c', display: 'block' }}>Refer & Earn 50 ETB</strong>
-              <span style={{ fontSize: '11px', color: '#7f6000' }}>Give friends 30 ETB off & earn 50 ETB credit</span>
+              <strong style={{ fontSize: '13px', color: '#bf360c', display: 'block' }}>{t('passenger.referEarnTitle')}</strong>
+              <span style={{ fontSize: '11px', color: '#7f6000' }}>{t('passenger.referEarnDesc')}</span>
             </div>
           </div>
           <div onClick={handleCopyReferral} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'white', border: '1px dashed #ffb300', padding: '8px 12px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px', color: '#d84315' }}>
-            <span>{referralCode || 'Loading...'}</span>
+            <span>{referralCode || t('passenger.loadingText')}</span>
             <FaCopy />
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '8px', fontSize: '11px', color: '#7f6000' }}>
-            <span>Referred: {referralStats.totalReferred || 0} friends</span>
-            <span>Credits earned: {referralStats.totalCreditsEarned || 0} ETB</span>
+            <span>{t('passenger.referredCount', { count: referralStats.totalReferred || 0 })}</span>
+            <span>{t('passenger.creditsEarned', { amount: referralStats.totalCreditsEarned || 0 })}</span>
           </div>
         </div>
       </div>
@@ -924,7 +924,7 @@ const PassengerProfile = () => {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
                   <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>{t('passenger.referralCode') || 'Referral Code'}:</span>
                   <code style={{ padding: '6px 12px', background: 'var(--card)', borderRadius: 6, fontWeight: 700, fontSize: 14, border: '1px solid var(--border)', letterSpacing: 1 }}>
-                    {referralCode || 'Loading...'}
+                    {referralCode || t('passenger.loadingText')}
                   </code>
                 </div>
                 <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 12 }}>

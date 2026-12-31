@@ -13,7 +13,7 @@ import { Button } from '../../components/common';
 import './Passenger.css';
 
 const PassengerWallet = () => {
-  const { t } = useLanguage();
+  const { t, translateStatus } = useLanguage();
   const { user } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
@@ -146,7 +146,7 @@ const PassengerWallet = () => {
     };
     let label = tx.type === 'top_up' ? txLabel('passenger.topUp', 'Top-up')
       : tx.type === 'withdrawal' ? txLabel('passenger.withdraw', 'Withdrawal')
-      : tx.type === 'credit' ? 'Wallet Credit'
+      : tx.type === 'credit' ? t('passenger.walletCredit')
       : txLabel('passenger.tripPayments', 'Trip Payment');
     if (tx.paymentGatewayResponse?.reason) label = tx.paymentGatewayResponse.reason;
     return {
@@ -156,7 +156,7 @@ const PassengerWallet = () => {
       date: new Date(tx.createdAt || tx.date).toLocaleDateString('en-US', {
         month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
       }),
-      status: tx.status || 'completed',
+      status: translateStatus(tx.status || 'completed'),
       isCredit,
     };
   };

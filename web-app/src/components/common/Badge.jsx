@@ -1,4 +1,5 @@
 import React from 'react';
+import { translateStatus } from '../../i18n';
 import './Badge.css';
 
 const Badge = ({ children, variant = 'primary', size = 'sm', dot = false, className = '' }) => (
@@ -16,7 +17,7 @@ export const StatusBadge = ({ status }) => {
   };
   return (
     <Badge variant={variants[status] || 'muted'} dot>
-      {status}
+      {translateStatus(status)}
     </Badge>
   );
 };

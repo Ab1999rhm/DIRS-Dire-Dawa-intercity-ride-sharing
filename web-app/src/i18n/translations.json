@@ -499,7 +499,15 @@
       "catMinibusDesc": "Group travel (Harar, Jigjiga)",
       "catBusDesc": "Large group intercity travel",
       "seatsLabel": "Seats",
-      "scheduledEta": "Scheduled"
+      "scheduledEta": "Scheduled",
+      "appWalletBalance": "App Wallet Balance",
+      "goToWallet": "Go to Wallet",
+      "referEarnTitle": "Refer & Earn 50 ETB",
+      "referEarnDesc": "Give friends 30 ETB off & earn 50 ETB credit",
+      "referredCount": "Referred: {{count}} friends",
+      "creditsEarned": "Credits earned: {{amount}} ETB",
+      "walletCredit": "Wallet Credit",
+      "loadingText": "Loading..."
     },
     "driver": {
       "online": "Online",
@@ -1385,7 +1393,13 @@
         "refunded": "Refunded",
         "active": "Active",
         "inactive": "Inactive",
-        "approved": "Approved"
+        "approved": "Approved",
+        "accepted": "Accepted",
+        "ongoing": "Ongoing",
+        "online": "Online",
+        "offline": "Offline",
+        "failed": "Failed",
+        "processing": "Processing"
       }
     }
   },
@@ -1890,7 +1904,15 @@
       "catMinibusDesc": "የቡድን ጉዞ (ሐረር፣ ጅግጅጋ)",
       "catBusDesc": "ትልቅ የቡድን ከተማ አቋራጭ ጉዞ",
       "seatsLabel": "መቀመጫዎች",
-      "scheduledEta": "የታቀደ"
+      "scheduledEta": "የታቀደ",
+      "appWalletBalance": "የመተግበሪያ ቦርሳ ቀሪ ሂሳብ",
+      "goToWallet": "ወደ ቦርሳ ይሂዱ",
+      "referEarnTitle": "ይጋብዙ እና 50 ብር ያግኙ",
+      "referEarnDesc": "ለጓደኞች 30 ብር ቅናሽ ይስጡ እና 50 ብር ክሬዲት ያግኙ",
+      "referredCount": "የተጋበዙ: {{count}} ጓደኞች",
+      "creditsEarned": "የተገኘ ክሬዲት: {{amount}} ብር",
+      "walletCredit": "የቦርሳ ክሬዲት",
+      "loadingText": "በመጫን ላይ..."
     },
     "driver": {
       "online": "መስመር ላይ",
@@ -2776,7 +2798,13 @@
         "refunded": "ተመላሽ ተደርጓል",
         "active": "ንቁ",
         "inactive": "ያልነቃ",
-        "approved": "የጸደቀ"
+        "approved": "የጸደቀ",
+        "accepted": "ተቀባይነት አግኝቷል",
+        "ongoing": "በሂደት ላይ",
+        "online": "መስመር ላይ",
+        "offline": "ከመስመር ውጭ",
+        "failed": "አልተሳካም",
+        "processing": "በመከናወን ላይ"
       }
     }
   },
@@ -3315,7 +3343,15 @@
       "catMinibusDesc": "Imala garee (Harar, Jijjigaa)",
       "catBusDesc": "Imala garee guddaa magaalota jidduu",
       "seatsLabel": "Teessoo",
-      "scheduledEta": "Sagantaame"
+      "scheduledEta": "Sagantaame",
+      "appWalletBalance": "Haftee Kiisii Appii",
+      "goToWallet": "Gara Kiisii Deemi",
+      "referEarnTitle": "Afeeri & Birr 50 Argadhu",
+      "referEarnDesc": "Hiriyootaaf hir’isa Birr 30 kennii Birr 50 kireeditii argadhu",
+      "referredCount": "Afeeraman: hiriyoota {{count}}",
+      "creditsEarned": "Kireeditii argame: {{amount}} ETB",
+      "walletCredit": "Kireeditii Kiisii",
+      "loadingText": "Fe’aa jira..."
     },
     "driver": {
       "online": "Itti galaa",
@@ -4201,7 +4237,13 @@
         "refunded": "Deebi’eera",
         "active": "Hojii Irra",
         "inactive": "Hojii Ala",
-        "approved": "Mirkaneeffame"
+        "approved": "Mirkaneeffame",
+        "accepted": "Fudhatame",
+        "ongoing": "Adeemsa Irra",
+        "online": "Sarara Irra",
+        "offline": "Sarara Ala",
+        "failed": "Kufe",
+        "processing": "Hojjetamaa Jira"
       }
     }
   },
@@ -4740,7 +4782,15 @@
       "catMinibusDesc": "Safar kooxeed (Harar, Jigjiga)",
       "catBusDesc": "Safar kooxeed weyn gobollada",
       "seatsLabel": "Kuraas",
-      "scheduledEta": "Qorshaysan"
+      "scheduledEta": "Qorshaysan",
+      "appWalletBalance": "Haraaga Boorsada App-ka",
+      "goToWallet": "Tag Boorsada",
+      "referEarnTitle": "Casuun & Kasbo 50 ETB",
+      "referEarnDesc": "Sii saaxiibbada 30 ETB qiimo dhimis oo kasbo 50 ETB credit",
+      "referredCount": "La casuumay: {{count}} saaxiib",
+      "creditsEarned": "Deynta la helay: {{amount}} ETB",
+      "walletCredit": "Kireedhitka Boorsada",
+      "loadingText": "Waa la soo rarayaa..."
     },
     "driver": {
       "online": "Khadka",
@@ -5626,7 +5676,13 @@
         "refunded": "La Celiyay",
         "active": "Shaqaynaya",
         "inactive": "Aan Shaqaynayn",
-        "approved": "La Ansixiyay"
+        "approved": "La Ansixiyay",
+        "accepted": "La Aqbalay",
+        "ongoing": "Socda",
+        "online": "Khadka Ku Jira",
+        "offline": "Khadka Ma Jirto",
+        "failed": "Fashilmay",
+        "processing": "La Socodsiiyo"
       }
     }
   }

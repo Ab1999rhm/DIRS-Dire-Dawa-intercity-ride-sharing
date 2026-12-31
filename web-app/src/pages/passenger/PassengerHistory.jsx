@@ -11,7 +11,7 @@ import { useToast } from '../../components/common/Toast';
 import './Passenger.css';
 
 const PassengerHistory = () => {
-  const { t } = useLanguage();
+  const { t, translateCity } = useLanguage();
   const { user } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
@@ -376,11 +376,11 @@ const PassengerHistory = () => {
               <div className="trip-item-route">
                 <div className="route-point">
                   <div className="loc-dot pickup"></div>
-                  <span>{trip.pickupLocation?.address || 'Pickup'}</span>
+                  <span>{translateCity(trip.pickupLocation?.address || 'Pickup')}</span>
                 </div>
                 <div className="route-point">
                   <div className="loc-dot dropoff"></div>
-                  <span>{trip.dropoffLocation?.address || 'Drop-off'}</span>
+                  <span>{translateCity(trip.dropoffLocation?.address || 'Drop-off')}</span>
                 </div>
               </div>
 
